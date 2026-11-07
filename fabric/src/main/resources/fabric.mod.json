@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "yes_steve_model",
+  "version": "${version}",
+  "name": "YSM-Extended",
+  "description": "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback.",
+  "authors": [
+    "cyhqw (YSM-Extended maintainer)",
+    "OpenYSM contributors",
+    "Tianjin Accessible Care Innovation Development Co., Ltd."
+  ],
+  "contact": {
+    "homepage": "https://github.com/cyhqw/YSM-Extended",
+    "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.2",
+    "issues": "https://github.com/cyhqw/YSM-Extended/issues"
+  },
+  "license": "MIT (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
+  "environment": "*",
+  "entrypoints": {
+    "jade": ["com.elfmcys.yesstevemodel.compat.jade.JadeModelPlugin"],
+    "main": [
+      "com.elfmcys.yesstevemodel.fabric.YesSteveModelFabric"
+    ],
+    "client": [
+      "com.elfmcys.yesstevemodel.fabric.client.YesSteveModelFabricClient"
+    ]
+  },
+  "mixins": [
+    "yes_steve_model.mixins.json",
+    "yes_steve_model_fabric.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "26.2",
+    "java": ">=25",
+    "fabric-api": ">=0.161.0+26.2",
+    "architectury": ">=21.1.12 <22.0.0",
+    "forgeconfigapiport": ">=26.2.1 <26.3.0"
+  }
+}

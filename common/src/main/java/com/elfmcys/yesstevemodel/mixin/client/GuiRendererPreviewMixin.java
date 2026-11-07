@@ -1,0 +1,48 @@
+package com.elfmcys.yesstevemodel.mixin.client;
+
+import com.elfmcys.yesstevemodel.client.renderer.PreviewSceneRenderer;
+import com.elfmcys.yesstevemodel.client.renderer.PreviewSlotPool;
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState;
+import net.minecraft.client.gui.render.GuiRenderer;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.gui.GuiRenderState;
+import net.minecraft.client.renderer.state.gui.pip.PictureInPictureRenderState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+@Mixin(GuiRenderer.class)
+public abstract class GuiRendererPreviewMixin {
+    @Shadow @Final private GuiRenderState renderState;
+    @Shadow @Final private FeatureRenderDispatcher featureRenderDispatcher;
+    @Unique private final PreviewSlotPool<PreviewSceneRenderer> ysm$previewSlots =
+            new PreviewSlotPool<>(PreviewSceneRenderer::new, PreviewSceneRenderer::close);
+
+    @Inject(method = "preparePictureInPicture", at = @At("HEAD"))
+    private void ysm$beginPreviewFrame(CallbackInfo ci) {
+        ysm$previewSlots.beginFrame();
+    }
+
+    @Inject(method = "preparePictureInPictureState", at = @At("HEAD"), cancellable = true)
+    private void ysm$preparePreview(PictureInPictureRenderState state, int guiScale, CallbackInfo ci) {
+        if (state instanceof PreviewSceneRenderState scene) {
+            ysm$previewSlots.acquire().prepare(scene, renderState, featureRenderDispatcher, guiScale);
+            ci.cancel();
+        }
+    }
+
+    @Inject(method = "render", at = @At("RETURN"))
+    private void ysm$finishPreviewFrame(CallbackInfo ci) {
+        // Blits in this frame still reference every prepared slot until render returns.
+        ysm$previewSlots.finishFrame();
+    }
+
+    @Inject(method = "close", at = @At("HEAD"))
+    private void ysm$closePreviews(CallbackInfo ci) {
+        ysm$previewSlots.close();
+    }
+}

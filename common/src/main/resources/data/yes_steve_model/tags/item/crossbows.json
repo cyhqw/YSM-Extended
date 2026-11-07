@@ -1,0 +1,9 @@
+{
+  "values": [
+    {
+      "id": "#c:tools/crossbow",
+      "required": false
+    },
+    "minecraft:crossbow"
+  ]
+}

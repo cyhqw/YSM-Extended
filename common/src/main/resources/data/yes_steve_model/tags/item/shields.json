@@ -1,0 +1,9 @@
+{
+  "values": [
+    {
+      "id": "#c:tools/shield",
+      "required": false
+    },
+    "minecraft:shield"
+  ]
+}

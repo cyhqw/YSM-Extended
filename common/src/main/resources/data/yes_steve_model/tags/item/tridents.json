@@ -1,0 +1,25 @@
+{
+  "values": [
+    {
+      "id": "#c:tools/spear",
+      "required": false
+    },
+    "minecraft:trident",
+    {
+      "id": "tconstruct:sky_staff",
+      "required": false
+    },
+    {
+      "id": "tconstruct:earth_staff",
+      "required": false
+    },
+    {
+      "id": "tconstruct:ichor_staff",
+      "required": false
+    },
+    {
+      "id": "tconstruct:ender_staff",
+      "required": false
+    }
+  ]
+}

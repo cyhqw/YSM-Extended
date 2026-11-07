@@ -1,0 +1,40 @@
+package com.elfmcys.yesstevemodel.network.message;
+
+import com.elfmcys.yesstevemodel.network.NetworkHandler;
+import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerPlayer;
+import com.elfmcys.yesstevemodel.api.network.PacketContext;
+
+public class C2SSyncAnimationExpressionPacket {
+
+    private final FloatArrayList floatData;
+
+    public C2SSyncAnimationExpressionPacket(FloatArrayList floatData) {
+        this.floatData = floatData;
+    }
+
+    public static void encode(C2SSyncAnimationExpressionPacket message, FriendlyByteBuf buf) {
+        if (message.floatData.size() > Byte.MAX_VALUE) throw new IllegalArgumentException("Too many YSM expression values");
+        buf.writeByte(message.floatData.size());
+        for (Float floatDatum : message.floatData) {
+            buf.writeFloat(floatDatum);
+        }
+    }
+
+    public static C2SSyncAnimationExpressionPacket decode(FriendlyByteBuf buf) {
+        int size = buf.readUnsignedByte();
+        FloatArrayList floatArrayList = new FloatArrayList(size);
+        for (int i = 0; i < size; i++) {
+            floatArrayList.add(buf.readFloat());
+        }
+        return new C2SSyncAnimationExpressionPacket(floatArrayList);
+    }
+
+    public static void handle(C2SSyncAnimationExpressionPacket message, PacketContext ctx) {
+        ServerPlayer sender = ctx.getSender();
+        if (ctx.isServerSide() && sender != null) {
+            ctx.enqueueWork(() -> NetworkHandler.sendToTrackingEntityAndSelf(new S2CSyncAnimationExpressionPacket(sender.getId(), message.floatData), sender));
+        }
+    }
+}

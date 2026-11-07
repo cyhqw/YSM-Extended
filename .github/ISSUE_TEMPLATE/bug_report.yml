@@ -1,0 +1,22 @@
+name: Bug report
+description: Report a reproducible problem on the 26.2 branch.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Minecraft, loader and YSM-Extended versions
+      placeholder: "26.2 / Fabric or NeoForge version / commit or build"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction steps and expected behavior
+      description: State whether an included model reproduces the issue without optional mods.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs and screenshots
+      description: Remove credentials, server addresses and personal paths. Do not attach private models.

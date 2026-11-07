@@ -1,0 +1,88 @@
+plugins { id 'com.gradleup.shadow' }
+def taczApiCoordinate = providers.gradleProperty('tacz_api_coordinate').orElse('').get().trim()
+architectury {
+    platformSetupLoomIde()
+    neoForge()
+}
+configurations {
+    common { canBeResolved = true; canBeConsumed = false }
+    compileClasspath.extendsFrom common
+    runtimeClasspath.extendsFrom common
+    developmentNeoForge.extendsFrom common
+    shadowBundle { canBeResolved = true; canBeConsumed = false }
+    taczApi { canBeResolved = true; canBeConsumed = false }
+    compileOnly.extendsFrom taczApi
+}
+dependencies {
+    shadowBundle "io.github.biezhi:TinyPinyin:$rootProject.tinypinyin_version"
+    neoForge "net.neoforged:neoforge:$rootProject.neoforge_version"
+    // API only: retain the bridge without compiling against the incompatible 1.21.1 port.
+    if (taczApiCoordinate) {
+        taczApi(taczApiCoordinate) { transitive false }
+    }
+    implementation "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
+    include "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
+    implementation "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
+    include "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
+    common(project(path: ':common')) { transitive false }
+    shadowBundle(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive false }
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+sourceSets.main.java.srcDir(taczApiCoordinate ? 'src/tacz/java' : 'src/noTacz/java')
+if (!taczApiCoordinate) {
+    sourceSets.test.java.exclude 'com/elfmcys/yesstevemodel/compat/gun/tacz/neoforge/**'
+    logger.lifecycle('NeoForge: TaCZ integration is not included (no verified 26.2 API configured).')
+} else {
+    logger.warn('NeoForge: compiling the retained experimental TaCZ bridge against {}; compilation and compatibility tests must pass before claiming support.', taczApiCoordinate)
+}
+sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+    // Unit fixtures use vanilla registries; patched registries require a running NeoForge loader.
+    classpath = project(':common').sourceSets.main.compileClasspath + classpath + sourceSets.main.compileClasspath
+    // TaCZ's API signatures also reference its nested Lua/model libraries, which a unit JVM does not discover.
+    if (taczApiCoordinate) {
+        classpath += files(provider {
+            zipTree(configurations.taczApi.singleFile).matching { include 'META-INF/jarjar/*.jar' }.files
+        })
+    }
+}
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
+    from(project(':common').sourceSets.main.resources)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+jar { archiveClassifier = 'raw' }
+shadowJar {
+    relocate 'com.github.promeg', 'com.elfmcys.yesstevemodel.internal.tinypinyin'
+    relocate 'org.ahocorasick', 'com.elfmcys.yesstevemodel.internal.ahocorasick'
+    dependsOn jar
+    // Consume Loom's completed JAR so included dependencies survive the common merge.
+    mainSpec.sourcePaths.clear()
+    from(zipTree(jar.archiveFile))
+    configurations = [project.configurations.shadowBundle]
+    archiveClassifier = null
+    zip64 = true
+    exclude 'architectury.common.json', 'fabric.mod.json'
+}
+assemble.dependsOn shadowJar
+configurations {
+    apiElements {
+        outgoing.artifacts.clear()
+        outgoing.artifact(shadowJar)
+    }
+    runtimeElements {
+        outgoing.artifacts.clear()
+        outgoing.artifact(shadowJar)
+    }
+}
+
+// Local verification tooling is intentionally excluded from the public repository.
+def localVerificationScript = rootProject.file('scripts/verification.gradle')
+if (localVerificationScript.isFile()) {
+    apply from: localVerificationScript
+}

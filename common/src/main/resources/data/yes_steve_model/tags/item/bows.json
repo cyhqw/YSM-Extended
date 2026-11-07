@@ -1,0 +1,9 @@
+{
+  "values": [
+    {
+      "id": "#c:tools/bow",
+      "required": false
+    },
+    "minecraft:bow"
+  ]
+}

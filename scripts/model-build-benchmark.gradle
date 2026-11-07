@@ -1,0 +1,32 @@
+// Opt in only: gradlew -I scripts/model-build-benchmark.gradle :common:benchmarkModelBuild
+// Optional: -PmodelBenchmarkCache=<existing .ymc> -PmodelBenchmarkNatives=<LWJGL native directory>
+// Source-only texture summary, no decoding/build: -PmodelBenchmarkInspect=true
+// Differential WebP pixel check: -PmodelBenchmarkVerifyTextures=true
+// Optional sampling: -PmodelBenchmarkJfr=build/model-build.jfr
+gradle.projectsEvaluated {
+    def common = gradle.rootProject.project(':common')
+    common.tasks.register('benchmarkModelBuild', JavaExec) {
+        group = 'verification'
+        description = 'Time cold/warm CPU model builds through selected base-image preparation; no game window or GPU upload.'
+        dependsOn common.tasks.named('testClasses')
+        classpath = common.sourceSets.test.runtimeClasspath + common.sourceSets.main.compileClasspath
+        def natives = common.configurations.findByName('minecraftNatives')
+        if (natives != null && natives.canBeResolved) classpath += natives
+        mainClass = 'com.elfmcys.yesstevemodel.performance.ModelBuildBenchmark'
+        workingDir = gradle.rootProject.rootDir
+        maxHeapSize = '3g'
+        jvmArgs '--enable-native-access=ALL-UNNAMED', '-Djava.awt.headless=true'
+        def recording = common.providers.gradleProperty('modelBenchmarkJfr').orNull
+        if (recording != null) jvmArgs "-XX:StartFlightRecording=filename=${gradle.rootProject.file(recording).absolutePath},settings=profile,dumponexit=true"
+        def nativeDirectory = common.providers.gradleProperty('modelBenchmarkNatives').orNull
+        if (nativeDirectory != null) systemProperty 'org.lwjgl.librarypath', nativeDirectory
+        def source = common.providers.gradleProperty('modelBenchmarkCache').getOrElse(
+                'build/runtime-verification/fabric/baseline/config/yes_steve_model/cache/internal/v1/objects/' +
+                        'd7bcd45847f718ec5326d0d1874e3da1a65914d65a07fd5b9fdf8ab980b51803.ymc')
+        args gradle.rootProject.file(source).absolutePath
+        if (common.providers.gradleProperty('modelBenchmarkInspect').getOrElse('false').toBoolean()) args '--inspect'
+        if (common.providers.gradleProperty('modelBenchmarkLibrary').getOrElse('false').toBoolean()) args '--library'
+        if (common.providers.gradleProperty('modelBenchmarkVerifyTextures').getOrElse('false').toBoolean()) args '--verify-textures'
+        systemProperty 'ysm.benchmark.unused', common.providers.gradleProperty('modelBenchmarkUnused').getOrElse('0')
+    }
+}

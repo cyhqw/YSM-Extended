@@ -1,0 +1,20 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.elfmcys.yesstevemodel.mixin",
+  "plugin": "com.elfmcys.yesstevemodel.mixin.plugin.MixinTweaker",
+  "compatibilityLevel": "JAVA_25",
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "client.AvatarRendererHandMixin", "client.FirstPersonGameRendererMixin", "client.FirstPersonItemInHandRendererMixin", "client.GameRendererAccessor",
+    "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.EntityRenderDispatcherMixin", "client.EntityWalkDistanceMixin",
+    "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
+    "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
+    "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor",
+    "client.RenderPipelinesAccessor", "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererBlurMixin", "client.GuiRendererPreviewMixin",
+    "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
+  ],
+  "mixins": ["EntityModelStateMixin", "ServerPlayerMixin", "ProjectileEntityMixin", "ServerCommonPacketListenerImplAccessor"]
+}

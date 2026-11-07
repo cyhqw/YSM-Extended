@@ -1,0 +1,66 @@
+package com.elfmcys.yesstevemodel.client.event;
+
+import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.client.animation.AnimationRegister;
+import com.elfmcys.yesstevemodel.client.input.AnimationRouletteKey;
+import com.elfmcys.yesstevemodel.client.input.DebugAnimationKey;
+import com.elfmcys.yesstevemodel.client.input.ExtraAnimationKey;
+import com.elfmcys.yesstevemodel.client.input.ExtraPlayerRenderKey;
+import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
+import com.mojang.blaze3d.systems.RenderSystem;
+import dev.architectury.event.events.client.ClientLifecycleEvent;
+import dev.architectury.registry.client.keymappings.KeyMappingRegistry;
+import net.minecraft.network.chat.Component;
+import net.minecraft.client.KeyMapping;
+
+public final class ClientSetupEvent {
+
+    private ClientSetupEvent() {
+    }
+
+    public static void register() {
+        registerKeyMappings();
+        ClientLifecycleEvent.CLIENT_STOPPING.register(client -> ClientModelManager.clearRetainedModels());
+        AnimationRegister.registerAnimationState();
+        ClientModelManager.prewarmDefaultModel();
+        ClientLifecycleEvent.CLIENT_STARTED.register(client -> {
+            checkRenderInitialization();
+            com.elfmcys.yesstevemodel.compat.bettercombat.BetterCombatClientBridge.initialize();
+            ClientModelManager.loadDefaultModelAsync();
+            ClientModelManager.prewarmLocalCatalog();
+        });
+    }
+
+    private static void registerKeyMappings() {
+        KeyMappingRegistry.register(PlayerModelToggleKey.KEY_MAPPING);
+        KeyMappingRegistry.register(AnimationRouletteKey.KEY_ROULETTE);
+        KeyMappingRegistry.register(AnimationRouletteKey.KEY_LOCK);
+        KeyMappingRegistry.register(DebugAnimationKey.KEY_MAPPING);
+        KeyMappingRegistry.register(ExtraPlayerRenderKey.KEY_MAPPING);
+        for (KeyMapping mapping : ExtraAnimationKey.getKeyMappings()) {
+            KeyMappingRegistry.register(mapping);
+        }
+    }
+
+    public static Component checkRenderSupport() {
+        try {
+            RenderSystem.assertOnRenderThread();
+            int maxTexSize = RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
+            if (maxTexSize <= 0) {
+                return Component.literal("YSM: Render device has no usable texture support");
+            }
+
+            return null;
+        } catch (Exception e) {
+            return Component.literal("YSM Client Init Failed: " + e.getMessage());
+        }
+    }
+
+    private static void checkRenderInitialization() {
+        Component component = checkRenderSupport();
+        if (component != null) {
+            throw new RuntimeException("YSM Client Initialization Failed: " + component.getString());
+        }
+    }
+
+}

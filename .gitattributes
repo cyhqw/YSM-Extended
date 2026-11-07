@@ -1,0 +1,54 @@
+# Normalize text in the repository; use LF by default on every platform.
+* text=auto eol=lf
+
+# Build launchers must also work after checkout on Linux and Windows.
+gradlew text eol=lf
+gradlew.bat text eol=crlf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Explicit text formats used by source code, docs, shaders and model functions.
+*.java text eol=lf
+*.gradle text eol=lf
+*.properties text eol=lf
+*.json text eol=lf
+*.toml text eol=lf
+*.xml text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.ps1 text eol=lf
+*.py text eol=lf
+*.molang text eol=lf
+*.glsl text eol=lf
+*.vsh text eol=lf
+*.fsh text eol=lf
+*.mcmeta text eol=lf
+
+# Do not normalize, diff as text, or text-merge binary runtime assets.
+*.jar binary
+*.zip binary
+*.7z binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.avif binary
+*.ico binary
+*.ogg binary
+*.wav binary
+*.mp3 binary
+*.mp4 binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.ysm binary
+*.yss binary
+*.glb binary
