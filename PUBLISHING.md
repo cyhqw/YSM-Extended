@@ -47,6 +47,10 @@ Validated on Windows with JDK 26 (Java 25 bytecode target):
 | Model/license boundary | 24 models, each with license and attribution; excluded models/recordings and old GPL classes/dictionaries absent from platform JARs |
 | Shaded pinyin smoke test | Full-pinyin, initials and source offsets work using each platform JAR alone |
 
+The clean-export review also caught an inherited `cache/` ignore rule hiding six
+unit-test source files (26 tests). The test-package exception is now included so
+a checkout retains the same test coverage as the maintainer's working tree.
+
 The clean-export check is not a fresh online dependency-resolution test. The
 GitHub Actions result is separate. No interactive Minecraft/Vulkan acceptance
 test was performed as part of this maintenance. Compiler warnings about internal

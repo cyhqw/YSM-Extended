@@ -111,6 +111,7 @@ local.properties
 .cache/
 cache/
 !**/src/main/java/**/cache/
+!**/src/test/java/**/cache/
 caches/
 __pycache__/
 *.py[cod]
