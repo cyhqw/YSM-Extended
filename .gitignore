@@ -59,9 +59,10 @@ replay_pid*
 *.jfr
 *.dmp
 
-# Publish reproducible unit tests; keep machine-local verification tooling private.
-/test/
-/tests/
+# Keep all tests, fixtures, benchmarks and local verification tooling private.
+test/
+tests/
+**/src/testFixtures/
 **/src/integrationTest/
 **/src/gameTest/
 **/src/gametest/
@@ -69,6 +70,7 @@ replay_pid*
 /scripts/verification/
 /scripts/verification.gradle
 /scripts/isolated-build.gradle
+/scripts/model-build-benchmark.gradle
 /scripts/check-client-artifacts.ps1
 /scripts/check-sparkle-native.ps1
 /scripts/check-compat-api.py
@@ -111,7 +113,6 @@ local.properties
 .cache/
 cache/
 !**/src/main/java/**/cache/
-!**/src/test/java/**/cache/
 caches/
 __pycache__/
 *.py[cod]

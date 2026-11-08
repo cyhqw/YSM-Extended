@@ -10,7 +10,9 @@ https://github.com/cyhqw/YSM-Extended.
 3. Run `./gradlew :common:test :fabric:test :neoforge:test stageRelease`
    (`.\gradlew.bat` on Windows).
 4. Run `python scripts/check-repository.py` before submitting license/resource
-   changes. Tests belong in the corresponding module's `src/test` directory.
+   changes. Tests belong in the corresponding module's `src/test` directory
+   and remain local. Do not commit or push test sources, fixtures, or benchmark
+   scripts to GitHub; these files are intentionally ignored by Git.
 
 Do not commit caches, game instances, logs, credentials, compiled JARs or local
 model collections. Keep the technical `yes_steve_model` ID and existing resource,
