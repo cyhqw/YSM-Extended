@@ -13,7 +13,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
 import com.elfmcys.yesstevemodel.client.model.AnimationDataProvider;
 import com.elfmcys.yesstevemodel.client.model.processor.ModelProcessor;
 import com.elfmcys.yesstevemodel.client.model.processor.ParallelProcessor;
-import com.elfmcys.yesstevemodel.client.model.processor.ProcessorPipeline;
+import com.elfmcys.yesstevemodel.client.model.processor.AnimationProcessorRegistry;
 import com.elfmcys.yesstevemodel.client.model.processor.NamedModelProcessor;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
 import com.elfmcys.yesstevemodel.client.entity.VehicleRotationController;
@@ -31,7 +31,7 @@ public class VehicleAnimationController {
 
     public static final String ORIGIN_CONTROLLER_KEY = "vehicle.origin";
 
-    private static final ProcessorPipeline<GeckoVehicleEntity, VehicleModelBundle> REGISTRY = new ProcessorPipeline<>();
+    private static final AnimationProcessorRegistry<GeckoVehicleEntity, VehicleModelBundle> REGISTRY = new AnimationProcessorRegistry<>();
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void registerControllers() {

@@ -8,7 +8,7 @@ import com.elfmcys.yesstevemodel.client.model.ProjectileModelBundle;
 import com.elfmcys.yesstevemodel.client.model.processor.ModelProcessor;
 import com.elfmcys.yesstevemodel.client.model.processor.NamedModelProcessor;
 import com.elfmcys.yesstevemodel.client.model.processor.ParallelProcessor;
-import com.elfmcys.yesstevemodel.client.model.processor.ProcessorPipeline;
+import com.elfmcys.yesstevemodel.client.model.processor.AnimationProcessorRegistry;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
@@ -26,7 +26,7 @@ public class ProjectileAnimationController {
 
     private static final String PROJECTILE_PREFIX = "projectile";
 
-    private static final ProcessorPipeline<GeckoProjectileEntity, ProjectileModelBundle> REGISTRY = new ProcessorPipeline<>();
+    private static final AnimationProcessorRegistry<GeckoProjectileEntity, ProjectileModelBundle> REGISTRY = new AnimationProcessorRegistry<>();
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void registerControllers() {

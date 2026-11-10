@@ -8,8 +8,6 @@ copyright notices and author credits must be retained in redistributions.
 
 - ModernYSM / OpenYSM: https://github.com/OpenYSMDev/ModernYSM, MIT.
   The original `Copyright (c) 2026 OpenYSM` notice is preserved in `LICENSE.txt`.
-- Sparkle Morpher-derived code retains its existing MIT notice at
-  `common/src/main/resources/META-INF/LICENSE-Sparkle-Morpher.txt`.
 - YSM-Extended is an independently maintained port, not an official release of
   Minecraft, Mojang, Microsoft or the upstream YSM projects.
 

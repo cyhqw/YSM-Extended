@@ -26,7 +26,7 @@ public class FirstPersonArmAnimationController {
 
     private static final String FP_ARM_PREFIX = "fp.arm";
 
-    private static final ProcessorPipeline<PlayerGeoEntity, PlayerModelBundle> processorRegistry = new ProcessorPipeline<>();
+    private static final AnimationProcessorRegistry<PlayerGeoEntity, PlayerModelBundle> processorRegistry = new AnimationProcessorRegistry<>();
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void registerDefaultProcessors() {
@@ -36,9 +36,7 @@ public class FirstPersonArmAnimationController {
     }
 
     public static Consumer<PlayerGeoEntity> buildControllers(PlayerModelBundle modelBundle, ModelResourceBundle resourceBundle) {
-        if (processorRegistry.isEmpty()) {
-            registerDefaultProcessors();
-        }
+        processorRegistry.initializeOnce(FirstPersonArmAnimationController::registerDefaultProcessors);
         return processorRegistry.buildAll(modelBundle, resourceBundle);
     }
 

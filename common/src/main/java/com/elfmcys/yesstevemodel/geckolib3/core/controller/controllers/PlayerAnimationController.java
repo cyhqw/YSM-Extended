@@ -28,7 +28,7 @@ import java.util.function.Consumer;
 
 public class PlayerAnimationController {
 
-    private static final ProcessorPipeline<CustomPlayerEntity, PlayerModelBundle> REGISTRY = new ProcessorPipeline<>();
+    private static final AnimationProcessorRegistry<CustomPlayerEntity, PlayerModelBundle> REGISTRY = new AnimationProcessorRegistry<>();
 
     private static final String PLAYER_PREFIX = "player";
 

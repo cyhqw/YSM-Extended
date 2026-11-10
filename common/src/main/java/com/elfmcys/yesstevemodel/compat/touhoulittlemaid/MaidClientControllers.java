@@ -7,7 +7,7 @@ import com.elfmcys.yesstevemodel.client.model.PlayerModelBundle;
 import com.elfmcys.yesstevemodel.client.model.processor.ModelProcessor;
 import com.elfmcys.yesstevemodel.client.model.processor.NamedModelProcessor;
 import com.elfmcys.yesstevemodel.client.model.processor.ParallelProcessor;
-import com.elfmcys.yesstevemodel.client.model.processor.ProcessorPipeline;
+import com.elfmcys.yesstevemodel.client.model.processor.AnimationProcessorRegistry;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
 import com.elfmcys.yesstevemodel.client.model.AnimationDataProvider;
@@ -31,7 +31,7 @@ public class MaidClientControllers {
 
     private static final String MAID_PREFIX = "maid";
 
-    private static final ProcessorPipeline<MaidClientModel, PlayerModelBundle> REGISTRY = new ProcessorPipeline<>();
+    private static final AnimationProcessorRegistry<MaidClientModel, PlayerModelBundle> REGISTRY = new AnimationProcessorRegistry<>();
 
     @SuppressWarnings("unchecked")
     private static void registerControllers() {
@@ -105,9 +105,7 @@ public class MaidClientControllers {
     }
 
     public static Consumer<MaidClientModel> buildControllers(PlayerModelBundle modelBundle, ModelResourceBundle resourceBundle) {
-        if (REGISTRY.isEmpty()) {
-            registerControllers();
-        }
+        REGISTRY.initializeOnce(MaidClientControllers::registerControllers);
         return REGISTRY.buildAll(modelBundle, resourceBundle);
     }
 

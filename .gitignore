@@ -72,7 +72,6 @@ tests/
 /scripts/isolated-build.gradle
 /scripts/model-build-benchmark.gradle
 /scripts/check-client-artifacts.ps1
-/scripts/check-sparkle-native.ps1
 /scripts/check-compat-api.py
 /scripts/ARTIFACT-CHECKS.md
 coverage/
