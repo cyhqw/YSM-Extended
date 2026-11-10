@@ -1,5 +1,8 @@
 {
   "values": [
-    "#minecraft:spears"
+    {
+      "id": "#minecraft:spears",
+      "required": false
+    }
   ]
 }
