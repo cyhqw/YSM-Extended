@@ -1,36 +1,29 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
-
-import net.minecraft.client.input.InputWithModifiers;
-
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.gui.ISpecialWidget;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.StateSwitchingButton;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 
 import java.util.function.Consumer;
 
 @Environment(EnvType.CLIENT)
-public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
+public class ConfigCheckBox extends StateSwitchingButton implements ISpecialWidget {
 
-    private static final Identifier location = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/roulette.png");
+    private static final ResourceLocation location = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/roulette.png");
 
     private final Consumer<Boolean> consumer2;
 
     private final Component component2;
 
-    private boolean isStateTriggered;
-
     public ConfigCheckBox(int x, int y, int width, Component component, Consumer<Boolean> consumer) {
-        super(x, y, width, 12, component);
+        super(x, y, width, 12, false);
         this.component2 = component;
         this.consumer2 = consumer;
         setMessage(component);
@@ -40,22 +33,14 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
         this(x, y, 115, component, consumer);
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), this.isStateTriggered ? 128 : 0, isHoveredOrFocused() ? 12 : 0, 12, 12, 256, 256);
-        guiGraphics.text(Minecraft.getInstance().font, this.component2, getX() + 14, getY() + 2, -1, false);
+    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        guiGraphics.blit(location, getX(), getY(), this.isStateTriggered ? 128 : 0,
+                isHoveredOrFocused() ? 12 : 0, 12, 12);
+        guiGraphics.drawString(Minecraft.getInstance().font, this.component2, getX() + 14, getY() + 2, -1, false);
     }
 
-    public void onPress(InputWithModifiers input) {
+    public void onClick(double mouseX, double mouseY) {
         this.isStateTriggered = !this.isStateTriggered;
         this.consumer2.accept(Boolean.valueOf(this.isStateTriggered));
-    }
-
-    public void setStateTriggered(boolean triggered) {
-        this.isStateTriggered = triggered;
-    }
-
-    @Override
-    protected void updateWidgetNarration(NarrationElementOutput output) {
-        defaultButtonNarrationText(output);
     }
 }

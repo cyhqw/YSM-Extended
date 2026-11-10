@@ -9,7 +9,7 @@ public final class AuthModelsCapabilityImpl {
     private AuthModelsCapabilityImpl() {}
     public static Optional<AuthModelsCapability> get(Player player) {
         if (player == null) return Optional.empty();
-        if (!player.level().isClientSide()) return EntityModelState.get(player, AuthModelsCapability.class, AuthModelsCapability::new);
+        if (!player.level().isClientSide) return EntityModelState.get(player, AuthModelsCapability.class, AuthModelsCapability::new);
         return ClientStateStore.get(player, AuthModelsCapability.class, AuthModelsCapability::new);
     }
 }

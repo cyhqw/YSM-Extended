@@ -2,30 +2,32 @@ package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.capability.ProjectileCapability;
 import com.elfmcys.yesstevemodel.client.entity.GeckoProjectileEntity;
-import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.projectile.Projectile;
-import java.util.List;
+import org.jetbrains.annotations.NotNull;
 
-public final class ProjectileRenderer extends AbstractProjectileRenderer<Projectile, GeckoProjectileEntity> {
+public class ProjectileRenderer extends AbstractProjectileRenderer<Projectile, GeckoProjectileEntity> {
     public ProjectileRenderer(EntityRendererProvider.Context context) {
         super(context);
     }
 
-    @Override
-    protected GeckoProjectileEntity getAnimatable(Projectile entity) {
-        return ProjectileCapability.get(entity).map(cap -> {
+    public void render(Projectile projectile, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        if (Minecraft.getInstance().player == null || projectile.isInvisibleTo(Minecraft.getInstance().player)) {
+            return;
+        }
+        ProjectileCapability.get(projectile).ifPresent(cap -> {
             cap.tickModel();
-            return cap;
-        }).orElse(null);
+            render(cap, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+        });
     }
 
-    @Override
-    protected void extractLayers(Projectile entity, float partialTick, List<LayerSnapshot> output) {
-        if (entity instanceof FishingHook hook) {
-            LayerSnapshot line = CustomFishingHookRenderer.extractLine(hook, partialTick);
-            if (line != null) output.add(line);
-        }
+    @NotNull
+    public ResourceLocation getTextureLocation(Projectile projectile) {
+        return ProjectileCapability.get(projectile).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation());
     }
 }

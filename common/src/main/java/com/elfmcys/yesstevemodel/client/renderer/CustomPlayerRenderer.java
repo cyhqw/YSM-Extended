@@ -1,67 +1,114 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
-import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
+import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
-import com.elfmcys.yesstevemodel.client.renderer.layer.*;
-import com.elfmcys.yesstevemodel.client.renderer.state.YsmLivingRenderState;
+import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
+import com.elfmcys.yesstevemodel.client.renderer.layer.CustomPlayerArmorLayer;
+import com.elfmcys.yesstevemodel.client.renderer.layer.CustomPlayerElytraLayer;
+import com.elfmcys.yesstevemodel.client.renderer.layer.CustomPlayerItemInHandLayer;
+import com.elfmcys.yesstevemodel.client.renderer.layer.CustomPlayerParrotLayer;
 import com.elfmcys.yesstevemodel.event.api.SpecialPlayerRenderEvent;
 import com.elfmcys.yesstevemodel.geckolib3.geo.GeoReplacedEntityRenderer;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 import net.minecraft.world.scores.Team;
+import org.jetbrains.annotations.NotNull;
 
 public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, CustomPlayerEntity> {
+
+    private ResourceLocation currentTexture;
+
     public CustomPlayerRenderer(EntityRendererProvider.Context context) {
         super(context);
-        addLayerRenderer(new CustomPlayerItemInHandLayer(context.getItemModelResolver()));
+        addLayerRenderer(new CustomPlayerItemInHandLayer(context.getItemInHandRenderer()));
         addLayerRenderer(new CustomPlayerElytraLayer(context));
         addLayerRenderer(new CustomPlayerParrotLayer(context));
         addLayerRenderer(new CustomPlayerArmorLayer(context));
     }
 
-    @Override
-    protected CustomPlayerEntity getAnimatable(Player player) {
-        return PlayerCapability.get(player).orElse(null);
-    }
-
-    @Override
-    public void extractRenderState(Player player, YsmLivingRenderState state, float partialTick) {
-        PlayerCapability capability = PlayerCapability.get(player).orElse(null);
-        if (capability == null) {
-            super.extractRenderState(player, state, partialTick);
+    public void render(Player player, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        PlayerCapability capability;
+        if ((capability = PlayerCapability.get(player).orElse(null)) == null) {
             return;
         }
         capability.tickModel();
-        SpecialPlayerRenderEvent event = new SpecialPlayerRenderEvent(player, capability, capability.getModelId());
-        if (SpecialPlayerRenderEvent.post(event).isFalse()) {
-            // The dispatcher still finalizes and submits entity decorations for cancelled states.
-            extractBaseState(player, state, partialTick);
-            state.cancelled = true;
-            state.displayFireAnimation = false;
+        SpecialPlayerRenderEvent renderEvent = new SpecialPlayerRenderEvent(player, capability, capability.getModelId());
+        this.currentTexture = renderEvent.getTextureLocation();
+        if (SpecialPlayerRenderEvent.post(renderEvent).isFalse()) {
             return;
         }
-        extractAnimatable(capability, state, partialTick, event.getTextureLocation());
+        renderEntityWithTexture(capability, renderEvent.getTextureLocation(), entityYaw, partialTick, poseStack, bufferSource, packedLight);
     }
 
     @Override
-    protected boolean shouldShowName(Player entity, double distanceSq) {
-        var client = Minecraft.getInstance();
-        var localPlayer = client.player;
-        double distance = entity.isDiscrete() ? 32 : 64;
-        if (PlayerPreviewEntity.isPreviewPlayer(entity) || distanceSq >= distance * distance || localPlayer == null) return false;
-        boolean visible = !entity.isInvisibleTo(localPlayer);
+    public boolean shouldShowName(Player entity) {
+        Minecraft minecraft;
+        LocalPlayer localPlayer;
+        double dDistanceToSqr = this.entityRenderDispatcher.distanceToSqr(entity);
+        float nameRenderDistance = entity.isDiscrete() ? 32.0f : 64.0f;
+        if (dDistanceToSqr >= nameRenderDistance * nameRenderDistance || (localPlayer = (minecraft = Minecraft.getInstance()).player) == null) {
+            return false;
+        }
+        boolean isVisible = !entity.isInvisibleTo(localPlayer);
         if (entity != localPlayer) {
             Team team = entity.getTeam();
-            Team localTeam = localPlayer.getTeam();
-            if (team != null) return switch (team.getNameTagVisibility()) {
-                case ALWAYS -> visible;
-                case NEVER -> false;
-                case HIDE_FOR_OTHER_TEAMS -> localTeam == null ? visible : team.isAlliedTo(localTeam) && (team.canSeeFriendlyInvisibles() || visible);
-                case HIDE_FOR_OWN_TEAM -> localTeam == null ? visible : !team.isAlliedTo(localTeam) && visible;
-            };
+            Team team2 = localPlayer.getTeam();
+            if (team != null) {
+                switch (team.getNameTagVisibility()) {
+                    case ALWAYS:
+                        return isVisible;
+                    case NEVER:
+                        return false;
+                    case HIDE_FOR_OTHER_TEAMS:
+                        return team2 == null ? isVisible : team.isAlliedTo(team2) && (team.canSeeFriendlyInvisibles() || isVisible);
+                    case HIDE_FOR_OWN_TEAM:
+                        return team2 == null ? isVisible : !team.isAlliedTo(team2) && isVisible;
+                    default:
+                        throw new IncompatibleClassChangeError();
+                }
+            }
         }
-        return !client.gui.hud.isHidden() && entity != client.getCameraEntity() && visible && !entity.isVehicle();
+        return Minecraft.renderNames() && entity != minecraft.getCameraEntity() && isVisible && !entity.isVehicle();
+    }
+
+    @NotNull
+    public ResourceLocation getTextureLocation(Player player) {
+        return this.currentTexture == null ? PlayerCapability.get(player).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation()) : this.currentTexture;
+    }
+
+    public void renderNameTag(Player player, Component component, PoseStack poseStack, MultiBufferSource multiBufferSource, int i, float partialTick) {
+        Scoreboard scoreboard;
+        Objective displayObjective;
+        if (PlayerPreviewEntity.isPreviewPlayer(player)) {
+            return;
+        }
+        double dDistanceToSqr = this.entityRenderDispatcher.distanceToSqr(player);
+        poseStack.pushPose();
+        if (dDistanceToSqr < 100.0d && (displayObjective = (scoreboard = player.getScoreboard()).getDisplayObjective(net.minecraft.world.scores.DisplaySlot.BELOW_NAME)) != null) {
+            var score = scoreboard.getPlayerScoreInfo(player, displayObjective);
+            Component value = net.minecraft.world.scores.ReadOnlyScoreInfo.safeFormatValue(score,
+                    displayObjective.numberFormatOrDefault(net.minecraft.network.chat.numbers.StyledFormat.NO_STYLE));
+            super.renderNameTag(player, Component.empty().append(value).append(" ").append(displayObjective.getDisplayName()), poseStack, multiBufferSource, i, partialTick);
+            poseStack.translate(0.0d, 0.25875d, 0.0d);
+        }
+        super.renderNameTag(player, component, poseStack, multiBufferSource, i, partialTick);
+        poseStack.popPose();
+    }
+
+    @Override
+    public void setupRotations(Player player, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks, float entityScale) {
+        super.setupRotations(player, poseStack, ageInTicks, rotationYaw, partialTicks, entityScale);
+
     }
 }

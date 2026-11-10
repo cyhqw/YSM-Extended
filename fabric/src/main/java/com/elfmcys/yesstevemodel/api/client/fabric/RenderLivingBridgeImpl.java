@@ -1,20 +1,19 @@
 package com.elfmcys.yesstevemodel.api.client.fabric;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.LivingEntity;
 
 public final class RenderLivingBridgeImpl {
-    private RenderLivingBridgeImpl() {}
 
-    public static boolean firePre(LivingEntityRenderState state, LivingEntityRenderer<?, ?, ?> renderer,
-                                  float partialTick, PoseStack poseStack, SubmitNodeCollector nodes) {
+    private RenderLivingBridgeImpl() {
+    }
+
+    public static boolean firePre(LivingEntity entity, LivingEntityRenderer<?, ?> renderer, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
         return false;
     }
 
-    public static void firePost(LivingEntityRenderState state, LivingEntityRenderer<?, ?, ?> renderer,
-                                float partialTick, PoseStack poseStack, SubmitNodeCollector nodes) {
-        
+    public static void firePost(LivingEntity entity, LivingEntityRenderer<?, ?> renderer, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
     }
 }

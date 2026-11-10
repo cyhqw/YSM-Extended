@@ -1,42 +1,78 @@
 package com.elfmcys.yesstevemodel.client.event;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
-import com.elfmcys.yesstevemodel.client.renderer.FirstPersonRenderContext;
+import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.event.api.SpecialPlayerRenderEvent;
+import com.elfmcys.yesstevemodel.geckolib3.geo.JavaModelRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import dev.architectury.event.EventResult;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 
-public final class RenderFirstPlayerBackground {
-    private RenderFirstPlayerBackground() {}
+public class RenderFirstPlayerBackground {
+    // 因为RenderHandEvent可有几率会渲染多次，所以为了避免多次渲染，这样设计
+    private static boolean currentFrameRendered = false;
 
-    public static void onRenderHand(PoseStack poses, int packedLight, FirstPersonRenderContext.Pass pass) {
-        if (pass.backgroundSubmitted() || GeneralConfig.DISABLE_SELF_MODEL.get()
-                || GeneralConfig.DISABLE_SELF_HANDS.get()) return;
-        PlayerCapability capability = PlayerCapability.get(pass.player()).filter(PlayerCapability::isModelActive).orElse(null);
-        if (capability == null) return;
-        var assembly = capability.getModelAssembly();
-        if (assembly == null || assembly.getAnimationBundle() == null
-                || assembly.getAnimationBundle().getArmModel() == null
-                || !assembly.getAnimationBundle().getArmModel().hasCustomLimbs) return;
-        poses.pushPose();
-        try {
-            if (pass.bobView()) undoViewBob(poses, pass.walkDistance(), pass.bob());
-            poses.translate(0.0, -1.5, 0.0);
-            if (RendererManager.getHandRenderer().renderBackground(assembly, capability, poses, packedLight, pass)) {
-                pass.markBackgroundSubmitted();
-            }
-        } finally {
-            poses.popPose();
-        }
+    private RenderFirstPlayerBackground() {
     }
 
-    /** Invert the extracted camera bob in reverse matrix order, not live player fields. */
-    public static void undoViewBob(PoseStack poses, float walkDistance, float bob) {
-        float phase = walkDistance * Mth.PI;
-        poses.mulPose(Axis.XN.rotationDegrees(Math.abs(Mth.cos(phase - 0.2f) * bob) * 5.0f));
-        poses.mulPose(Axis.ZN.rotationDegrees(Mth.sin(phase) * bob * 3.0f));
-        poses.translate(-Mth.sin(phase) * bob * 0.5f, Math.abs(Mth.cos(phase) * bob), 0.0);
+    public static void resetFrame() {
+        currentFrameRendered = false;
+    }
+
+    public static void onRenderHand(PoseStack poseStack, MultiBufferSource multiBufferSource, int packedLight, float partialTick) {
+        if (GeneralConfig.DISABLE_SELF_MODEL.get()) {
+            return;
+        }
+        if (GeneralConfig.DISABLE_SELF_HANDS.get()) {
+            return;
+        }
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null || currentFrameRendered) {
+            return;
+        }
+        currentFrameRendered = true;
+        PlayerCapability.get(player).ifPresent(cap -> {
+            if (!cap.isModelActive()) {
+                return;
+            }
+            String modelId = cap.getModelId();
+            ModelAssembly modelAssembly = cap.getModelAssembly();
+            if (modelAssembly == null || !modelAssembly.getAnimationBundle().getArmModel().hasCustomLimbs) {
+                return;
+            }
+            var instance = RendererManager.getPlayerRenderer();
+            EventResult result = SpecialPlayerRenderEvent.post(new SpecialPlayerRenderEvent(player, cap, modelId));
+            if (result.isFalse()) {
+                return;
+            }
+            ResourceLocation resourceLocationB_ = cap.getTextureLocation();
+            int textureIndex = cap.getTextureIndex();
+            if (instance != null) {
+                poseStack.pushPose();
+                if (Minecraft.getInstance().options.bobView().get()) {
+                    applyHandTransform(poseStack, partialTick, player);
+                }
+                poseStack.translate(0.0d, -1.5d, 0.0d);
+                JavaModelRenderer.renderMeshWithAlphaPasses(multiBufferSource, poseStack.last(), modelAssembly.getAnimationBundle().getArmModel(), modelAssembly.getAnimationBundle().getArmModel().getBoneTransformData(), null, textureIndex, 3, packedLight, OverlayTexture.NO_OVERLAY, 1.0f, 1.0f, 1.0f, 1.0f, resourceLocationB_);
+                poseStack.popPose();
+            }
+        });
+    }
+
+    private static void applyHandTransform(PoseStack poseStack, float partialTick, Player player) {
+        float walkPhase = -(player.walkDist + ((player.walkDist - player.walkDistO) * partialTick));
+        float fLerp = Mth.lerp(partialTick, player.oBob, player.bob);
+        poseStack.translate((-Mth.sin(walkPhase * 3.1415927f)) * fLerp * 0.5f, Math.abs(Mth.cos(walkPhase * 3.1415927f) * fLerp), 0.0d);
+        poseStack.mulPose(Axis.ZN.rotationDegrees(Mth.sin(walkPhase * 3.1415927f) * fLerp * 3.0f));
+        poseStack.mulPose(Axis.XN.rotationDegrees(Math.abs(Mth.cos((walkPhase * 3.1415927f) - 0.2f) * fLerp) * 5.0f));
     }
 }

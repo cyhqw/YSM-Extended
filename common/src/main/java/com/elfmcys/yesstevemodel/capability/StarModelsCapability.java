@@ -97,7 +97,7 @@ public class StarModelsCapability {
     public void deserializeNBT(ListTag listTag) {
         this.starModels.clear();
         for (Tag tag : listTag) {
-            tag.asString().ifPresent(this.starModels::add);
+            if (tag instanceof net.minecraft.nbt.StringTag value) this.starModels.add(value.getAsString());
         }
     }
 }

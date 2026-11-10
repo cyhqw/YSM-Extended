@@ -9,7 +9,7 @@ import dev.architectury.event.events.common.CommandRegistrationEvent;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.synchronization.SuggestionProviders;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,12 +19,12 @@ public final class CommandRegistry {
     private CommandRegistry() {}
 
     public static final SuggestionProvider<CommandSourceStack> MODEL_IDS = SuggestionProviders.register(
-            Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "models"),
+            ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "models"),
             (context, builder) -> SharedSuggestionProvider.suggest(ServerModelManager.getServerModelInfo().keySet()
                     .stream().map(StringArgumentType::escapeIfRequired), builder));
 
     public static final SuggestionProvider<CommandSourceStack> TEXTURE_IDS = SuggestionProviders.register(
-            Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "textures"), (context, builder) -> {
+            ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "textures"), (context, builder) -> {
                 var textures = new ArrayList<String>();
                 textures.add("-");
                 ServerModelManager.getModelDefinition(context.getArgument("model_id", String.class))
@@ -33,7 +33,7 @@ public final class CommandRegistry {
             });
 
     public static final SuggestionProvider<CommandSourceStack> ANIMATION_NAMES = SuggestionProviders.register(
-            Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "animations"), (context, builder) -> {
+            ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "animations"), (context, builder) -> {
                 var names = new HashSet<String>();
                 names.add("stop");
                 ServerModelManager.getServerModelInfo().values().forEach(model -> model.getModelInfo().getAnimations().values().forEach(names::addAll));

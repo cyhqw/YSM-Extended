@@ -1,19 +1,24 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.capability.VehicleCapability;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
-import net.minecraft.world.entity.vehicle.minecart.OldMinecartBehavior;
-import net.minecraft.world.entity.vehicle.minecart.NewMinecartBehavior;
+import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.phys.Vec3;
 import com.elfmcys.yesstevemodel.api.entity.EntityDataBridge;
 
 public class CustomVehicleRenderer {
-    public static boolean shouldReplace(Entity entity) {
-        return VehicleCapability.get(entity)
-                .map(cap -> cap.isModelInitialized() && cap.isModelReady()).orElse(false);
+    public static boolean renderVehicle(Entity entity, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        return VehicleCapability.get(entity).map(cap -> {
+            if (cap.isModelInitialized() && cap.isModelReady()) {
+                RendererManager.getVehicleRenderer().renderEntity(cap, getBodyRotation(entity, entityYaw, partialTick), partialTick, poseStack, bufferSource, packedLight);
+                return false;
+            }
+            return true;
+        }).orElse(true);
     }
 
     public static float getBodyRotation(Entity entity, float entityYaw, float partialTick) {
@@ -46,21 +51,16 @@ public class CustomVehicleRenderer {
     }
 
     private static float getMinecartBodyRotation(AbstractMinecart minecart, float partialTick, float defaultYaw) {
-        if (minecart.getBehavior() instanceof NewMinecartBehavior modern) {
-            float yaw = modern.cartHasPosRotLerp() ? modern.getCartLerpYRot(partialTick) : minecart.getYRot();
-            return 180 - yaw;
-        }
-        if (!(minecart.getBehavior() instanceof OldMinecartBehavior legacy)) return defaultYaw;
         double interpX = Mth.lerp(partialTick, minecart.xOld, minecart.getX());
         double interpY = Mth.lerp(partialTick, minecart.yOld, minecart.getY());
         double interpZ = Mth.lerp(partialTick, minecart.zOld, minecart.getZ());
-        Vec3 interpPos = legacy.getPos(interpX, interpY, interpZ);
+        Vec3 interpPos = minecart.getPos(interpX, interpY, interpZ);
 
         float calculatedYaw = defaultYaw;
 
         if (interpPos != null) {
-            Vec3 frontOffsetPos = legacy.getPosOffs(interpX, interpY, interpZ, 0.30000001192092896d);
-            Vec3 backOffsetPos = legacy.getPosOffs(interpX, interpY, interpZ, -0.30000001192092896d);
+            Vec3 frontOffsetPos = minecart.getPosOffs(interpX, interpY, interpZ, 0.30000001192092896d);
+            Vec3 backOffsetPos = minecart.getPosOffs(interpX, interpY, interpZ, -0.30000001192092896d);
 
             if (frontOffsetPos == null) {
                 frontOffsetPos = interpPos;

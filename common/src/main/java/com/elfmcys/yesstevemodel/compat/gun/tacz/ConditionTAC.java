@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.gun.tacz;
 
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import org.apache.commons.lang3.StringUtils;
 import com.elfmcys.yesstevemodel.compat.gun.swarfare.SWarfareCompat;
@@ -12,7 +12,7 @@ public class ConditionTAC {
 
     private final ObjectOpenHashSet<String> nameTest = new ObjectOpenHashSet<>();
 
-    private final ObjectOpenHashSet<Identifier> idTest = new ObjectOpenHashSet<>();
+    private final ObjectOpenHashSet<ResourceLocation> idTest = new ObjectOpenHashSet<>();
 
     public void addTest(String name) {
         if (!name.startsWith("tac:") || !name.contains("$")) {
@@ -23,7 +23,7 @@ public class ConditionTAC {
             return;
         }
         String str2 = strArrSplit[1];
-        Identifier location = Identifier.tryParse(str2);
+        ResourceLocation location = ResourceLocation.tryParse(str2);
         if (location != null) {
             this.nameTest.add(name);
             this.idTest.add(location);
@@ -34,14 +34,14 @@ public class ConditionTAC {
         if (itemStack.isEmpty()) {
             return EMPTY;
         }
-        Identifier gunId = TacCompat.getGunTexture(itemStack);
+        ResourceLocation gunId = TacCompat.getGunTexture(itemStack);
         if (gunId == null) {
             gunId = SWarfareCompat.getGunTexture(itemStack);
         }
         return doTest(gunId, str);
     }
 
-    public String doTest(Identifier gunId, String str) {
+    public String doTest(ResourceLocation gunId, String str) {
         if (gunId == null) {
             return EMPTY;
         }

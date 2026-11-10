@@ -21,7 +21,7 @@ public final class YesSteveModelNeoForge {
         modBus.addListener(YSMChannelImpl::registerPayloadHandlers);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForge::startTracking);
         YesSteveModel.init();
-        if (FMLEnvironment.getDist() == Dist.CLIENT) {
+        if (FMLEnvironment.dist == Dist.CLIENT) {
             YesSteveModelNeoForgeClient.register(modBus);
         }
     }

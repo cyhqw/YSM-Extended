@@ -1,12 +1,12 @@
 # Contributing to YSM-Extended
 
-The active Minecraft 26.2 branch is `26.2`. Open issues and pull requests at
+This branch targets Minecraft 1.21.1 and is named `1.21.1`. Open issues and pull requests at
 https://github.com/cyhqw/YSM-Extended.
 
 ## Development
 
-1. Install JDK 25 or newer and set `JAVA_HOME`.
-2. Clone the repository and check out `26.2`.
+1. Install JDK 21 and set `JAVA_HOME`.
+2. Clone the repository and check out `1.21.1`.
 3. Run `./gradlew :common:test :fabric:test :neoforge:test stageRelease`
    (`.\gradlew.bat` on Windows).
 4. Run `python scripts/check-repository.py` before submitting license/resource
@@ -14,12 +14,31 @@ https://github.com/cyhqw/YSM-Extended.
    and remain local. Do not commit or push test sources, fixtures, or benchmark
    scripts to GitHub; these files are intentionally ignored by Git.
 
+The default `test` tasks exclude the independent legacy-reader compatibility
+suite. When changing import/export, binary formats, or wire encryption, also run
+`./gradlew :common:legacyCompatibilityTest`. This opt-in task requires a sibling
+`OpenYSMExport` checkout with its original reader compiled and model fixtures
+under `build/offline-tests`; missing prerequisites fail the task rather than
+silently skipping compatibility checks. It always rechecks those external files
+instead of reusing a cached result. The suite stays in `common/src/test`
+with the JUnit `legacy-compatibility` tag and is not part of the default `check`.
+
 Do not commit caches, game instances, logs, credentials, compiled JARs or local
 model collections. Keep the technical `yes_steve_model` ID and existing resource,
 configuration and network namespaces stable unless an explicit migration is
 part of the change.
 
 ## Source boundaries
+
+Keep internal naming, package organization and shared behavior aligned with the
+`26.2` branch. Use Minecraft 1.21.1 APIs for rendering, texture upload, preview
+and loader integration; do not import a newer rendering API or disable a working
+1.21.1 optional-mod bridge merely because its 26.2 equivalent is unavailable.
+
+`stageRelease` stages only the final `remapJar` artifacts. The `shadowJar` output
+is a development intermediate: Minecraft names and Mixin references still need
+remapping. Preserve dependency relocation, merged ImageIO service descriptors,
+the replaceable AVIF nested JAR and the packaged licenses along this chain.
 
 `common` is shared by Fabric and NeoForge; it is not a server-only module or a
 promise that every imported package is loader-neutral.

@@ -1,9 +1,9 @@
 package com.elfmcys.yesstevemodel.api.client;
 
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 
 @FunctionalInterface
 public interface HudOverlay {
-    void render(GuiGraphicsExtractor graphics, Font font, float partialTick, int screenWidth, int screenHeight);
+    void render(GuiGraphics guiGraphics, Font font, float partialTick, int screenWidth, int screenHeight);
 }

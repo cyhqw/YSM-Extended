@@ -1,21 +1,17 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
-
-import net.minecraft.client.input.InputWithModifiers;
-
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 public class ModIconButton extends FlatColorButton {
 
-    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
+    private static final ResourceLocation ICON_TEXTURE = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
 
     public ModIconButton(int x, int y) {
         super(x, y, 20, 20, Component.empty(), button -> {
@@ -23,8 +19,8 @@ public class ModIconButton extends FlatColorButton {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        super.extractContents(guiGraphics, mouseX, mouseY, partialTick);
+    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        super.renderWidget(guiGraphics, mouseX, mouseY, partialTick);
         int iconOffsetX = (this.width - 16) / 2;
         int iconOffsetY = (this.height - 16) / 2;
         LocalPlayer localPlayer = Minecraft.getInstance().player;
@@ -32,16 +28,16 @@ public class ModIconButton extends FlatColorButton {
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
                 StarModelsCapability.get(localPlayer).ifPresent(cap2 -> {
                     if (cap2.containsModel(cap.getModelId())) {
-                        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 16.0f, 0.0f, 16, 16, 16, 16, 256, 256);
+                        guiGraphics.blit(ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 16, 16, 16.0f, 0.0f, 16, 16, 256, 256);
                     } else {
-                        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 0.0f, 0.0f, 16, 16, 16, 16, 256, 256);
+                        guiGraphics.blit(ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 16, 16, 0.0f, 0.0f, 16, 16, 256, 256);
                     }
                 });
             });
         }
     }
 
-    public void onPress(InputWithModifiers input) {
+    public void onPress() {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
             PlayerCapability.get(localPlayer).ifPresent(cap -> {

@@ -9,7 +9,7 @@ public final class StarModelsCapabilityImpl {
     private StarModelsCapabilityImpl() {}
     public static Optional<StarModelsCapability> get(Player player) {
         if (player == null) return Optional.empty();
-        if (!player.level().isClientSide()) return EntityModelState.get(player, StarModelsCapability.class, () -> new StarModelsCapability(false));
+        if (!player.level().isClientSide) return EntityModelState.get(player, StarModelsCapability.class, () -> new StarModelsCapability(false));
         return ClientStateStore.get(player, StarModelsCapability.class, StarModelsCapability::new);
     }
 }

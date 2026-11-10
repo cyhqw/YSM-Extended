@@ -12,13 +12,12 @@ import dev.architectury.event.EventResult;
 import dev.architectury.event.events.client.ClientRawInputEvent;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.KeyEvent;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.api.client.KeyMappingFactory;
 
 public final class PlayerModelToggleKey {
 
-    public static final KeyMapping KEY_MAPPING = KeyMappingFactory.createInGameAlt("key.yes_steve_model.player_model.desc", InputConstants.Type.KEYSYM, 89, KeyMappingFactory.CATEGORY);
+    public static final KeyMapping KEY_MAPPING = KeyMappingFactory.createInGameAlt("key.yes_steve_model.player_model.desc", InputConstants.Type.KEYSYM, 89, "key.category.yes_steve_model");
 
     private PlayerModelToggleKey() {
     }
@@ -27,20 +26,20 @@ public final class PlayerModelToggleKey {
         if (PlatformAPI.isServer()) {
             return;
         }
-        ClientRawInputEvent.KEY_PRESSED.register((client, action, event) -> {
-            onKeyInput(action, event);
+        ClientRawInputEvent.KEY_PRESSED.register((client, keyCode, scanCode, action, modifiers) -> {
+            onKeyInput(action, keyCode, scanCode);
             return EventResult.pass();
         });
     }
 
-    private static void onKeyInput(int action, KeyEvent event) {
-        if (InputUtil.isPlayerReady() && action == 1 && InputUtil.isKeyPressed(event, KEY_MAPPING)) {
+    private static void onKeyInput(int action, int keyCode, int scanCode) {
+        if (InputUtil.isPlayerReady() && action == 1 && InputUtil.isKeyPressed(keyCode, scanCode, KEY_MAPPING)) {
             if (NetworkHandler.isClientConnected() && !ServerConfig.CAN_SWITCH_MODEL.get()) {
-                Minecraft.getInstance().gui.setScreen(new ExtraPlayerConfigScreen(null));
+                Minecraft.getInstance().setScreen(new ExtraPlayerConfigScreen(null));
             } else if (GeneralConfig.DISCLAIMER_SHOW.get()) {
-                Minecraft.getInstance().gui.setScreen(new DisclaimerScreen());
+                Minecraft.getInstance().setScreen(new DisclaimerScreen());
             } else {
-                Minecraft.getInstance().gui.setScreen(new PlayerModelScreen());
+                Minecraft.getInstance().setScreen(new PlayerModelScreen());
             }
         }
     }

@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.compat.oculus;
 
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 public enum ShadersTextureType {
     NORMAL("_n"),
@@ -14,7 +14,7 @@ public enum ShadersTextureType {
         this.suffix = str;
     }
 
-    public Identifier appendSuffix(Identifier resourceLocation) {
-        return Identifier.fromNamespaceAndPath(resourceLocation.getNamespace(), resourceLocation.getPath() + this.suffix);
+    public ResourceLocation appendSuffix(ResourceLocation resourceLocation) {
+        return ResourceLocation.fromNamespaceAndPath(resourceLocation.getNamespace(), resourceLocation.getPath() + this.suffix);
     }
 }

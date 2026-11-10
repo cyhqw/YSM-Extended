@@ -1,20 +1,18 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.util.EquipmentUtil;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.ItemUseAnimation;
+import net.minecraft.world.item.UseAnim;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.Locale;
@@ -38,11 +36,11 @@ public class ConditionHold {
 
     private final String extraPre;
 
-    private final ObjectOpenHashSet<Identifier> idTest = new ObjectOpenHashSet<>();
+    private final ObjectOpenHashSet<ResourceLocation> idTest = new ObjectOpenHashSet<>();
 
     private final ReferenceArrayList<TagKey<Item>> tagTest = new ReferenceArrayList<>();
 
-    private final ReferenceOpenHashSet<ItemUseAnimation> extraTes = new ReferenceOpenHashSet<>();
+    private final ReferenceOpenHashSet<UseAnim> extraTes = new ReferenceOpenHashSet<>();
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
@@ -65,23 +63,23 @@ public class ConditionHold {
             return;
         }
         String strSubstring = name.substring(this.preSize);
-        if (name.startsWith(this.idPre) && (Identifier.tryParse(strSubstring) != null)) {
-            this.idTest.add(Identifier.parse(strSubstring));
+        if (name.startsWith(this.idPre) && (ResourceLocation.tryParse(strSubstring) != null)) {
+            this.idTest.add(ResourceLocation.parse(strSubstring));
         }
-        if (name.startsWith(this.tagPre) && (Identifier.tryParse(strSubstring) != null)) {
-            this.tagTest.add(TagKey.create(Registries.ITEM, Identifier.parse(strSubstring)));
+        if (name.startsWith(this.tagPre) && (ResourceLocation.tryParse(strSubstring) != null)) {
+            this.tagTest.add(TagKey.create(Registries.ITEM, ResourceLocation.parse(strSubstring)));
         }
-        if (!name.startsWith(this.extraPre) || strSubstring.equals(ItemUseAnimation.NONE.name().toLowerCase(Locale.US))) {
+        if (!name.startsWith(this.extraPre) || strSubstring.equals(UseAnim.NONE.name().toLowerCase(Locale.US))) {
             return;
         }
-        Optional<ItemUseAnimation> optional = EquipmentUtil.getUseAnimByName(strSubstring);
+        Optional<UseAnim> optional = EquipmentUtil.getUseAnimByName(strSubstring);
         Objects.requireNonNull(this.extraTes);
         optional.ifPresent(extraTes::add);
         this.innerTest.add(name);
     }
 
     public String doTest(LivingEntity entity, InteractionHand hand) {
-        if (PreviewContext.itemInHand(entity, hand).isEmpty()) {
+        if (entity.getItemInHand(hand).isEmpty()) {
             return hand == InteractionHand.MAIN_HAND ? EMPTY_MAINHAND : EMPTY_OFFHAND;
         }
         String result = doIdTest(entity, hand);
@@ -99,7 +97,7 @@ public class ConditionHold {
         if (this.idTest.isEmpty()) {
             return EMPTY;
         }
-        Identifier key = BuiltInRegistries.ITEM.getKey(PreviewContext.itemInHand(livingEntity, interactionHand).getItem());
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(livingEntity.getItemInHand(interactionHand).getItem());
         if (key != null && this.idTest.contains(key)) {
             return this.idPre + key;
         }
@@ -110,7 +108,7 @@ public class ConditionHold {
         if (this.tagTest.isEmpty()) {
             return EMPTY;
         }
-        ItemStack itemInHand = PreviewContext.itemInHand(livingEntity, interactionHand);
+        ItemStack itemInHand = livingEntity.getItemInHand(interactionHand);
         Stream<TagKey<Item>> stream = this.tagTest.stream();
         Objects.requireNonNull(itemInHand);
         return stream.filter(tag -> ModelItemTags.matches(itemInHand, tag)).findFirst().map(tagKey -> this.tagPre + tagKey.location()).orElse("");
@@ -124,7 +122,7 @@ public class ConditionHold {
         if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
             return innerName;
         }
-        ItemUseAnimation anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();
+        UseAnim anim = entity.getItemInHand(hand).getUseAnimation();
         if (this.extraTes.contains(anim)) {
             return this.extraPre + anim.name().toLowerCase(Locale.US);
         }

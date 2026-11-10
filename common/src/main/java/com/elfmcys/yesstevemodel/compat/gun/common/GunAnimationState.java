@@ -2,7 +2,7 @@ package com.elfmcys.yesstevemodel.compat.gun.common;
 
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import com.elfmcys.yesstevemodel.compat.gun.swarfare.SWarfareCompat;
@@ -13,10 +13,10 @@ import java.util.Objects;
 /** Tracks weapon identity separately for each entity's hold and action predicates. */
 public final class GunAnimationState {
     private Item gunItem;
-    private Identifier gunId;
+    private ResourceLocation gunId;
 
     public void resetOnGunChange(ItemStack stack, AnimationEvent<? extends LivingAnimatable<?>> event) {
-        Identifier currentId = TacCompat.getGunTexture(stack);
+        ResourceLocation currentId = TacCompat.getGunTexture(stack);
         if (currentId == null) {
             currentId = SWarfareCompat.getGunTexture(stack);
         }

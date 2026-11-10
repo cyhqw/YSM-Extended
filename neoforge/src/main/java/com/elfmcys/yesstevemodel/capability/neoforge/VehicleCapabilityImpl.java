@@ -9,7 +9,7 @@ import java.util.Optional;
 public final class VehicleCapabilityImpl {
     private VehicleCapabilityImpl() {}
     public static Optional<VehicleCapability> get(Entity entity) {
-        if (entity == null || !entity.level().isClientSide()) return Optional.empty();
+        if (entity == null || !entity.level().isClientSide) return Optional.empty();
         return ClientStateStore.get(entity, VehicleCapability.class, () -> new VehicleCapability(entity));
     }
 }

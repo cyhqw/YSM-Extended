@@ -35,8 +35,8 @@ file-level notices are preserved. They must not be described as MIT-only code.
 | --- | --- | --- |
 | TinyPinyin | `io.github.biezhi:TinyPinyin:2.0.3.RELEASE` | Apache-2.0, `LICENSES/TinyPinyin-LICENSE.txt` |
 | Aho-Corasick (TinyPinyin runtime dependency) | `org.ahocorasick:ahocorasick:0.4.0` | Apache-2.0, `LICENSES/AhoCorasick-LICENSE.txt` |
-| Architectury API | `dev.architectury:architectury-{fabric,neoforge}:21.1.12` | LGPL-3.0; nested JAR notice and `LICENSES/architectury-fabric-LICENSE.md` |
-| Forge Config API Port (Fabric only) | `fuzs.forgeconfigapiport:forgeconfigapiport-fabric:26.2.1` | MPL-2.0; embedded Forge portions LGPL-2.1, NightConfig Apache-2.0, assets reserved; notices in `LICENSES/forgeconfigapiport-fabric-*` |
+| Architectury API | `dev.architectury:architectury-{fabric,neoforge}:13.0.8` | LGPL-3.0; dependency metadata and `LICENSES/architectury-fabric-LICENSE.md` |
+| Forge Config API Port (Fabric only) | `maven.modrinth:forge-config-api-port:v21.1.6-1.21.1-Fabric` | MPL-2.0; embedded Forge portions LGPL-2.1, bundled NightConfig notice LGPL-3.0, assets reserved; notices in `LICENSES/forgeconfigapiport-fabric-*` |
 | TwelveMonkeys ImageIO WebP and its core/metadata/common dependencies | `com.twelvemonkeys.imageio:imageio-webp:3.15.3` | BSD-3-Clause; `LICENSES/TwelveMonkeys-LICENSE.txt` |
 | AVIF ImageIO Native Reader | `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6` | LGPL-3.0; `LICENSES/AVIF-ImageIO-LGPL-3.0.txt` and `LICENSES/AVIF-ImageIO-GPL-3.0.txt` |
 | libavif / dav1d (inside the AVIF reader's native libraries) | libavif 1.2.1 / dav1d 1.5.1 | BSD-2-Clause; `LICENSES/libavif-LICENSE.txt` and `LICENSES/dav1d-LICENSE.txt` |
@@ -69,7 +69,7 @@ The Gradle wrapper is from Gradle and is licensed under Apache-2.0.
 
 ## Image codecs
 
-ImageStream was removed on 2026-11-09 because its pinned version had no explicit
+ImageStream is replaced on this branch because its pinned version had no explicit
 license grant. No ImageStream code or binary is needed by current builds.
 WebP decoding now uses TwelveMonkeys, shaded into a private namespace. AVIF uses
 an unmodified, nested AVIF ImageIO Native Reader JAR; it is not shaded or
@@ -87,6 +87,15 @@ Linux ARM64 and other architectures are not included in this pinned artifact.
 WebP is pure Java. Both formats are read as a static first frame; this change
 does not add animated texture playback. CI still does not publish artifacts;
 the remaining release checks are listed in `PUBLISHING.md`.
+
+## Optional integration APIs
+
+Jade (`maven.modrinth:jade:adpNvTZS`) and the NeoForge 1.21.1 TaCZ port
+(`maven.modrinth:OypNE65K:62q6mB5Q`, MUKSC 1.1.8-hotfix-r7) are compile-only
+dependencies, not nested or shaded into YSM-Extended. Users install compatible
+versions separately. Retaining an integration does not establish its in-game
+acceptance on this branch. Fabric Loader, Fabric API and NeoForge likewise
+remain installation/runtime dependencies rather than bundled project code.
 
 ## Models
 

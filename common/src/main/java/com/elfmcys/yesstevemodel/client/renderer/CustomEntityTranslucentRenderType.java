@@ -1,103 +1,99 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.elfmcys.yesstevemodel.mixin.client.RenderPipelinesAccessor;
-import com.elfmcys.yesstevemodel.mixin.client.RenderTypeInvoker;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.DepthStencilState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.platform.CompareOp;
-import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
-import net.minecraft.client.renderer.rendertype.RenderType;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
-import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.Util;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.resources.ResourceLocation;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
-import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCapture;
 
-import java.util.HashMap;
-import java.util.IdentityHashMap;
-import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 
-public final class CustomEntityTranslucentRenderType {
+public class CustomEntityTranslucentRenderType extends RenderType {
 
-    private static final Map<Identifier, RenderType> CACHE = new HashMap<>();
-    private static final Map<Identifier, RenderType> OPAQUE_CACHE = new HashMap<>();
-    private static final Map<Identifier, RenderType> TRANSPARENT_CACHE = new HashMap<>();
-    private static final Map<RenderType, Identifier> TEXTURES = new IdentityHashMap<>();
-    private static boolean pipelinesRegistered;
+    private static final Function<ResourceLocation, CustomEntityTranslucentRenderType> CACHE = Util.memoize(texture -> new CustomEntityTranslucentRenderType(texture));
+    private static final Function<ResourceLocation, RenderType> OPAQUE_CACHE = Util.memoize(texture -> alphaPass(texture, true));
+    private static final Function<ResourceLocation, RenderType> TRANSPARENT_CACHE = Util.memoize(texture -> alphaPass(texture, false));
 
-    private CustomEntityTranslucentRenderType() {}
+    public static final ResourceLocation OPAQUE_SHADER = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_opaque");
+    public static final ResourceLocation TRANSPARENT_SHADER = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_transparent");
 
-    /** Register before the initial shader reload; Minecraft recompiles these on resource reload. */
-    public static void registerPipelines() {
-        if (pipelinesRegistered) return;
-        RenderPipelinesAccessor.ysm$register(AlphaPipelines.OPAQUE);
-        RenderPipelinesAccessor.ysm$register(AlphaPipelines.TRANSPARENT);
-        pipelinesRegistered = true;
+    @Nullable private static ShaderInstance opaqueShader;
+    @Nullable private static ShaderInstance transparentShader;
+
+    private final boolean useBlend;
+
+    private final Optional<RenderType> renderType;
+    private final ResourceLocation texture;
+
+    private CustomEntityTranslucentRenderType(ResourceLocation resourceLocation) {
+        this(resourceLocation, RenderType.entityTranslucent(resourceLocation));
+    }
+
+    private CustomEntityTranslucentRenderType(ResourceLocation texture, RenderType renderType) {
+        super("entity_translucent_ysm", renderType.format(), renderType.mode(), renderType.bufferSize(), renderType.affectsCrumbling(), false, renderType::setupRenderState, renderType::clearRenderState);
+        this.useBlend = renderType.isOutline();
+        this.renderType = renderType.outline();
+        this.texture = texture;
+    }
+
+    public boolean isOutline() {
+        return this.useBlend;
+    }
+
+    @NotNull
+    public Optional<RenderType> outline() {
+        return this.renderType;
+    }
+
+    public static CustomEntityTranslucentRenderType get(ResourceLocation resourceLocation) {
+        return CACHE.apply(resourceLocation);
+    }
+
+    public ResourceLocation texture() {
+        return this.texture;
+    }
+
+    /** Called by each loader after initial shader loading and every resource reload. */
+    public static void setOpaqueShader(ShaderInstance shader) {
+        opaqueShader = shader;
+    }
+
+    public static void setTransparentShader(ShaderInstance shader) {
+        transparentShader = shader;
     }
 
     public static boolean alphaPassesReady() {
-        return pipelinesRegistered;
+        return opaqueShader != null && transparentShader != null;
     }
 
-    public static RenderType get(Identifier texture) {
-        // Iris owns shaderpack alpha/PBR programs; Real Camera must see each textured quad once.
-        if (RealCameraCapture.isCapturing() || IrisCompat.isShaderPackInUse()) {
-            return RenderTypes.entityTranslucent(texture);
-        }
-        return CACHE.computeIfAbsent(texture, location -> {
-            RenderType type = create("entity_translucent_ysm", location, RenderPipelines.ENTITY_TRANSLUCENT);
-            TEXTURES.put(type, location);
-            return type;
-        });
+    public static RenderType opaquePass(ResourceLocation texture) {
+        return OPAQUE_CACHE.apply(texture);
     }
 
-    /** Only the base type is routable; pass types must not recursively enter alpha routing. */
-    public static @Nullable Identifier textureOf(RenderType type) {
-        return TEXTURES.get(type);
+    public static RenderType transparentPass(ResourceLocation texture) {
+        return TRANSPARENT_CACHE.apply(texture);
     }
 
-    public static RenderType opaquePass(Identifier texture) {
-        return OPAQUE_CACHE.computeIfAbsent(texture,
-                location -> create("ysm_model_opaque", location, AlphaPipelines.OPAQUE));
-    }
-
-    public static RenderType transparentPass(Identifier texture) {
-        return TRANSPARENT_CACHE.computeIfAbsent(texture,
-                location -> create("ysm_model_transparent", location, AlphaPipelines.TRANSPARENT));
-    }
-
-    private static RenderType create(String name, Identifier texture, RenderPipeline pipeline) {
-        // Preserve primitive order. Both alpha passes also retain depth writes.
-        return RenderTypeInvoker.ysm$create(name, RenderSetup.builder(pipeline)
-                .withTexture("Sampler0", texture)
-                .useLightmap()
-                .useOverlay()
-                .affectsCrumbling()
-                .setOutline(RenderSetup.OutlineProperty.AFFECTS_OUTLINE)
-                .createRenderSetup());
-    }
-
-    private static RenderPipeline alphaPipeline(boolean opaque) {
-        return RenderPipeline.builder(RenderPipelinesAccessor.ysm$getEntitySnippet())
-                .withLocation(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID,
-                        opaque ? "pipeline/model_opaque" : "pipeline/model_transparent"))
-                .withFragmentShader(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "core/model_alpha"))
-                .withShaderDefine("YSM_ALPHA_PASS", opaque ? 1 : 2)
-                .withShaderDefine("PER_FACE_LIGHTING")
-                .withBindGroupLayout(BindGroupLayouts.SAMPLER1)
-                .withColorTargetState(opaque ? ColorTargetState.DEFAULT : new ColorTargetState(BlendFunction.TRANSLUCENT))
-                .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true))
-                .withCull(false)
-                .build();
-    }
-
-    private static final class AlphaPipelines {
-        private static final RenderPipeline OPAQUE = alphaPipeline(true);
-        private static final RenderPipeline TRANSPARENT = alphaPipeline(false);
+    private static RenderType alphaPass(ResourceLocation texture, boolean opaque) {
+        // Separate linked shader instances keep the pass uniform stable until deferred draws.
+        // Match the original GPU renderer: opaque pixels first, then partial-alpha pixels,
+        // with depth writes in both passes and no quad sorting or texture-wide alpha cutoff.
+        CompositeState state = CompositeState.builder()
+                .setShaderState(new ShaderStateShard(() -> opaque ? opaqueShader : transparentShader))
+                .setTextureState(new TextureStateShard(texture, false, false))
+                .setTransparencyState(opaque ? NO_TRANSPARENCY : TRANSLUCENT_TRANSPARENCY)
+                .setDepthTestState(LEQUAL_DEPTH_TEST)
+                .setWriteMaskState(COLOR_DEPTH_WRITE)
+                .setCullState(NO_CULL)
+                .setLightmapState(LIGHTMAP)
+                .setOverlayState(OVERLAY)
+                .createCompositeState(true);
+        return create(opaque ? "ysm_model_opaque" : "ysm_model_transparent", DefaultVertexFormat.NEW_ENTITY,
+                VertexFormat.Mode.QUADS, 1536, true, false, state);
     }
 }

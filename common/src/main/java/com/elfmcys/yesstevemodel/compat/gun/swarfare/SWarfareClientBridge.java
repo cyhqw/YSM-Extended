@@ -1,8 +1,6 @@
 package com.elfmcys.yesstevemodel.compat.gun.swarfare;
 
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
-import com.elfmcys.yesstevemodel.client.renderer.state.ItemLayerSnapshot;
-import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.ILoopType;
 import com.elfmcys.yesstevemodel.geckolib3.core.enums.PlayState;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
@@ -11,11 +9,11 @@ import com.elfmcys.yesstevemodel.geckolib3.util.RenderUtils;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.item.ItemModelResolver;
-import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -27,16 +25,14 @@ import net.minecraft.world.item.ItemStack;
 import com.elfmcys.yesstevemodel.compat.gun.tacz.ConditionTAC;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
 
-import java.util.List;
-
 public final class SWarfareClientBridge {
     private static final String GUN = "com.atsuishio.superbwarfare.item.gun.GunItem";
     private static final String CLIENT = "com.atsuishio.superbwarfare.event.ClientEventHandler";
     private static final String DATA = "com.atsuishio.superbwarfare.data.gun.GunData";
     private static final Class<?>[] ENTITY_PARAMETER = {Entity.class};
     private static final Class<?>[] ITEM_PARAMETER = {ItemStack.class};
-    private static final TagKey<Item> PISTOL = TagKey.create(Registries.ITEM, Identifier.parse("superbwarfare:animated/pistol"));
-    private static final TagKey<Item> RPG = TagKey.create(Registries.ITEM, Identifier.parse("superbwarfare:animated/rpg"));
+    private static final TagKey<Item> PISTOL = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/pistol"));
+    private static final TagKey<Item> RPG = TagKey.create(Registries.ITEM, ResourceLocation.parse("superbwarfare:animated/rpg"));
     private SWarfareClientBridge() { }
 
     public static boolean isLoaded() { return OptionalMotionApi.loaded("superbwarfare", GUN); }
@@ -47,12 +43,12 @@ public final class SWarfareClientBridge {
                 && OptionalMotionApi.truth(OptionalMotionApi.call(vehicle, "hidePassenger", ENTITY_PARAMETER, player));
     }
     private static double clientValue(String name) { return OptionalMotionApi.number(OptionalMotionApi.staticField(CLIENT, name)); }
-    public static Identifier getGunTexture(ItemStack stack) {
+    public static ResourceLocation getGunTexture(ItemStack stack) {
         return isGunItem(stack) ? BuiltInRegistries.ITEM.getKey(stack.getItem()) : null;
     }
 
-    public static boolean extractGun(ItemStack stack, AnimatedGeoModel model, LivingEntity entity, PoseStack poses,
-                                     ItemModelResolver items, List<LayerSnapshot> output) {
+    public static boolean renderGun(ItemStack stack, AnimatedGeoModel model, LivingEntity entity, PoseStack poses,
+                                    MultiBufferSource buffers, int light) {
         if (!isGunItem(stack)) return false;
         boolean pistol = stack.is(PISTOL);
         var bones = pistol ? model.tacPistolBones() : model.tacRifleBones();
@@ -64,15 +60,17 @@ public final class SWarfareClientBridge {
                 poses.scale(0.65f, 0.65f, 0.65f);
                 poses.mulPose(Axis.YP.rotationDegrees(pistol ? 90 : -180));
                 if (pistol) poses.mulPose(Axis.ZP.rotationDegrees(-90));
-                ItemStackRenderState item = new ItemStackRenderState();
-                // Preserve the original renderStatic FIXED context, owner and seed.
-                items.updateForTopItem(item, stack, ItemDisplayContext.FIXED, entity.level(), null, entity.getId());
-                output.add(new ItemLayerSnapshot(poses.last().pose(), item));
+                Minecraft.getInstance().getItemRenderer().renderStatic(stack, ItemDisplayContext.FIXED, light,
+                        OverlayTexture.NO_OVERLAY, poses, buffers, entity.level(), entity.getId());
             }
         } finally {
             poses.popPose();
         }
         return true;
+    }
+    public static void applyGunTransform(ItemStack stack, AnimatedGeoModel model, LivingEntity entity, PoseStack poses,
+                                         int light, float partialTick) {
+        renderGun(stack, model, entity, poses, Minecraft.getInstance().renderBuffers().bufferSource(), light);
     }
     public static PlayState handleTaczAnim(LivingEntity entity, AnimationEvent<? extends LivingAnimatable<? extends LivingEntity>> event,
                                            String animation, ILoopType loop) {

@@ -26,7 +26,7 @@ import com.google.common.collect.Maps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -80,7 +80,7 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
     public interface AnimationControllerVisitor extends Consumer<Consumer<IAnimationController<?>>> {
     }
 
-    public abstract Identifier getTextureLocation();
+    public abstract ResourceLocation getTextureLocation();
 
     public abstract boolean isModelReady();
 
@@ -219,19 +219,13 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
 
     @Nullable
     public AnimationEvent<?> processAnimationImpl(float partialTick, boolean z) {
-        return processAnimationImpl(partialTick, z, null);
-    }
-
-    @Nullable
-    public AnimationEvent<?> processAnimationImpl(float partialTick, boolean z,
-                                                  @Nullable Consumer<EntityModelData> overrides) {
         if (this.currentModel == null) {
             return null;
         }
         Entity entity = this.entity;
         LivingEntity livingEntity = entity instanceof LivingEntity ? (LivingEntity) entity : null;
         int tickCount = this instanceof IPreviewAnimatable ? ClientTickEvent.getTickCount() : entity.tickCount;
-        float frameTime = partialTick != 1.0f ? partialTick : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        float frameTime = partialTick != 1.0f ? partialTick : Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true);
         boolean shouldSit = entity.isPassenger() && entity.getVehicle() != null && EntityDataBridge.shouldRiderSit(entity.getVehicle());
         float limbSwingAmount = 0.0f;
         float limbSwing = 0.0f;
@@ -273,7 +267,6 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         modelData.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
         modelData.lerpBodyRot = lerpBodyRot;
         modelData.lerpedAge = tickCount + partialTick;
-        if (overrides != null) overrides.accept(modelData);
         AnimationEvent<AnimatableEntity<TEntity>> event = new AnimationEvent<>(this, limbSwing, limbSwingAmount, tickCount, partialTick, frameTime, limbSwingAmount <= (-getScale()) || limbSwingAmount <= getScale(), z, modelData);
         AnimationContext<?> context = new AnimationContext<>(entity, this, event, modelData);
         context.setLogger(getLogger());

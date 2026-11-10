@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.button.FlatColorButton;
@@ -14,13 +12,14 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.mixin.client.ScreenAccessor;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import com.google.common.collect.Lists;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.locale.Language;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -140,7 +139,7 @@ public class PlayerTextureScreen extends Screen {
             this.animationCurrentPage = 0;
         }
         addRenderableWidget(new FlatColorButton(this.guiLeft + 5, this.guiTop, 80, 18, Component.translatable("gui.yes_steve_model.model.return"), button -> {
-            Minecraft.getInstance().gui.setScreen(this.parentScreen);
+            Minecraft.getInstance().setScreen(this.parentScreen);
         }));
         addRenderableWidget(new IconButton(this.guiLeft + 281, this.guiTop + 2, 16, 16, 64, 16, button2 -> {
             this.currentAnimation = "idle";
@@ -184,7 +183,7 @@ public class PlayerTextureScreen extends Screen {
             int animButtonY = this.guiTop + 27 + (17 * animSlot);
             String str2 = String.format("gui.yes_steve_model.texture.button.%s", str.replaceAll("\\:", "."));
             String str3 = String.format("gui.yes_steve_model.texture.button.%s.desc", str.replaceAll("\\:", "."));
-            if (Language.getInstance().has(str2)) {
+            if (I18n.exists(str2)) {
                 mutableComponentLiteral = Component.translatable(str2);
             } else {
                 mutableComponentLiteral = Component.literal(str);
@@ -192,7 +191,7 @@ public class PlayerTextureScreen extends Screen {
             FlatColorButton colorButton = new FlatColorButton(this.guiLeft + 5, animButtonY, 80, 16, mutableComponentLiteral, button9 -> {
                 this.currentAnimation = str;
             });
-            if (Language.getInstance().has(str3)) {
+            if (I18n.exists(str3)) {
                 colorButton.setTooltipLines(Lists.newArrayList(new Component[]{Component.translatable(str3).withStyle(ChatFormatting.GOLD), Component.translatable("gui.yes_steve_model.texture.button.animation_name", str).withStyle(ChatFormatting.GRAY)}));
             }
             addRenderableWidget(colorButton);
@@ -206,24 +205,31 @@ public class PlayerTextureScreen extends Screen {
         }
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (Minecraft.getInstance().player == null) {
             return;
-        }        guiGraphics.fillGradient(this.guiLeft, this.guiTop + 22, this.guiLeft + 90, this.guiTop + 235, -14540254, -14540254);
+        }
+        renderBackground(guiGraphics, mouseX, mouseY, partialTick);
+        guiGraphics.fillGradient(this.guiLeft, this.guiTop + 22, this.guiLeft + 90, this.guiTop + 235, -14540254, -14540254);
         guiGraphics.fillGradient(this.guiLeft + 93, this.guiTop, this.guiLeft + 299, this.guiTop + 235, -14540254, -14540254);
         guiGraphics.fillGradient(this.guiLeft + 302, this.guiTop, this.guiLeft + 420, this.guiTop + 235, -14540254, -14540254);
+        double guiScale = Minecraft.getInstance().getWindow().getGuiScale();
+        int scissorX = (int) ((this.guiLeft + 93) * guiScale);
+        int height = (int) (Minecraft.getInstance().getWindow().getHeight() - ((this.guiTop + 235) * guiScale));
+        int scissorWidth = (int) (206.0d * guiScale);
+        int scissorHeight = (int) (235.0d * guiScale);
         if (!this.modelHolder.getAnimationStateMachine().isCurrentAnimation(this.currentAnimation)) {
             this.modelHolder.getAnimationStateMachine().setCurrentAnimation(this.currentAnimation);
         }
-        renderTexturePreview(guiGraphics, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+        renderTexturePreview(guiGraphics, scissorX, height, scissorWidth, scissorHeight, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true));
         String str = String.format("%d/%d", this.textureCurrentPage + 1, this.textureMaxPage + 1);
         Font font = this.font;
         int iWidth = this.guiLeft + 302 + ((118 - this.font.width(str)) / 2);
         int pageY = this.guiTop + 223;
         Objects.requireNonNull(this.font);
-        guiGraphics.text(font, str, iWidth, pageY - (9 / 2), 0xFFF3EFE0);
+        guiGraphics.drawString(font, str, iWidth, pageY - (9 / 2), 15986656);
         String str2 = String.format("%d/%d", this.animationCurrentPage + 1, this.animationMaxPage + 1);
-        guiGraphics.text(this.font, str2, this.guiLeft + 5 + ((80 - this.font.width(str2)) / 2), this.guiTop + 218, 0xFFF3EFE0);
+        guiGraphics.drawString(this.font, str2, this.guiLeft + 5 + ((80 - this.font.width(str2)) / 2), this.guiTop + 218, 15986656);
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
         ((ScreenAccessor) this).ysm$getRenderables().stream().filter(renderable -> {
             return renderable instanceof FlatColorButton;
@@ -232,20 +238,16 @@ public class PlayerTextureScreen extends Screen {
         });
     }
 
-    public void renderTexturePreview(GuiGraphicsExtractor guiGraphics, float partialTick) {
-        guiGraphics.enableScissor(this.guiLeft + 93, this.guiTop, this.guiLeft + 299, this.guiTop + 235);
+    public void renderTexturePreview(GuiGraphics guiGraphics, int scissorX, int scissorY, int scissorWidth, int scissorHeight, float partialTick) {
+        RenderSystem.enableScissor(scissorX, scissorY, scissorWidth, scissorHeight);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
             this.modelHolder.initModelWithTexture(this.modelId, cap.getCurrentTextureName());
-            ModelPreviewRenderer.renderEntityPreview(guiGraphics, this.guiLeft + 149.5f + 40.0f + this.offsetX, this.guiTop + 117.5f + 80.0f + this.offsetY, this.zoom, this.pitch, this.yaw, partialTick, this.modelHolder, RendererManager.getPlayerRenderer(), this.showGround);
+            ModelPreviewRenderer.renderEntityPreview(this.guiLeft + 149.5f + 40.0f + this.offsetX, this.guiTop + 117.5f + 80.0f + this.offsetY, this.zoom, this.pitch, this.yaw, partialTick, this.modelHolder, RendererManager.getPlayerRenderer(), this.showGround);
         });
-        guiGraphics.disableScissor();
-        guiGraphics.nextStratum();
+        RenderSystem.disableScissor();
     }
 
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (this.minecraft == null || !isInPreviewArea(mouseX, mouseY)) {
             return false;
         }

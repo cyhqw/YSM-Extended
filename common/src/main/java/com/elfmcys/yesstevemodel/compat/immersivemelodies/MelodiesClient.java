@@ -22,7 +22,7 @@ public final class MelodiesClient {
         Object progress = call(field(type(MANAGER), "INSTANCE"), "getProgress", new Class<?>[]{Entity.class}, entity);
         if (!bool(call(progress, "isPlaying"))) return;
         Minecraft minecraft = Minecraft.getInstance();
-        float frame = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true) + entity.tickCount;
+        float frame = minecraft.getTimer().getGameTimeDeltaPartialTick(true) + entity.tickCount;
         // visualTick is also called by the mod renderer and is idempotent for the same animation time.
         call(progress, "visualTick", new Class<?>[]{float.class}, frame);
         data.pitch = number(call(progress, "getCurrentPitch"));

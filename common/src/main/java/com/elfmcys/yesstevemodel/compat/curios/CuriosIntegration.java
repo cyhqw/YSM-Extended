@@ -44,7 +44,7 @@ public final class CuriosIntegration {
                 for (VisibleEquipment.Entry entry : VisibleEquipment.items(context.entity())) {
                     context.logWarning(entry.source() + ":" + entry.slot() + "#" + entry.index() + " "
                             + BuiltInRegistries.ITEM.getKey(entry.stack().getItem()));
-                    entry.stack().tags().forEach(tag -> context.logWarning("Tag " + tag.location()));
+                    entry.stack().getTags().forEach(tag -> context.logWarning("Tag " + tag.location()));
                 }
             }
             return null;

@@ -1,27 +1,44 @@
 package com.elfmcys.yesstevemodel.client.event;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.util.CameraUtil;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.player.Player;
 import com.elfmcys.yesstevemodel.compat.firstperson.FirstPersonCompat;
 import com.elfmcys.yesstevemodel.compat.playeranimator.PlayerAnimatorCompat;
 import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCompat;
 
-public final class ReplacePlayerRenderEvent {
-    private ReplacePlayerRenderEvent() {}
+public class ReplacePlayerRenderEvent {
 
-    public static boolean shouldReplace(Player entity) {
+    private ReplacePlayerRenderEvent() {
+    }
+
+    public static boolean onRenderPlayerPre(Player entity, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
-        if (entity == localPlayer && GeneralConfig.DISABLE_SELF_MODEL.get()) return false;
-        if (entity != localPlayer && GeneralConfig.DISABLE_OTHER_MODEL.get() || entity.isSpectator()) return false;
-        return PlayerCapability.get(entity).map(cap -> cap.isModelActive()
-                && (!CameraUtil.isFirstPerson(cap)
-                || FirstPersonCompat.isFirstPersonActive()
-                || RealCameraCompat.isActive()
-                || GeneralConfig.DISABLE_EXTERNAL_FP_ANIM.get()
-                || !PlayerAnimatorCompat.isPlayerAnimated(localPlayer))).orElse(false);
+        if (entity.equals(localPlayer) && GeneralConfig.DISABLE_SELF_MODEL.get().booleanValue()) {
+            return false;
+        }
+        if ((!entity.equals(localPlayer) && GeneralConfig.DISABLE_OTHER_MODEL.get().booleanValue()) || entity.isSpectator()) {
+            return false;
+        }
+        boolean[] cancelled = {false};
+        PlayerCapability.get(entity).ifPresent(cap -> {
+            if (cap.isModelActive()) {
+                if (!CameraUtil.isFirstPerson(cap)
+                        || FirstPersonCompat.isFirstPersonActive()
+                        || RealCameraCompat.isActive()
+                        || GeneralConfig.DISABLE_EXTERNAL_FP_ANIM.get().booleanValue()
+                        || !PlayerAnimatorCompat.isPlayerAnimated(localPlayer)) {
+                    cancelled[0] = true;
+                    RendererManager.getPlayerRenderer().render(entity, entity.getYRot(), partialTick, poseStack, bufferSource, packedLight);
+                }
+            }
+        });
+        return cancelled[0];
     }
 }

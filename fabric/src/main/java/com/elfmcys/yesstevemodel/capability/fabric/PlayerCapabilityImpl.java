@@ -9,7 +9,7 @@ import java.util.Optional;
 public final class PlayerCapabilityImpl {
     private PlayerCapabilityImpl() {}
     public static Optional<PlayerCapability> get(Player player) {
-        if (player == null || !player.level().isClientSide()) return Optional.empty();
+        if (player == null || !player.level().isClientSide) return Optional.empty();
         if (!(player instanceof net.minecraft.client.player.AbstractClientPlayer)) return Optional.empty();
         return ClientStateStore.get(player, PlayerCapability.class, () -> new PlayerCapability(player));
     }

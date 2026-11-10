@@ -36,7 +36,7 @@ public final class VisibleEquipment {
     }
 
     public static boolean canRead(LivingEntity entity) {
-        return entity != null && entity.level() != null && entity.level().isClientSide()
+        return entity != null && entity.level() != null && entity.level().isClientSide
                 && !(entity instanceof Player player && PlayerPreviewEntity.isPreviewPlayer(player));
     }
 
@@ -72,20 +72,6 @@ public final class VisibleEquipment {
         return cosmetic.isEmpty() ? base.apply(slot) : cosmetic;
     }
 
-    /** Curios 16 renders cosmetic slots independently of the functional item's render toggle. */
-    static ItemStack curiosStack(int slot, boolean active, boolean renderFunctional, int baseSize,
-                                StackLookup base, int cosmeticSize, StackLookup cosmetics) throws ReflectiveOperationException {
-        if (!active || slot < 0 || slot >= baseSize) return ItemStack.EMPTY;
-        ItemStack cosmetic = slot < cosmeticSize ? cosmetics.get(slot) : ItemStack.EMPTY;
-        if (!cosmetic.isEmpty()) return cosmetic;
-        return renderFunctional ? base.get(slot) : ItemStack.EMPTY;
-    }
-
-    @FunctionalInterface
-    interface StackLookup {
-        ItemStack get(int slot) throws ReflectiveOperationException;
-    }
-
     private record CuriosApi(Method inventory, Method containers, Method stacks, Method cosmetics, Method hasCosmetic,
                              Method renders, Method active, Method size, Method item) {
         static CuriosApi find() {
@@ -99,7 +85,7 @@ public final class VisibleEquipment {
                         slots.getMethod("getStacks"), slots.getMethod("getCosmeticStacks"), slots.getMethod("hasCosmetic"), slots.getMethod("getRenders"),
                         slots.getMethod("getActiveStates"), items.getMethod("getSlots"), items.getMethod("getStackInSlot", int.class));
             } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
-                EquipmentReflection.report("Curios 16 / Minecraft 26.2 API", error);
+                EquipmentReflection.report("Curios 9 API", error);
                 return null;
             }
         }
@@ -114,10 +100,10 @@ public final class VisibleEquipment {
                     List<?> render = (List<?>) renders.invoke(slot), enabled = (List<?>) active.invoke(slot);
                     int count = (int) size.invoke(base), cosmeticCount = (boolean) hasCosmetic.invoke(slot) ? (int) size.invoke(cosmetic) : 0;
                     for (int i = 0; i < count; i++) {
-                        ItemStack stack = curiosStack(i, i >= enabled.size() || Boolean.TRUE.equals(enabled.get(i)),
-                                i < render.size() && Boolean.TRUE.equals(render.get(i)), count,
-                                index -> (ItemStack) item.invoke(base, index), cosmeticCount,
-                                index -> (ItemStack) item.invoke(cosmetic, index));
+                        if (i < render.size() && !Boolean.TRUE.equals(render.get(i))) continue;
+                        if (i < enabled.size() && !Boolean.TRUE.equals(enabled.get(i))) continue;
+                        ItemStack stack = i < cosmeticCount ? (ItemStack) item.invoke(cosmetic, i) : ItemStack.EMPTY;
+                        if (stack.isEmpty()) stack = (ItemStack) item.invoke(base, i);
                         if (!stack.isEmpty()) out.add(new Entry("curios", entry.getKey().toString(), i, stack));
                     }
                 }

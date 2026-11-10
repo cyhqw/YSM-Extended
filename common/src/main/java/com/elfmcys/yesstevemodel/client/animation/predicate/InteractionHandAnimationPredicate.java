@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.animation.predicate;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.client.animation.IAnimationPredicate;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionManager;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionUse;
@@ -23,7 +21,7 @@ public class InteractionHandAnimationPredicate implements IAnimationPredicate<Li
             return PlayState.STOP;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();
-        if (livingEntity.isUsingItem() && !PreviewContext.isSleeping(livingEntity)) {
+        if (livingEntity.isUsingItem() && !livingEntity.isSleeping()) {
             if (livingEntity.getTicksUsingItem() == 1 && ((LivingAnimatable) event.getAnimatable()).getPositionTracker().markProcessed(2)) {
                 event.getController().stopTransition();
             }

@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.animation.molang;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.animation.Priority;
 import com.elfmcys.yesstevemodel.compat.immersivemelodies.ImmersiveMelodiesCompat;
@@ -44,20 +42,20 @@ public class CtrlBinding extends ContextBinding {
     private CtrlBinding() {
         registerLivingEntityState("death", Priority.HIGHEST, LivingEntity::isDeadOrDying);
         registerLivingEntityState("riptide", Priority.HIGHEST, LivingEntity::isAutoSpinAttack);
-        registerLivingEntityState("sleep", Priority.HIGHEST, entity -> PreviewContext.pose(entity) == Pose.SLEEPING);
+        registerLivingEntityState("sleep", Priority.HIGHEST, entity -> entity.getPose() == Pose.SLEEPING);
         registerLivingEntityState("swim", Priority.HIGHEST, Entity::isSwimming);
-        registerLivingEntityState("climb", Priority.HIGHEST, entity -> PreviewContext.pose(entity) == Pose.SWIMMING && isWalking(entity));
-        registerLivingEntityState("climbing", Priority.HIGHEST, entity -> PreviewContext.pose(entity) == Pose.SWIMMING);
+        registerLivingEntityState("climb", Priority.HIGHEST, entity -> entity.getPose() == Pose.SWIMMING && isWalking(entity));
+        registerLivingEntityState("climbing", Priority.HIGHEST, entity -> entity.getPose() == Pose.SWIMMING);
         registerLivingEntityState("ladder_up", Priority.HIGHEST, entity -> entity.onClimbable() && getVerticalVelocity(entity) > 0.0f);
         registerLivingEntityState("ladder_stillness", Priority.HIGHEST, entity -> entity.onClimbable() && getVerticalVelocity(entity) == 0.0f);
         registerLivingEntityState("ladder_down", Priority.HIGHEST, entity -> entity.onClimbable() && getVerticalVelocity(entity) < 0.0f);
         registerState("fly", Priority.HIGH, CtrlBinding::isFlying);
-        registerLivingEntityState("elytra_fly", Priority.HIGH, entity -> PreviewContext.pose(entity) == Pose.FALL_FLYING && entity.isFallFlying());
+        registerLivingEntityState("elytra_fly", Priority.HIGH, entity -> entity.getPose() == Pose.FALL_FLYING && entity.isFallFlying());
         registerLivingEntityState("swim_stand", Priority.NORMAL, entity -> entity.isInWater() && !entity.onGround());
         registerLivingEntityState("attacked", Priority.NORMAL, entity -> entity.hurtTime > 0);
         registerLivingEntityState("jump", Priority.NORMAL, entity -> !entity.onGround() && !entity.isInWater());
-        registerLivingEntityState("sneak", Priority.NORMAL, entity -> entity.onGround() && PreviewContext.pose(entity) == Pose.CROUCHING && isWalking(entity));
-        registerLivingEntityState("sneaking", Priority.NORMAL, entity -> entity.onGround() && PreviewContext.pose(entity) == Pose.CROUCHING);
+        registerLivingEntityState("sneak", Priority.NORMAL, entity -> entity.onGround() && entity.getPose() == Pose.CROUCHING && isWalking(entity));
+        registerLivingEntityState("sneaking", Priority.NORMAL, entity -> entity.onGround() && entity.getPose() == Pose.CROUCHING);
         registerLivingEntityState("run", Priority.LOWEST, entity -> entity.onGround() && entity.isSprinting());
         registerLivingEntityState("walk", Priority.LOWEST, entity -> entity.onGround() && isWalking(entity));
         registerLivingEntityState("idle", Priority.LOWEST, entity -> true);
@@ -148,7 +146,7 @@ public class CtrlBinding extends ContextBinding {
     }
 
     private static boolean isWalking(LivingEntity livingEntity) {
-        return Math.abs(livingEntity.walkAnimation.speed(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true))) > 0.05f;
+        return Math.abs(livingEntity.walkAnimation.speed(Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true))) > 0.05f;
     }
 
     private static float getVerticalVelocity(LivingEntity livingEntity) {

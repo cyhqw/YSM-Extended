@@ -28,10 +28,4 @@ public final class EquipmentReflection {
             YesSteveModel.LOGGER.warn("[YSM] Optional equipment integration unavailable: {}", integration, error);
         }
     }
-
-    public static void reportItemFallback(String integration) {
-        if (REPORTED.add(integration + " native item fallback")) {
-            YesSteveModel.LOGGER.warn("[YSM] {} uses native item models on 26.2; legacy layer effects are not supported", integration);
-        }
-    }
 }

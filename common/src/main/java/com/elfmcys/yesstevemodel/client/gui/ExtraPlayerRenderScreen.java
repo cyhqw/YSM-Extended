@@ -1,13 +1,10 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
-import net.minecraft.client.input.KeyEvent;
-
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.config.ExtraPlayerRenderConfig;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.screens.Screen;
@@ -18,8 +15,6 @@ import net.minecraft.util.Mth;
 
 
 public class ExtraPlayerRenderScreen extends Screen {
-
-    private static final char RESET_KEY = 'r';
 
     private int mouseStartX;
 
@@ -74,45 +69,39 @@ public class ExtraPlayerRenderScreen extends Screen {
                 .build());
     }
 
-    @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-    }
-
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         int boxLeft = this.mouseStartX;
         int boxTop = this.mouseStartY;
         int boxRight = (int) (boxLeft + (this.rotationX));
         int boxBottom = (int) (boxTop + (this.rotationX * 2.0f));
-        guiGraphics.nextStratum();
-        guiGraphics.verticalLine((this.width / 2) - 1, -2, this.height + 2, -1610612737);
-        guiGraphics.horizontalLine(-2, this.width + 2, (this.height / 2) - 1, -1610612737);
-        guiGraphics.verticalLine(10, -2, this.height + 2, -1610612737);
-        guiGraphics.verticalLine(this.width - 10, -2, this.height + 2, -1610612737);
-        guiGraphics.horizontalLine(-2, this.width + 2, 10, -1610612737);
-        guiGraphics.horizontalLine(-2, this.width + 2, this.height - 10, -1610612737);
-        guiGraphics.verticalLine(boxLeft, boxTop, boxBottom, -65536);
-        guiGraphics.verticalLine(boxRight, boxTop, boxBottom, -65536);
-        guiGraphics.horizontalLine(boxLeft, boxRight, boxTop, -65536);
-        guiGraphics.horizontalLine(boxLeft, boxRight, boxBottom, -65536);
+        guiGraphics.pose().pushPose();
+        guiGraphics.pose().translate(0.0f, 0.0f, (-500.0f) - ((50.0f * this.rotationX) / 40.0f));
+        guiGraphics.vLine((this.width / 2) - 1, -2, this.height + 2, -1610612737);
+        guiGraphics.hLine(-2, this.width + 2, (this.height / 2) - 1, -1610612737);
+        guiGraphics.vLine(10, -2, this.height + 2, -1610612737);
+        guiGraphics.vLine(this.width - 10, -2, this.height + 2, -1610612737);
+        guiGraphics.hLine(-2, this.width + 2, 10, -1610612737);
+        guiGraphics.hLine(-2, this.width + 2, this.height - 10, -1610612737);
+        guiGraphics.vLine(boxLeft, boxTop, boxBottom, -65536);
+        guiGraphics.vLine(boxRight, boxTop, boxBottom, -65536);
+        guiGraphics.hLine(boxLeft, boxRight, boxTop, -65536);
+        guiGraphics.hLine(boxLeft, boxRight, boxBottom, -65536);
         guiGraphics.fillGradient(boxLeft, boxTop, boxRight, boxBottom, 1342177279, 1342177279);
         guiGraphics.fillGradient(boxLeft - this.offsetX, boxTop - this.offsetX, boxLeft + this.offsetX, boxTop + this.offsetX, -16711777, -16711777);
         guiGraphics.fillGradient(boxRight - this.offsetX, boxBottom - this.offsetX, boxRight + this.offsetX, boxBottom + this.offsetX, -16777057, -16777057);
         int tipY = 15;
         for (FormattedCharSequence formattedCharSequence : this.font.split(Component.translatable("gui.yes_steve_model.extra_player_render.tips"), 500)) {
-            guiGraphics.text(this.font, formattedCharSequence, (this.width - 15) - this.font.width(formattedCharSequence), tipY, 0xFFFFFFFF);
+            guiGraphics.drawString(this.font, formattedCharSequence, (this.width - 15) - this.font.width(formattedCharSequence), tipY, 16777215);
             tipY += 10;
         }
+        guiGraphics.pose().popPose();
         if (Minecraft.getInstance().player != null && !ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get().booleanValue()) {
-            ModelPreviewRenderer.renderPlayerOverlay(guiGraphics, Minecraft.getInstance().player, this.mouseStartX, this.mouseStartY, this.rotationX, this.rotationY, -500, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+            ModelPreviewRenderer.renderPlayerOverlay(guiGraphics, Minecraft.getInstance().player, this.mouseStartX, this.mouseStartY, this.rotationX, this.rotationY, -500, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true));
         }
-        guiGraphics.nextStratum();
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
     }
 
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
         boolean inLeftHandleX = ((double) (this.mouseStartX - this.offsetX)) < mouseX && mouseX < ((double) (this.mouseStartX + this.offsetX));
         boolean inLeftHandleY = ((double) (this.mouseStartY - this.offsetX)) < mouseY && mouseY < ((double) (this.mouseStartY + this.offsetX));
         if (button == 0 && inLeftHandleX && inLeftHandleY) {
@@ -125,22 +114,16 @@ public class ExtraPlayerRenderScreen extends Screen {
         if (button == 0 && inRightHandleX && inRightHandleY) {
             this.isRightDragging = true;
         }
-        return super.mouseClicked(event, doubleClick);
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
-    public boolean mouseReleased(MouseButtonEvent event) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
         this.isDragging = false;
         this.isRightDragging = false;
-        return super.mouseReleased(event);
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (this.isRightDragging) {
             this.rotationX = (float) Math.min(mouseX - this.mouseStartX, (mouseY - this.mouseStartY) / 2.0d);
             return true;
@@ -157,12 +140,13 @@ public class ExtraPlayerRenderScreen extends Screen {
         return false;
     }
 
-    public boolean keyPressed(KeyEvent event) {
-        if (event.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_R && event.hasAltDown()) {
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == InputConstants.KEY_R && hasAltDown()) {
             resetTransform();
             return true;
         }
-        return super.keyPressed(event);
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     private void resetTransform() {

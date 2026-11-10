@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.compat.realcamera;
 
+import net.minecraft.client.renderer.MultiBufferSource;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
 
 public final class RealCameraClientBridge {
@@ -10,9 +11,9 @@ public final class RealCameraClientBridge {
         return isLoaded() && OptionalMotionApi.truth(OptionalMotionApi.callStatic(CORE, "isActive"));
     }
 
-    public static boolean isVertexCapture(Object captureSource) {
-        // 26.2 collectors are SubmitNodeStorage/RoutingSubmitCollector, not the catcher object.
-        return RealCameraCapture.isCapturing() || captureSource != null && isLoaded()
-                && OptionalMotionApi.instance("com.xtracr.realcamera.renderer.MultiVertexCatcher", captureSource);
+    public static boolean isVertexCapture(MultiBufferSource buffers) {
+        // Also used by Real Camera's model viewer, when the camera itself is disabled.
+        return buffers != null && isLoaded()
+                && OptionalMotionApi.instance("com.xtracr.realcamera.renderer.MultiVertexCatcher", buffers);
     }
 }

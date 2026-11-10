@@ -1,27 +1,22 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
-
-import net.minecraft.client.input.InputWithModifiers;
-
 import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.google.common.collect.Lists;
 import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.TextColor;
-import net.minecraft.util.Util;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.List;
@@ -32,7 +27,7 @@ public class AuthorButton extends Button {
 
     private final ModelAssembly modelAssembly;
 
-    private final Identifier resourceLocation;
+    private final ResourceLocation resourceLocation;
 
     private IResourceLocatable avatarTexture;
 
@@ -44,7 +39,7 @@ public class AuthorButton extends Button {
 
     private final Screen parentScreen;
 
-    public AuthorButton(int x, int y, AuthorInfo authorInfo, ModelAssembly modelAssembly, Identifier resourceLocation, int authorIndex, Screen screen) {
+    public AuthorButton(int x, int y, AuthorInfo authorInfo, ModelAssembly modelAssembly, ResourceLocation resourceLocation, int authorIndex, Screen screen) {
         super(x, y, 70, 130, Component.empty(), button -> {
         }, DEFAULT_NARRATION);
         this.selectedContactIndex = -1;
@@ -68,11 +63,11 @@ public class AuthorButton extends Button {
         return this;
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         Font font = Minecraft.getInstance().font;
         if (this.authorInfo == null || this.modelAssembly == null || this.resourceLocation == null) {
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -1891417534, -1891417534);
-            guiGraphics.centeredText(font, Component.literal("......"), getX() + (this.width / 2), getY() + (this.height / 2), 0xFF000000 | TextColor.GRAY.getValue());
+            guiGraphics.drawCenteredString(font, Component.literal("......"), getX() + (this.width / 2), getY() + (this.height / 2), ChatFormatting.GRAY.getColor().intValue());
             return;
         }
         if (isHoveredOrFocused()) {
@@ -80,23 +75,21 @@ public class AuthorButton extends Button {
         } else {
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -1891417534, -1891417534);
         }
-        Identifier avatar = this.avatarTexture == null ? this.resourceLocation
+        ResourceLocation avatar = this.avatarTexture == null ? this.resourceLocation
                 : this.avatarTexture.getResourceLocation().orElse(this.resourceLocation);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, avatar, getX() + 3, getY() + 3, 0.0f, 0.0f, 64, 64, 64, 64, 64, 64);
+        guiGraphics.blit(avatar, getX() + 3, getY() + 3, 64, 64, 0.0f, 0.0f, 64, 64, 64, 64);
         String str = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.name".formatted(this.authorIndex), this.authorInfo.getName());
         String str2 = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.role".formatted(this.authorIndex), this.authorInfo.getRole());
         String str3 = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.comment".formatted(this.authorIndex), this.authorInfo.getComment());
-        guiGraphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE)
-                .acceptScrollingWithDefaultCenter(Component.literal(str).withStyle(ChatFormatting.GOLD),
-                        getX() + 2, getX() + this.width - 2, getY() + 72, getY() + 82);
-        guiGraphics.centeredText(font, str2, getX() + 35, getY() + 82, 0xFF000000 | TextColor.GREEN.getValue());
+        renderScrollingString(guiGraphics, font, Component.literal(str), getX() + 2, getY() + 72, (getX() + this.width) - 2, getY() + 82, ChatFormatting.GOLD.getColor().intValue());
+        guiGraphics.drawCenteredString(font, str2, getX() + 35, getY() + 82, ChatFormatting.GREEN.getColor().intValue());
         drawWrappedText(guiGraphics, Component.literal(str3), getX() + 3, getY() + 95, 64, -1);
     }
 
-    public void drawWrappedText(GuiGraphicsExtractor guiGraphics, FormattedText formattedText, int x, int y, int wrapWidth, int color) {
+    public void drawWrappedText(GuiGraphics guiGraphics, FormattedText formattedText, int x, int y, int wrapWidth, int color) {
         Font font = Minecraft.getInstance().font;
         for (FormattedCharSequence formattedCharSequence : font.split(formattedText, wrapWidth)) {
-            guiGraphics.text(font, formattedCharSequence, x, y, color, false);
+            guiGraphics.drawString(font, formattedCharSequence, x, y, color, false);
             y += 9;
             if (y > getY() + this.height) {
                 return;
@@ -104,9 +97,9 @@ public class AuthorButton extends Button {
         }
     }
 
-    public void refreshContactComponents(GuiGraphicsExtractor guiGraphics, Screen screen, int mouseX, int mouseY) {
+    public void refreshContactComponents(GuiGraphics guiGraphics, Screen screen, int mouseX, int mouseY) {
         if (this.isHovered && !this.componentList.isEmpty()) {
-            guiGraphics.setComponentTooltipForNextFrame(Minecraft.getInstance().font, this.componentList, mouseX, mouseY);
+            guiGraphics.renderComponentTooltip(Minecraft.getInstance().font, this.componentList, mouseX, mouseY);
         } else if (this.selectedContactIndex != -1) {
             this.selectedContactIndex = -1;
             renderTooltip(false);
@@ -150,7 +143,7 @@ public class AuthorButton extends Button {
         }
     }
 
-    public void onPress(InputWithModifiers input) {
+    public void onPress() {
         String link;
         if (this.authorInfo == null) {
             return;
@@ -163,11 +156,11 @@ public class AuthorButton extends Button {
             return;
         }
         if (link.startsWith("http://") || link.startsWith("https://")) {
-            Minecraft.getInstance().gui.setScreen(new ConfirmLinkScreen(confirmed -> {
+            Minecraft.getInstance().setScreen(new ConfirmLinkScreen(confirmed -> {
                 if (confirmed) {
                     Util.getPlatform().openUri(link);
                 }
-                Minecraft.getInstance().gui.setScreen(this.parentScreen);
+                Minecraft.getInstance().setScreen(this.parentScreen);
             }, link, true));
             return;
         }

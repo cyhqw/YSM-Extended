@@ -2,9 +2,9 @@ name: Build and test
 
 on:
   push:
-    branches: ['26.2']
+    branches: ['1.21.1']
   pull_request:
-    branches: ['26.2']
+    branches: ['1.21.1']
   workflow_dispatch:
 
 permissions:
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '25'
+          java-version: '21'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'

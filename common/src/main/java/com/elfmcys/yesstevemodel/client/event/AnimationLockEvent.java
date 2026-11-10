@@ -9,9 +9,9 @@ import dev.architectury.event.EventResult;
 import dev.architectury.event.events.client.ClientRawInputEvent;
 import dev.architectury.event.events.client.ClientTickEvent;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.ClientInput;
+import net.minecraft.client.player.Input;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.phys.Vec2;
+import com.elfmcys.yesstevemodel.api.PlatformAPI;
 
 public class AnimationLockEvent {
 
@@ -21,8 +21,8 @@ public class AnimationLockEvent {
     }
 
     public static void register() {
-        ClientRawInputEvent.KEY_PRESSED.register((client, action, event) -> {
-            if (action == 1 && AnimationRouletteKey.KEY_LOCK.matches(event)) {
+        ClientRawInputEvent.KEY_PRESSED.register((client, keyCode, scanCode, action, modifiers) -> {
+            if (action == 1 && AnimationRouletteKey.KEY_LOCK.matches(keyCode, scanCode)) {
                 toggleLock();
             }
             return EventResult.pass();
@@ -45,13 +45,8 @@ public class AnimationLockEvent {
     }
 
     public static boolean isPlayerMoving(LocalPlayer localPlayer) {
-        ClientInput input = localPlayer.input;
-        if (input == null) {
-            return false;
-        }
-        Vec2 movement = input.getMoveVector();
-        return isSignificantImpulse(movement.x) || isSignificantImpulse(movement.y)
-                || input.keyPresses.jump() || input.keyPresses.shift();
+        Input input = localPlayer.input;
+        return input != null && (isSignificantImpulse(input.leftImpulse) || isSignificantImpulse(input.forwardImpulse) || input.jumping || input.shiftKeyDown);
     }
 
     private static boolean isSignificantImpulse(float impulse) {

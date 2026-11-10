@@ -3,27 +3,31 @@ package com.elfmcys.yesstevemodel.mixin.client;
 import com.elfmcys.yesstevemodel.client.ProjectileLaunchItem;
 import com.elfmcys.yesstevemodel.util.accessors.ProjectileStateAccessor;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
-import org.spongepowered.asm.mixin.gen.Invoker;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin({AbstractArrow.class})
-public abstract class AbstractArrowEntityMixin implements ProjectileStateAccessor {
+public class AbstractArrowEntityMixin implements ProjectileStateAccessor {
 
     @Unique
     private ProjectileLaunchItem ysmLaunchItem;
 
     @Shadow
+    protected boolean inGround;
+
+    @Shadow
     protected int inGroundTime;
 
     @Override
-    @Invoker("isInGround")
-    public abstract boolean ysm$isInGround();
+    @Unique
+    public boolean ysm$isInGround() {
+        return this.inGround;
+    }
 
     @Override
     @Unique

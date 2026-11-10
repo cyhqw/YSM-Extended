@@ -216,11 +216,13 @@ public final class ModelSourceScanner {
         } else if (attrs.isDirectory()) {
             Files.walkFileTree(root, EnumSet.of(FileVisitOption.FOLLOW_LINKS), Integer.MAX_VALUE, new SimpleFileVisitor<>() {
                 @Override public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attr) {
-                    tree.directories.add(dir);
+                    // NeoForge's UnionFileSystem can return relative children under an absolute root.
+                    tree.directories.add(normalize(dir));
                     return FileVisitResult.CONTINUE;
                 }
                 @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attr) {
-                    if (attr.isRegularFile()) tree.files.put(relative(root, file), new SourceEntry(file, attr));
+                    Path path = normalize(file);
+                    if (attr.isRegularFile()) tree.files.put(relative(root, path), new SourceEntry(path, attr));
                     return FileVisitResult.CONTINUE;
                 }
                 @Override public FileVisitResult visitFileFailed(Path file, IOException error) throws IOException {
@@ -228,13 +230,13 @@ public final class ModelSourceScanner {
                         YesSteveModel.LOGGER.warn("Symlink loop skipped at: {}", file);
                         return FileVisitResult.CONTINUE;
                     }
-                    tree.failures.add(file);
+                    tree.failures.add(normalize(file));
                     YesSteveModel.LOGGER.warn("Failed to visit: " + file, error);
                     return FileVisitResult.CONTINUE;
                 }
                 @Override public FileVisitResult postVisitDirectory(Path directory, IOException error) {
                     if (error != null) {
-                        tree.failures.add(directory);
+                        tree.failures.add(normalize(directory));
                         YesSteveModel.LOGGER.warn("Failed to inventory directory: " + directory, error);
                     }
                     return FileVisitResult.CONTINUE;

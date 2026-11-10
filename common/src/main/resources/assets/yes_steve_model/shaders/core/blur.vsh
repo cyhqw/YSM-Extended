@@ -1,24 +1,19 @@
-#version 330
+#version 150 core
 
-#moj_import <minecraft:dynamictransforms.glsl>
-#moj_import <minecraft:projection.glsl>
-#moj_import <yes_steve_model:blur_info.glsl>
+uniform mat4 u_proj;
+uniform vec4 u_rect;
 
-out vec2 localUV;
-out vec2 localPosition;
-out vec2 screenUV;
-
-const vec2 CORNERS[6] = vec2[6](
-    vec2(0, 1), vec2(1, 1), vec2(1, 0),
-    vec2(0, 1), vec2(1, 0), vec2(0, 0)
-);
+out vec2 v_uv;
+out vec2 v_pos;
 
 void main() {
-    localUV = CORNERS[gl_VertexID];
-    localPosition = Rect.xy + localUV * Rect.zw;
-    vec3 local = vec3(localPosition, 1);
-    vec2 position = vec2(dot(GuiPoseX.xyz, local), dot(GuiPoseY.xyz, local));
-    gl_Position = ProjMat * ModelViewMat * vec4(position, 0, 1);
-    // Match vanilla screenquad's clip-space mapping on every native backend.
-    screenUV = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
+    vec2 corners[6] = vec2[6](
+        vec2(0.0, 1.0), vec2(1.0, 1.0), vec2(1.0, 0.0),
+        vec2(0.0, 1.0), vec2(1.0, 0.0), vec2(0.0, 0.0)
+    );
+    vec2 corner = corners[gl_VertexID];
+    vec2 pos = u_rect.xy + corner * u_rect.zw;
+    gl_Position = u_proj * vec4(pos, 0.0, 1.0);
+    v_uv = corner;
+    v_pos = pos;
 }

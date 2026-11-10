@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a reproducible problem on the 26.2 branch.
+description: Report a reproducible problem on the 1.21.1 branch.
 body:
   - type: input
     id: version
     attributes:
       label: Minecraft, loader and YSM-Extended versions
-      placeholder: "26.2 / Fabric or NeoForge version / commit or build"
+      placeholder: "1.21.1 / Fabric or NeoForge version / commit or build"
     validations:
       required: true
   - type: textarea

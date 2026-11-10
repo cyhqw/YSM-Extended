@@ -58,7 +58,7 @@ public class AuthModelsCapability {
     public void deserializeNBT(ListTag listTag) {
         this.authModels.clear();
         for (Tag tag : listTag) {
-            tag.asString().ifPresent(this.authModels::add);
+            if (tag instanceof net.minecraft.nbt.StringTag value) this.authModels.add(value.getAsString());
         }
     }
 }

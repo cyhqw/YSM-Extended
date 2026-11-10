@@ -1,39 +1,34 @@
 plugins {
-    id 'dev.architectury.loom-no-remap' version '1.17-SNAPSHOT' apply false
-    id 'architectury-plugin' version '3.5-SNAPSHOT'
-    id 'com.gradleup.shadow' version '9.4.3' apply false
+    id 'dev.architectury.loom' version '1.11.458' apply false
+    id 'architectury-plugin' version '3.4.164'
+    id 'com.github.johnrengelman.shadow' version '8.1.1' apply false
 }
 
 // Keep the installable artifacts in one place; Sync removes older releases.
 tasks.register('stageRelease', Sync) {
     group = 'build'
     description = 'Build both platform JARs and replace dist with the current release.'
-    dependsOn ':fabric:shadowJar', ':neoforge:shadowJar'
+    dependsOn ':fabric:remapJar', ':neoforge:remapJar'
     into layout.projectDirectory.dir('dist')
     ['fabric', 'neoforge'].each { platform ->
         from providers.provider {
-            project(":${platform}").tasks.named('shadowJar').get().archiveFile.get()
+            project(":${platform}").tasks.named('remapJar').get().archiveFile.get()
         }
     }
 }
 architectury { minecraft = project.minecraft_version }
 allprojects {
-    apply plugin: 'java-library'
-    apply plugin: 'architectury-plugin'
     group = rootProject.maven_group
     version = rootProject.mod_version
 }
 subprojects {
-    apply plugin: 'dev.architectury.loom-no-remap'
+    apply plugin: 'dev.architectury.loom'
+    apply plugin: 'architectury-plugin'
     base { archivesName = "${rootProject.archives_name}-${project.name}-mc${rootProject.minecraft_version}" }
     repositories {
         mavenCentral()
         maven { url = 'https://maven.architectury.dev/' }
         maven { url = 'https://maven.neoforged.net/releases' }
-        maven {
-            url = 'https://raw.githubusercontent.com/Fuzss/modresources/main/maven/'
-            content { includeGroup 'fuzs.forgeconfigapiport' }
-        }
         maven {
             url = 'https://api.modrinth.com/maven'
             content { includeGroup 'maven.modrinth' }
@@ -44,15 +39,15 @@ subprojects {
         }
     }
     dependencies {
-        minecraft "com.mojang:minecraft:$rootProject.minecraft_version"
+        minecraft "net.minecraft:minecraft:$rootProject.minecraft_version"
+        mappings loom.officialMojangMappings()
     }
     java {
-        sourceCompatibility = JavaVersion.VERSION_25
-        targetCompatibility = JavaVersion.VERSION_25
+        toolchain.languageVersion = JavaLanguageVersion.of(21)
         withSourcesJar()
     }
     tasks.withType(JavaCompile).configureEach {
-        options.release = 25
+        options.release = 21
         options.encoding = 'UTF-8'
         options.compilerArgs += ['-Xmaxerrs', '1000']
     }

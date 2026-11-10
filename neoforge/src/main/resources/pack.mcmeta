@@ -1,7 +1,6 @@
 {
   "pack": {
-    "min_format": [88, 0],
-    "max_format": [88, 0],
+    "pack_format": 34,
     "description": "YSM-Extended resources"
   }
 }

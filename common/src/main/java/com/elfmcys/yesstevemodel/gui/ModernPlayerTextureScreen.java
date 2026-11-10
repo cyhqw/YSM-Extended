@@ -1,9 +1,5 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import net.minecraft.client.renderer.RenderPipelines;
-
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
@@ -14,13 +10,14 @@ import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
 import com.elfmcys.yesstevemodel.gui.components.TextureGrid;
@@ -37,7 +34,7 @@ import java.util.Map;
 
 public class ModernPlayerTextureScreen extends OptionScreen {
 
-    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
+    private static final ResourceLocation ICON_TEXTURE = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
     private static final List<String> CATEGORY_ORDER = List.of("_textures", "main", "extra", "arm", "fp_arm", "tac", "carryon", "parcool", "swem", "slashblade", "tlm", "immersive_melodies", "irons_spell_books", "arrow");
 
     public final ModelAssembly renderContext;
@@ -215,11 +212,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     public void onClose() {
-        if (this.minecraft != null) this.minecraft.gui.setScreen(parentScreen);
+        if (this.minecraft != null) this.minecraft.setScreen(parentScreen);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         hoveredIcon = null;
         for (IconButton btn : icons) {
             if (btn.contains(mouseX, mouseY)) {
@@ -227,17 +224,17 @@ public class ModernPlayerTextureScreen extends OptionScreen {
                 break;
             }
         }
-        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        super.render(g, mouseX, mouseY, partialTick);
         for (IconButton btn : icons) drawIcon(g, btn);
     }
 
-    private void drawIcon(GuiGraphicsExtractor g, IconButton btn) {
+    private void drawIcon(GuiGraphics g, IconButton btn) {
         boolean hover = btn == hoveredIcon;
         int bg = hover ? 0x90171717 : 0x90000000;
         g.fill(btn.x, btn.y, btn.x + btn.size, btn.y + btn.size, bg);
         int ix = btn.x + (btn.size - 16) / 2;
         int iy = btn.y + (btn.size - 16) / 2;
-        g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, ix, iy, btn.u, btn.v, 16, 16, 16, 16, 256, 256);
+        g.blit(ICON_TEXTURE, ix, iy, 16, 16, btn.u, btn.v, 16, 16, 256, 256);
     }
 
     @Override
@@ -295,46 +292,47 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
-    protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void renderExtras(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         g.fill(previewLeft, previewTop, previewRight, previewBottom, 0x66000000);
         renderPreview(g, partialTick);
     }
 
     @Override
-    protected void renderDescription(GuiGraphicsExtractor g, int descY) {
+    protected void renderDescription(GuiGraphics g, int descY) {
         if (hoveredIcon != null) {
             g.fill(panelLeft, descY, panelRight, descY + 28, 0x80000000);
-            g.text(this.font, hoveredIcon.tooltip, panelLeft + 6, descY + 10, -1, false);
+            g.drawString(this.font, hoveredIcon.tooltip, panelLeft + 6, descY + 10, -1, false);
             return;
         }
         if (hoveredRow instanceof AnimationRow row) {
             g.fill(panelLeft, descY, panelRight, descY + 28, 0x80000000);
-            g.text(this.font, row.getMessage(), panelLeft + 6, descY + 4, -1, false);
-            g.text(this.font, Component.literal(row.animKey).withStyle(ChatFormatting.GRAY), panelLeft + 6, descY + 16, 0xFFAAAAAA, false);
+            g.drawString(this.font, row.getMessage(), panelLeft + 6, descY + 4, -1, false);
+            g.drawString(this.font, Component.literal(row.animKey).withStyle(ChatFormatting.GRAY), panelLeft + 6, descY + 16, 0xFFAAAAAA, false);
         }
     }
 
-    private void renderPreview(GuiGraphicsExtractor g, float partialTick) {
+    private void renderPreview(GuiGraphics g, float partialTick) {
         if (this.minecraft == null || this.minecraft.player == null) return;
         if (!modelHolder.getAnimationStateMachine().isCurrentAnimation(currentAnimation)) {
             modelHolder.getAnimationStateMachine().setCurrentAnimation(currentAnimation);
         }
-        g.enableScissor(previewLeft, previewTop, previewRight, previewBottom);
+        double scale = this.minecraft.getWindow().getGuiScale();
+        int sx = (int) (previewLeft * scale);
+        int sy = (int) (this.minecraft.getWindow().getHeight() - previewBottom * scale);
+        int sw = (int) ((previewRight - previewLeft) * scale);
+        int sh = (int) ((previewBottom - previewTop) * scale);
+        RenderSystem.enableScissor(sx, sy, sw, sh);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
             modelHolder.initModelWithTexture(modelId, cap.getCurrentTextureName());
             float cx = (previewLeft + previewRight) / 2.0f + offsetX;
             float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
-            ModelPreviewRenderer.renderEntityPreview(g, cx, cy, zoom, pitch, yaw, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), modelHolder, RendererManager.getPlayerRenderer(), showGround);
+            ModelPreviewRenderer.renderEntityPreview(cx, cy, zoom, pitch, yaw, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true), modelHolder, RendererManager.getPlayerRenderer(), showGround);
         });
-        g.disableScissor();
-        g.nextStratum();
+        RenderSystem.disableScissor();
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
         if (button == 0) {
             for (IconButton btn : icons) {
                 if (btn.contains(mouseX, mouseY)) {
@@ -348,27 +346,21 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             draggingButton = button;
             return true;
         }
-        return super.mouseClicked(event, doubleClick);
+        return super.mouseClicked(mouseX, mouseY, button);
     }
 
     @Override
-    public boolean mouseReleased(MouseButtonEvent event) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
         if (draggingPreview && button == draggingButton) {
             draggingPreview = false;
             draggingButton = -1;
             return true;
         }
-        return super.mouseReleased(event);
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override
-    public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        double mouseX = event.x();
-        double mouseY = event.y();
-        int button = event.button();
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (draggingPreview && button == draggingButton) {
             if (button == 0) {
                 yaw = (float) (yaw + dragX * 1.2);
@@ -379,7 +371,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             }
             return true;
         }
-        return super.mouseDragged(event, dragX, dragY);
+        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
     @Override

@@ -43,7 +43,7 @@ substitute for the LGPL's distribution obligations.
 To use an interface-compatible modified reader, publish it to a Maven repository
 under a different version, configure that repository in `build.gradle`, and set
 `avif_imageio_version` in `gradle.properties` to the replacement version. Build
-both platform JARs with `gradlew stageRelease` (Java 25 or newer). The platform
+both platform JARs with `gradlew stageRelease` (JDK 21). The platform
 `include` declarations package the replacement as a nested dependency.
 
 Do not relocate `com.github.ustc_zzzz.imageio.avif`: its JNI names depend on that

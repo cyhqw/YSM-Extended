@@ -6,7 +6,7 @@ import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.geckolib3.core.enums.PlayState;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
 import com.elfmcys.yesstevemodel.compat.playeranimator.PlayerAnimatorClientBridge;
@@ -14,7 +14,7 @@ import com.elfmcys.yesstevemodel.compat.playeranimator.PlayerAnimatorClientBridg
 public final class SpellbooksClientBridge {
     private static final String ANIMATIONS = "io.redspace.ironsspellbooks.api.spells.SpellAnimations";
     private static final Class<?>[] PLAYER_PARAMETER = {AbstractClientPlayer.class};
-    private static final Class<?>[] RESOURCE_PARAMETER = {Identifier.class};
+    private static final Class<?>[] RESOURCE_PARAMETER = {ResourceLocation.class};
     private SpellbooksClientBridge() { }
     public static boolean isLoaded() {
         return OptionalMotionApi.loaded("irons_spellbooks", ANIMATIONS) && PlayerAnimatorClientBridge.isLoaded();

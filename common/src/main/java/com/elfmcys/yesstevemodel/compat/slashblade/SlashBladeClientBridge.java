@@ -7,7 +7,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.enums.PlayState;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.util.ItemTagsConstants;
 import net.minecraft.core.Registry;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
@@ -47,7 +47,7 @@ public final class SlashBladeClientBridge {
     private static String comboName(LivingEntity entity) {
         Object state = state(entity.getMainHandItem());
         Object sequence = OptionalMotionApi.call(state, "getComboSeq");
-        if (!(sequence instanceof Identifier id)) return "";
+        if (!(sequence instanceof ResourceLocation id)) return "";
         Object registry = OptionalMotionApi.staticField("mods.flammpfeil.slashblade.registry.ComboStateRegistry", "REGISTRY");
         if (registry == null) registry = OptionalMotionApi.staticField("mods.flammpfeil.slashblade.registry.ComboStateRegistry", "COMBO_STATE");
         if (!(registry instanceof Registry<?> combos)) return "";

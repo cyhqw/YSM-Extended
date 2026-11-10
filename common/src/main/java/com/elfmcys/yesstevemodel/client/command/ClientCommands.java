@@ -270,7 +270,7 @@ public final class ClientCommands {
                 catch (NumberFormatException ignored) {}
             }
             if (entity == null) {
-                entity = client.level.players().stream().filter(player -> player.getGameProfile().name().equals(target)
+                entity = client.level.players().stream().filter(player -> player.getGameProfile().getName().equals(target)
                         || player.getUUID().toString().equals(target)).findFirst().orElse(null);
             }
             if (entity == null) return fail(context, "未找到客户端实体：" + target + "。可用 self、look、实体数字 ID 或玩家名。");

@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.capability;
 
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
@@ -15,7 +16,7 @@ public final class EntityModelState {
     private final Map<Class<?>, Object> values = new HashMap<>();
 
     public static <T> Optional<T> get(Entity entity, Class<T> type, Supplier<T> factory) {
-        if (entity == null || entity.level().isClientSide() || !(entity instanceof EntityModelStateAccess access)) {
+        if (entity == null || entity.level().isClientSide || !(entity instanceof EntityModelStateAccess access)) {
             return Optional.empty();
         }
         return Optional.of(type.cast(access.ysm$getModelState().values.computeIfAbsent(type, key -> factory.get())));
@@ -34,13 +35,11 @@ public final class EntityModelState {
     public void load(Entity entity, CompoundTag tag) {
         values.clear();
         if (entity instanceof Player) {
-            tag.getCompound("model").ifPresent(data -> get(entity, ModelInfoCapability.class, ModelInfoCapability::new).ifPresent(state -> state.deserializeNBT(data)));
-            tag.getList("auth").ifPresent(data -> get(entity, AuthModelsCapability.class, AuthModelsCapability::new).ifPresent(state -> state.deserializeNBT(data)));
-            tag.getList("stars").ifPresent(data -> get(entity, StarModelsCapability.class, () -> new StarModelsCapability(false)).ifPresent(state -> state.deserializeNBT(data)));
+            if (tag.contains("model", Tag.TAG_COMPOUND)) get(entity, ModelInfoCapability.class, ModelInfoCapability::new).ifPresent(state -> state.deserializeNBT(tag.getCompound("model")));
+            if (tag.contains("auth", Tag.TAG_LIST)) get(entity, AuthModelsCapability.class, AuthModelsCapability::new).ifPresent(state -> state.deserializeNBT(tag.getList("auth", Tag.TAG_STRING)));
+            if (tag.contains("stars", Tag.TAG_LIST)) get(entity, StarModelsCapability.class, () -> new StarModelsCapability(false)).ifPresent(state -> state.deserializeNBT(tag.getList("stars", Tag.TAG_STRING)));
         }
-        if (entity instanceof Projectile) {
-            tag.getCompound("projectile").ifPresent(data -> get(entity, ProjectileModelCapability.class, ProjectileModelCapability::new).ifPresent(state -> state.deserializeNBT(data)));
-        }
-        tag.getCompound("vehicle").ifPresent(data -> get(entity, VehicleModelCapability.class, VehicleModelCapability::new).ifPresent(state -> state.deserializeNBT(data)));
+        if (entity instanceof Projectile && tag.contains("projectile", Tag.TAG_COMPOUND)) get(entity, ProjectileModelCapability.class, ProjectileModelCapability::new).ifPresent(state -> state.deserializeNBT(tag.getCompound("projectile")));
+        if (tag.contains("vehicle", Tag.TAG_COMPOUND)) get(entity, VehicleModelCapability.class, VehicleModelCapability::new).ifPresent(state -> state.deserializeNBT(tag.getCompound("vehicle")));
     }
 }

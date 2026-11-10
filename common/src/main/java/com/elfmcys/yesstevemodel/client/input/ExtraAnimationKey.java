@@ -16,7 +16,6 @@ import dev.architectury.event.EventResult;
 import dev.architectury.event.events.client.ClientRawInputEvent;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.player.LocalPlayer;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.api.client.KeyMappingFactory;
@@ -36,7 +35,7 @@ public final class ExtraAnimationKey {
         if (!initialized) {
             initialized = true;
             for (int i = 0; i <= 7; i++) {
-                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYSYM, -1, KeyMappingFactory.CATEGORY);
+                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYSYM, -1, "key.category.yes_steve_model");
                 KEY_MAPPINGS.add(eventMapping);
             }
         }
@@ -47,19 +46,19 @@ public final class ExtraAnimationKey {
         if (PlatformAPI.isServer()) {
             return;
         }
-        ClientRawInputEvent.KEY_PRESSED.register((client, action, event) -> {
-            onKeyInput(action, event);
+        ClientRawInputEvent.KEY_PRESSED.register((client, keyCode, scanCode, action, modifiers) -> {
+            onKeyInput(action, keyCode, scanCode);
             return EventResult.pass();
         });
     }
 
-    private static void onKeyInput(int action, KeyEvent event) {
+    private static void onKeyInput(int action, int keyCode, int scanCode) {
         if (!InputUtil.isPlayerReady()) {
             return;
         }
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         for (KeyMapping eventMapping : KEY_MAPPINGS) {
-            if (action == 1 && InputUtil.isKeyPressed(event, eventMapping) && localPlayer != null && !AnimationLockEvent.isPlayerMoving(localPlayer)) {
+            if (action == 1 && InputUtil.isKeyPressed(keyCode, scanCode, eventMapping) && localPlayer != null && !AnimationLockEvent.isPlayerMoving(localPlayer)) {
                 PlayerCapability.get(localPlayer).ifPresent(cap -> {
                     ModelAssembly modelAssembly = cap.getModelAssembly();
                     int index = KEY_MAPPINGS.indexOf(eventMapping);
@@ -77,7 +76,7 @@ public final class ExtraAnimationKey {
                         }
                         if (rouletteKey.startsWith("#") && modelProperties.getExtraAnimationClassify().containsKey(rouletteKey.substring(1))) {
                             AnimationRouletteScreen.setInitialSubmenu(rouletteKey.substring(1));
-                            Minecraft.getInstance().gui.setScreen(new AnimationRouletteScreen(modelProperties.getExtraAnimationButtons(), modelProperties.getExtraAnimationClassify(), modelAssembly, cap));
+                            Minecraft.getInstance().setScreen(new AnimationRouletteScreen(modelProperties.getExtraAnimationButtons(), modelProperties.getExtraAnimationClassify(), modelAssembly, cap));
                             return;
                         }
                         if (NetworkHandler.isClientConnected()) {

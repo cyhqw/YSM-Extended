@@ -3,26 +3,24 @@ package com.elfmcys.yesstevemodel.client.texture;
 import com.elfmcys.yesstevemodel.compat.oculus.ShadersTextureType;
 import com.elfmcys.yesstevemodel.compat.iris.IrisPbrBridge;
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.mojang.blaze3d.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.platform.TextureUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.server.packs.resources.ResourceManager;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     private final TextureSource source;
     private final TexturePredecoder.State preparation;
+    private final AtomicLong uploadGeneration = new AtomicLong();
+    private volatile boolean uploaded;
 
     private volatile Map<ShadersTextureType, OuterFileTexture> suffixTextures = Reference2ReferenceMaps.emptyMap();
 
@@ -41,20 +39,19 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
 
     public record AlphaData(int width, int height, byte[] alpha) {}
 
-    /** Reads alpha from the upload pixels and retains those same pixels when the preparation budget permits. */
     public AlphaData analyzeAlpha() throws IOException {
         return analyzeAlpha(true);
     }
 
-    /** Analysis-only skins release their reservation so the next decode can enter the bounded queue. */
+    /** Analyze the upload pixels once, retaining them only within the preparation budget. */
     public AlphaData analyzeAlpha(boolean retainPixels) throws IOException {
         TexturePredecoder.Image decoded = preparation.takeOrRead();
         try {
             NativeImage image = decoded.image;
             int width = image.getWidth(), height = image.getHeight();
             byte[] alpha = new byte[Math.multiplyExact(width, height)];
-            ByteBuffer pixels = image.getPixelBytes();
-            for (int i = 0; i < alpha.length; i++) alpha[i] = pixels.get(i * 4 + 3);
+            int[] pixels = image.getPixelsRGBA();
+            for (int i = 0; i < alpha.length; i++) alpha[i] = (byte) (pixels[i] >>> 24);
             if (retainPixels && preparation.retain(decoded)) decoded = null;
             return new AlphaData(width, height, alpha);
         } finally {
@@ -62,7 +59,7 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         }
     }
 
-    /** May run during background model preparation. Never allocates a GPU texture. */
+    /** May run during background model preparation. Never allocates a GL texture ID. */
     public void prepareAsync() {
         this.preparation.prepare();
     }
@@ -73,6 +70,7 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
 
     /** Cancels this generation; a decoder already running closes its result when it finishes. */
     public void discardPreparedImage() {
+        uploadGeneration.incrementAndGet();
         preparation.run();
         for (OuterFileTexture suffix : suffixTextures.values()) suffix.discardPreparedImage();
     }
@@ -80,32 +78,55 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     @Override
     public void close() {
         discardPreparedImage();
-        IrisPbrBridge.invalidate(texture);
-        super.close();
     }
 
-    /** UploadManager calls this on the render thread before registering a usable texture. */
+    @Override
+    public void load(@NotNull ResourceManager resourceManager) throws IOException {
+        if (!RenderSystem.isOnRenderThreadOrInit()) {
+            long generation = uploadGeneration.get();
+            prepareAsync();
+            RenderSystem.recordRenderCall(() -> {
+                if (generation == uploadGeneration.get()) doLoad();
+            });
+        } else if (!doLoad()) {
+            throw new IOException("Could not upload model texture");
+        }
+    }
+
     public boolean doLoad() {
-        RenderSystem.assertOnRenderThread();
+        RenderSystem.assertOnRenderThreadOrInit();
         boolean pbr = IrisPbrBridge.ensureRegistered();
         if (pbr) for (OuterFileTexture suffix : suffixTextures.values()) suffix.prepareAsync();
-        boolean uploaded = uploadImage(preparation);
-        boolean ready = uploaded || texture != null;
-        if (ready) IrisPbrBridge.onTextureUploaded(this);
-        return ready;
+        // Resource reloads can upload into the same base ID; Iris otherwise keeps an old holder.
+        IrisPbrBridge.invalidate(this.id);
+        return uploadImage() || hasUploadedImage();
     }
 
-    /** An independently owned upload; closing it never disposes the embedded source. */
+    public boolean hasUploadedImage() {
+        return uploaded && this.id >= 0;
+    }
+
+    @Override
+    public void releaseId() {
+        uploaded = false;
+        super.releaseId();
+    }
+
+    /** A holder-owned copy; the embedded source remains reusable after an Iris reload. */
     public OuterFileTexture loadPbrCopy() {
-        RenderSystem.assertOnRenderThread();
+        RenderSystem.assertOnRenderThreadOrInit();
         OuterFileTexture copy = new OuterFileTexture(this.source);
         try {
             if (copy.uploadImage(this.preparation)) return copy;
         } catch (RuntimeException exception) {
-            YesSteveModel.LOGGER.warn("[YSM] Failed to upload PBR texture copy", exception);
+            YesSteveModel.LOGGER.warn("[YSM] Failed to upload PBR texture; retaining Iris channel default", exception);
         }
-        copy.close();
+        copy.releaseId();
         return null;
+    }
+
+    private boolean uploadImage() {
+        return uploadImage(preparation);
     }
 
     private boolean uploadImage(TexturePredecoder.State source) {
@@ -115,7 +136,9 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
             long decoded = System.nanoTime();
             int width = imageIn.getWidth();
             int height = imageIn.getHeight();
-            uploadImage(imageIn);
+            TextureUtil.prepareImage(this.getId(), 0, width, height);
+            imageIn.upload(0, 0, 0, 0, 0, width, height, false, true, false, false);
+            uploaded = true;
             YesSteveModel.LOGGER.debug("[YSM Load] Texture {}x{}: decode={}ms, upload={}ms", width, height,
                     (decoded - started) / 1_000_000, (System.nanoTime() - decoded) / 1_000_000);
             return true;
@@ -125,36 +148,16 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         }
     }
 
-    private void uploadImage(NativeImage image) {
-        GpuDevice device = RenderSystem.getDevice();
-        GpuSampler nextSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        GpuTexture nextTexture = device.createTexture("YSM model texture",
-                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                GpuFormat.RGBA8_UNORM, image.getWidth(), image.getHeight(), 1, 1);
-        GpuTextureView nextView = null;
-        try {
-            nextView = device.createTextureView(nextTexture);
-            // The backend copies pixels into staging memory before this call returns.
-            device.createCommandEncoder().writeToTexture(nextTexture, image);
-        } catch (RuntimeException | Error exception) {
-            if (nextView != null) nextView.close();
-            nextTexture.close();
-            throw exception;
-        }
-        // Retire the previous upload only after its replacement is ready.
-        IrisPbrBridge.invalidate(texture);
-        super.releaseTextures();
-        texture = nextTexture;
-        textureView = nextView;
-        sampler = nextSampler;
-    }
-
     public void setSuffixTextures(Map<ShadersTextureType, OuterFileTexture> map) {
         this.suffixTextures = Reference2ReferenceMaps.unmodifiable(new Reference2ReferenceOpenHashMap<>(map));
-        if (texture != null) {
-            if (RenderSystem.isOnRenderThread()) IrisPbrBridge.invalidate(texture);
-            else Minecraft.getInstance().execute(() -> IrisPbrBridge.invalidate(texture));
-        }
+        if (this.id < 0) return; // Before the first upload there cannot be a cached holder.
+        if (RenderSystem.isOnRenderThreadOrInit()) invalidatePbr();
+        else RenderSystem.recordRenderCall(this::invalidatePbr);
+    }
+
+    private void invalidatePbr() {
+        // Read the current ID on the render thread, never queue an old ID that could be reused.
+        if (this.id >= 0) IrisPbrBridge.invalidate(this.id);
     }
 
     public Map<ShadersTextureType, ? extends AbstractTexture> getSuffixTextures() {

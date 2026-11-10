@@ -13,11 +13,11 @@ public class RotationToCamera extends ContextFunction<Object> {
         if (args < 0 || args > 1) {
             return null;
         }
-        Camera mainCamera = Minecraft.getInstance().gameRenderer.mainCamera();
+        Camera mainCamera = Minecraft.getInstance().gameRenderer.getMainCamera();
         if (args == 0) {
-            return -mainCamera.xRot();
+            return -mainCamera.getXRot();
         }
-        return 180.0f + mainCamera.yRot();
+        return 180.0f + mainCamera.getYRot();
     }
 
     @Override

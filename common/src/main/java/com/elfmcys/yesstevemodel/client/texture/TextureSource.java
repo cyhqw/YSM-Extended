@@ -41,7 +41,7 @@ final class TextureSource {
             if (bytes <= 0 || bytes > data.length) throw new IOException("Invalid RGBA texture");
             NativeImage image = new NativeImage(width, height, false);
             try {
-                image.getPixelBytes().put(data, 0, (int) bytes);
+                putPixels(image, ByteBuffer.wrap(data, 0, (int) bytes));
                 return image;
             } catch (RuntimeException | Error error) {
                 image.close();
@@ -60,7 +60,7 @@ final class TextureSource {
                 if (pixels != null) {
                     NativeImage image = new NativeImage(pixels.width, pixels.height, false);
                     try {
-                        image.getPixelBytes().put(pixels.rgba());
+                        putPixels(image, pixels.rgba());
                         return image;
                     } catch (RuntimeException | Error error) {
                         image.close();
@@ -84,7 +84,12 @@ final class TextureSource {
         } finally {
             image.flush();
         }
-        if (cache != null) cache.write(cacheKey, decoded.getWidth(), decoded.getHeight(), decoded.getPixelBytes());
+        if (cache != null) {
+            ByteBuffer pixels = ByteBuffer.allocate(Math.multiplyExact(decoded.getWidth() * decoded.getHeight(), 4))
+                    .order(ByteOrder.LITTLE_ENDIAN);
+            pixels.asIntBuffer().put(decoded.getPixelsRGBA());
+            cache.write(cacheKey, decoded.getWidth(), decoded.getHeight(), pixels);
+        }
         return decoded;
     }
 
@@ -92,11 +97,22 @@ final class TextureSource {
         int width = image.getWidth(), height = image.getHeight();
         NativeImage nativeImage = new NativeImage(width, height, false);
         try {
-            copyPixels(image, nativeImage.getPixelBytes());
+            ByteBuffer pixels = ByteBuffer.allocate(Math.multiplyExact(width * height, 4));
+            copyPixels(image, pixels);
+            pixels.clear();
+            putPixels(nativeImage, pixels);
             return nativeImage;
         } catch (RuntimeException | Error error) {
             nativeImage.close();
             throw error;
+        }
+    }
+
+    // 1.21.1 exposes ABGR integers instead of the newer raw RGBA byte view.
+    private static void putPixels(NativeImage image, ByteBuffer pixels) {
+        IntBuffer values = pixels.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) image.setPixelRGBA(x, y, values.get());
         }
     }
 

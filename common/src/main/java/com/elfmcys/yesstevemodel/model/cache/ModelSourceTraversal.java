@@ -1,0 +1,100 @@
+package com.elfmcys.yesstevemodel.model.cache;
+
+import org.jetbrains.annotations.Nullable;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+
+import static com.elfmcys.yesstevemodel.model.cache.ModelSourceScanner.*;
+
+/** Locates models without parsing them; archive paths are borrowed only during a visitor call. */
+public final class ModelSourceTraversal {
+    private ModelSourceTraversal() {}
+
+    public record ModelSource(String id, Path path, Path sourceFile, @Nullable String archiveEntry,
+                              boolean binary) {}
+
+    public interface Visitor {
+        void model(ModelSource model);
+        void pack(Path directory, String folderPath);
+        void failed(Path source, Exception error);
+    }
+
+    public static boolean walk(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor) {
+        return walk(root, scan, allowed, visitor, false);
+    }
+
+    public static boolean walkParallel(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor) {
+        return walk(root, scan, allowed, visitor, true);
+    }
+
+    private static boolean walk(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor,
+                                boolean parallel) {
+        Path base = root.toAbsolutePath().normalize();
+        AtomicBoolean complete = new AtomicBoolean(true);
+        try {
+            SourceTree tree = inventory(base, scan);
+            visitDirectory(base, "", tree, null, allowed, visitor, parallel);
+            forEach(tree.zipFiles().stream().filter(allowed).toList(), parallel, zip -> {
+                if (!visitArchive(base, zip, visitor, parallel)) complete.set(false);
+            });
+        } catch (IOException error) {
+            complete.set(false);
+            visitor.failed(base, error);
+        }
+        return complete.get() && scan.complete();
+    }
+
+    private static boolean visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
+        String prefix = relative(base, zip.getParent());
+        if (!prefix.isEmpty()) prefix += '/';
+        try (FileSystem filesystem = FileSystems.newFileSystem(zip, Map.of())) {
+            Path root = filesystem.getPath("/");
+            SourceScan scan = new SourceScan();
+            SourceTree tree = inventory(root, scan);
+            if (tree.isModelFolder(root)) {
+                String name = zip.getFileName().toString();
+                visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
+                        root, zip, "/", false));
+            } else {
+                visitDirectory(root, prefix, tree, zip, path -> true, visitor, parallel);
+            }
+            return scan.complete();
+        } catch (Exception error) {
+            visitor.failed(zip, error);
+            return false;
+        }
+    }
+
+    private static void visitDirectory(Path root, String prefix, SourceTree tree, @Nullable Path archive,
+                                       Predicate<Path> allowed, Visitor visitor, boolean parallel) {
+        for (Path directory : tree.packDirectories()) {
+            String relative = relative(root, directory);
+            visitor.pack(directory, prefix + relative + (relative.endsWith("/") ? "" : "/"));
+        }
+        List<Path> folders = tree.modelFolders();
+        forEach(folders.stream().filter(allowed).toList(), parallel,
+                path -> visitor.model(locate(root, path, prefix, archive, false)));
+        forEach(tree.ysmFiles(folders).stream().filter(allowed).toList(), parallel,
+                path -> visitor.model(locate(root, path, prefix, archive, true)));
+    }
+
+    private static ModelSource locate(Path root, Path path, String prefix, @Nullable Path archive,
+                                      boolean binary) {
+        return new ModelSource(prefix + relative(root, path), path, archive == null ? path : archive,
+                archive == null ? null : path.toString(), binary);
+    }
+
+    private static <T> void forEach(List<T> values, boolean parallel, Consumer<T> action) {
+        (parallel ? values.parallelStream() : values.stream()).forEach(action);
+    }
+
+    private static String relative(Path root, Path path) {
+        return root.relativize(path).toString().replace('\\', '/');
+    }
+}

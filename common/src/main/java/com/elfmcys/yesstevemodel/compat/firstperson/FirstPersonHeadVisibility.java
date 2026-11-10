@@ -7,9 +7,9 @@ import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.util.CameraUtil;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
 import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCompat;
-import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCapture;
 
 /** A draw-local override for first-person player body rendering. */
 public final class FirstPersonHeadVisibility implements AutoCloseable {
@@ -40,7 +40,7 @@ public final class FirstPersonHeadVisibility implements AutoCloseable {
         }
         // Real Camera collects the complete mesh for UV binding and applies its own
         // depth/texture/UV clipping. Removing the head here would break that process.
-        if (RealCameraCapture.isCapturing(animatable.getEntity()) || RealCameraCompat.isActive()) return false;
+        if (RealCameraCompat.isActive()) return false;
 
         // Other body-view mods need not expose FirstPersonAPI. AnimationEvent's
         // first-person flag also describes async/world evaluation, so do not use it here.
@@ -48,17 +48,8 @@ public final class FirstPersonHeadVisibility implements AutoCloseable {
     }
 
     public static FirstPersonHeadVisibility hide(AnimatableEntity<?> animatable, AnimatedGeoModel model,
-                                                 Object captureSource) {
-        return hide(animatable, model, RealCameraCompat.isVertexCapture(captureSource));
-    }
-
-    public static FirstPersonHeadVisibility hide(AnimatableEntity<?> animatable, AnimatedGeoModel model) {
-        return hide(animatable, model, false);
-    }
-
-    public static FirstPersonHeadVisibility hide(AnimatableEntity<?> animatable, AnimatedGeoModel model,
-                                                 boolean vertexCapture) {
-        if (model == null || vertexCapture || !shouldHide(animatable)) return UNCHANGED;
+                                                 MultiBufferSource buffers) {
+        if (model == null || RealCameraCompat.isVertexCapture(buffers) || !shouldHide(animatable)) return UNCHANGED;
         IBone head = model.allHeadBone();
         if (head == null && !model.headBones().isEmpty()) {
             // headBones is a root-to-locator chain: hiding its ancestors could hide the body.

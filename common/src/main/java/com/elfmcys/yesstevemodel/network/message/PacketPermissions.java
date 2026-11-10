@@ -8,13 +8,7 @@ final class PacketPermissions {
     private PacketPermissions() {}
 
     static boolean canControl(ServerPlayer sender, Entity target) {
-        if (target == sender) {
-            return true;
-        }
-        if (target instanceof OwnableEntity owned) {
-            var owner = owned.getOwnerReference();
-            return owner != null && owner.matches(sender);
-        }
-        return false;
+        return target == sender || target instanceof OwnableEntity owned
+                && sender.getUUID().equals(owned.getOwnerUUID());
     }
 }

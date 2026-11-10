@@ -1,33 +1,36 @@
 # YSM-Extended
 
-面向 **Minecraft 26.2** 的 YSM 模型模组，支持 **Fabric / NeoForge**，目标为原生 Vulkan 渲染管线。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护，当前开发分支为 [`26.2`](https://github.com/cyhqw/YSM-Extended/tree/26.2)。
+面向 **Minecraft 1.21.1** 的 YSM 模型模组，支持 **Fabric / NeoForge**。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护；本分支将 YSM-Extended `26.2` 的通用改进重新移植到 1.21.1，内部命名与代码组织跟随新版。当前分支为 [`1.21.1`](https://github.com/cyhqw/YSM-Extended/tree/1.21.1)。
 
 **当前为开发版本，不是经过完整游戏验收的稳定发行版。** ImageStream 已替换为许可明确的 WebP / AVIF 解码库；发行包仍需完成嵌套依赖分发合规和游戏验收，详见 [发布检查](PUBLISHING.md)。
 
 ## 功能与边界
 
 - 模型、贴图、动画、模型选择与预览；支持本地模型与可选服务端握手/同步。
-- 使用 26.2 原生状态提取、延迟提交与 PIP 预览，不以旧 OpenGL/JNI 路径替代 Vulkan 支持。
+- 保留 1.21.1 的身体、第一人称手部、贴图上传与模型预览渲染路径。
 - 内置模型直接从 JAR 读取；支持缓存回收、贴图上传队列、按服务器/世界保存模型选项。
+- 模型请求与驻留管理、目录存储与遍历、服务端同步及解析层沿用新版拆分，保留加载取消与资源释放行为。
 - 保留拼音全拼、首字母和原文搜索，拼音实现改为 Apache-2.0 的 TinyPinyin。
 - 包含 5 个 CC0 默认/示例模型和 19 个 CC BY-NC-SA 4.0 酒狐模型；受限模型和未经核实授权的录音不再随附。
 
-跨 Minecraft 版本联机、Vulkan 全场景表现及可选模组兼容仍需游戏内验证。Iris/PBR、SlashBlade、Simple Hats 和 TaCZ 不作为本版本已验收兼容功能；TaCZ 默认不编译实验桥接。
+保留 1.21.1 的 Iris/PBR、SlashBlade、Simple Hats 和 NeoForge TaCZ 兼容实现，不沿用新版因 API 缺失而停用桥接的做法。TaCZ 编译针对 MUKSC 的 1.21.1 移植版，用户另行安装；这些实现仍需按本分支的实际游戏测试结果判断兼容性，不能以编译通过代替验收。
 
 ## 构建
 
 | 项目 | 版本 |
 | --- | --- |
-| Minecraft | `26.2` |
-| Java 编译目标 | `25` |
-| Gradle Wrapper | `9.5.1` |
-| Architectury Loom | `loom-no-remap 1.17-SNAPSHOT` |
-| Fabric Loader / API | `0.20.1` / `0.161.0+26.2` |
-| NeoForge | `26.2.0.82` |
-| Architectury API | `21.1.12` |
-| Forge Config API Port | `26.2.1` |
+| Minecraft | `1.21.1` |
+| Java 编译目标 | `21` |
+| Gradle Wrapper | `8.14.3` |
+| Architectury Loom | `1.11.458` |
+| Shadow | `8.1.1` |
+| Fabric Loader / API | `0.16.14` / `0.116.17+1.21.1` |
+| NeoForge | `21.1.248` |
+| Architectury API | `13.0.8` |
+| Forge Config API Port | `21.1.6`（Fabric） |
+| 模组版本 | `2.6.6.6-server.1` |
 
-安装 JDK 25 或更高版本，将 `JAVA_HOME` 指向该 JDK。无需本地历史仓库、私人模型或机器专用脚本。
+安装 JDK 21，将 `JAVA_HOME` 指向该 JDK。常规构建无需本地历史仓库、私人模型或机器专用脚本。
 
 ```powershell
 .\gradlew.bat :common:test :fabric:test :neoforge:test stageRelease
@@ -36,11 +39,13 @@ python scripts/check-repository.py
 
 Linux/macOS 使用 `./gradlew`。Windows 也可以运行 `./build.ps1`。`stageRelease` 本身不运行测试，因此命令显式包含三个模块的测试任务。
 
-开发产物位于 `dist/ysm-extended-{fabric,neoforge}-mc26.2-<version>.jar`。`dist/` 专用于生成输出，任务会同步清除旧文件，不要存放手工文件。不要安装 `raw` 中间包。Fabric 运行时需要 Fabric API；其余嵌入依赖见 [第三方说明](THIRD_PARTY_NOTICES.md)。这些开发 JAR **暂不可作为公开发行包上传**。
+测试、样本和验证工具按仓库规则只保留在本地，新的源码检出不包含这些测试。涉及模型格式或网络编码时，还需在准备好独立 OpenYSMExport 读取器与样本后运行 `./gradlew :common:legacyCompatibilityTest`，详见 [贡献指南](CONTRIBUTING.md)。
+
+开发产物位于 `dist/ysm-extended-{fabric,neoforge}-mc1.21.1-<version>.jar`，来自 `shadowJar → remapJar → stageRelease` 的最终重映射结果。`dist/` 专用于生成输出，任务会同步清除旧文件，不要存放手工文件。不要安装 `dev`、`dev-shadow` 或 `sources` 中间包。Fabric 运行时需要 Fabric API；其余嵌入依赖见 [第三方说明](THIRD_PARTY_NOTICES.md)。这些开发 JAR **暂不可作为公开发行包上传**。
 
 ## 安装与配置兼容
 
-品牌名、项目名和产物名改为 YSM-Extended；为保留已有模型、存档、配置和通信兼容，技术 ID `yes_steve_model`、Java 包名和资源命名空间不变。不要与旧 YSM/ModernYSM 同时安装。
+品牌名、项目名和产物名采用 YSM-Extended；内部 Java 包结构与 `26.2` 对齐。为保留已有模型、存档、配置和通信兼容，技术 ID `yes_steve_model`、模型 ID、`.ysm` 格式、配置与资源路径及既有网络格式不变。不要与旧 YSM/ModernYSM 同时安装。
 
 - 本地模型：`config/yes_steve_model/custom`。
 - 世界级服务端配置：`serverconfig/yes_steve_model-server.toml`。

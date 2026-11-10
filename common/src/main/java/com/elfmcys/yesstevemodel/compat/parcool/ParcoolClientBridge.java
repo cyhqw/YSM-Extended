@@ -8,7 +8,7 @@ import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.CompositeAnimationController;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
 import net.minecraft.client.player.AbstractClientPlayer;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.player.Player;
 import org.apache.commons.lang3.tuple.Pair;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
@@ -53,7 +53,7 @@ public final class ParcoolClientBridge {
             Object working = OptionalMotionApi.call(entry, "animator");
             if (working == null || OptionalMotionApi.truth(OptionalMotionApi.call(working, "isFinished"))) continue;
             Object location = OptionalMotionApi.call(OptionalMotionApi.call(entry, "registration"), "location");
-            if (!(location instanceof Identifier id)) continue;
+            if (!(location instanceof ResourceLocation id)) continue;
             boolean mirror = OptionalMotionApi.truth(OptionalMotionApi.field(working, "mirror"));
             String path = id.getPath();
             if (path.equals("crawl")) continue; // Vanilla/YSM swimming pose already supplies crawling.

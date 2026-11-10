@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.model.format;
 
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -10,8 +10,8 @@ public class ServerModelData {
     // 模型的目錄名稱
     private final String modelId;
     private final ServerAnimationInfo serverAnimationInfo;
-    private final Set<Identifier> entityTypes = new HashSet<>();
-    private final Set<Identifier> excludedEntityTypes = new HashSet<>();
+    private final Set<ResourceLocation> entityTypes = new HashSet<>();
+    private final Set<ResourceLocation> excludedEntityTypes = new HashSet<>();
     private final ServerModelInfo info;
     private final boolean isCustomSkinModel; // 可能係
     private final boolean isAuth; // 在auth資料夾且is_free為false
@@ -52,7 +52,7 @@ public class ServerModelData {
         return this.serverAnimationInfo;
     }
 
-    public Set<Identifier> getEntityTypes() {
+    public Set<ResourceLocation> getEntityTypes() {
         if (this.projectiles == null) return this.entityTypes;
         for (String[] ids : this.projectiles) {
             this.entityTypes.addAll(FileTypeUtil.resolveEntityTypes(ids));
@@ -61,7 +61,7 @@ public class ServerModelData {
         return this.entityTypes;
     }
 
-    public Set<Identifier> getExcludedEntityTypes() {
+    public Set<ResourceLocation> getExcludedEntityTypes() {
         if (this.vehicles == null) return this.excludedEntityTypes;
         for (String[] ids : this.vehicles) {
             this.excludedEntityTypes.addAll(FileTypeUtil.resolveEntityTypes(ids));

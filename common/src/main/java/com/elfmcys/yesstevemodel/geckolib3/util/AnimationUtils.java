@@ -5,6 +5,7 @@ import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
 
+@SuppressWarnings({"unchecked"})
 public class AnimationUtils {
     public static float convertTicksToSeconds(float ticks) {
         return ticks / 20;
@@ -14,8 +15,8 @@ public class AnimationUtils {
         return seconds * 20;
     }
 
-    public static <T extends Entity> EntityRenderer<? super T, ?> getRenderer(T entity) {
+    public static <T extends Entity> EntityRenderer<T> getRenderer(T entity) {
         EntityRenderDispatcher renderManager = Minecraft.getInstance().getEntityRenderDispatcher();
-        return renderManager.getRenderer(entity);
+        return (EntityRenderer<T>) renderManager.getRenderer(entity);
     }
 }

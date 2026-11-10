@@ -5,7 +5,7 @@ import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.List;
 import java.util.Map;
@@ -26,9 +26,9 @@ public class ModelAssembly {
 
     private final PlayerModelBundle animationBundle;
 
-    private final Map<Identifier, ProjectileModelBundle> projectileModels;
+    private final Map<ResourceLocation, ProjectileModelBundle> projectileModels;
 
-    private final Map<Identifier, VehicleModelBundle> vehicleModels;
+    private final Map<ResourceLocation, VehicleModelBundle> vehicleModels;
 
     private final ModelResourceBundle expressionCache;
 
@@ -38,7 +38,7 @@ public class ModelAssembly {
 
     private final List<AbstractTexture> textures;
 
-    public ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels, Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<AbstractTexture> list) {
+    public ModelAssembly(PlayerModelBundle animationBundle, Map<ResourceLocation, ProjectileModelBundle> projectileModels, Map<ResourceLocation, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<AbstractTexture> list) {
         this.animationBundle = animationBundle;
         this.projectileModels = Map.copyOf(projectileModels);
         this.vehicleModels = Map.copyOf(vehicleModels);
@@ -60,11 +60,11 @@ public class ModelAssembly {
         return this.expressionCache;
     }
 
-    public Map<Identifier, ProjectileModelBundle> getProjectileModels() {
+    public Map<ResourceLocation, ProjectileModelBundle> getProjectileModels() {
         return this.projectileModels;
     }
 
-    public Map<Identifier, VehicleModelBundle> getVehicleModels() {
+    public Map<ResourceLocation, VehicleModelBundle> getVehicleModels() {
         return this.vehicleModels;
     }
 

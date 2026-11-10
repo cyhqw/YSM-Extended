@@ -1,5 +1,5 @@
 modLoader = "javafml"
-loaderVersion = "[1,)"
+loaderVersion = "[4,5)"
 license = "MIT (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md"
 issueTrackerURL = "https://github.com/cyhqw/YSM-Extended/issues"
 
@@ -9,10 +9,10 @@ version = "${version}"
 displayName = "YSM-Extended"
 displayURL = "https://github.com/cyhqw/YSM-Extended"
 authors = "cyhqw (YSM-Extended maintainer), OpenYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
-description = "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback."
+description = "Minecraft 1.21.1 model rendering with optional server handshake and model synchronization, and local fallback."
 
 [features.yes_steve_model]
-javaVersion = "[25,)"
+javaVersion = "[21,)"
 
 [[mixins]]
 config = "yes_steve_model.mixins.json"
@@ -22,20 +22,20 @@ config = "yes_steve_model_neoforge.mixins.json"
 [[dependencies.yes_steve_model]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.2.0.82,26.3)"
+versionRange = "[21.1.248,21.2)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.2]"
+versionRange = "[1.21.1,1.21.2)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "architectury"
 type = "required"
-versionRange = "[21.1.12,22)"
+versionRange = "[13.0.8,14)"
 ordering = "AFTER"
 side = "BOTH"

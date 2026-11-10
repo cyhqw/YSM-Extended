@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo.render.built;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
+import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.resource.models.GeometryDescription;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -66,6 +67,8 @@ public class GeoModel {
 
     @NotNull
     private final GeometryDescription properties;
+
+    public final float[] boneTransformData;
 
     private boolean[] translucentTexture;
 
@@ -147,6 +150,7 @@ public class GeoModel {
         this.hasCustomLimbs = zArr[2]; // has background
         this.translucentTexture = zArr2;
         this.properties = properties;
+        this.boneTransformData = new AnimatedGeoModel(this).getMatrixData();
     }
 
     private static IntList resolveBoneIds(String[] strArr) {
@@ -162,6 +166,11 @@ public class GeoModel {
         return this.bones;
     }
 
+    public float[] getBoneTransformData() {
+        return this.boneTransformData;
+    }
+
+    @NotNull
     public GeometryDescription getProperties() {
         return this.properties;
     }

@@ -6,18 +6,16 @@ import com.elfmcys.yesstevemodel.client.animation.AnimationTracker;
 import com.elfmcys.yesstevemodel.client.animation.molang.PhysicsManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
 import com.elfmcys.yesstevemodel.util.log.ILogger;
 import com.mojang.authlib.GameProfile;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPreviewAnimatable {
 
@@ -76,19 +74,13 @@ public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPr
     }
 
     @Override
-    @Nullable
-    public AnimationEvent<?> processAnimationImpl(float partialTick, boolean isFirstPerson,
-                                                 @Nullable Consumer<EntityModelData> overrides) {
-        if (!preparePreviewLevel()) {
+    public AnimationEvent<?> processAnimationImpl(float partialTick, boolean isFirstPerson) {
+        Entity entity2 = this.entity;
+        if ((entity2 instanceof DummyPlayer) && !((DummyPlayer) entity2).ensureLevel()) {
             return null;
         }
         tickModel();
-        return super.processAnimationImpl(partialTick, isFirstPerson, overrides);
-    }
-
-    /** Refresh the dummy world before vanilla render-state extraction or animation reads it. */
-    public boolean preparePreviewLevel() {
-        return !(this.entity instanceof DummyPlayer dummy) || dummy.ensureLevel();
+        return super.processAnimationImpl(partialTick, isFirstPerson);
     }
 
     public static boolean isPreviewPlayer(Player player) {
@@ -114,8 +106,6 @@ public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPr
     private static class DummyPlayer extends AbstractClientPlayer {
         public DummyPlayer() {
             super(Minecraft.getInstance().level, createGameProfile());
-            // Client-side construction leaves the entity ID unassigned in 26.2.
-            setId(PreviewEntityIds.next());
         }
 
         private static GameProfile createGameProfile() {

@@ -11,7 +11,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /** Bounded, nestable scratch leases. No entity/model references survive a draw. */
-final class MeshRenderScratch implements AutoCloseable, JavaModelRenderer.VertexSink {
+final class MeshRenderScratch implements AutoCloseable {
     static final long MAX_BYTES = 32L * 1024 * 1024;
     private static final List<MeshRenderScratch> POOL = new ArrayList<>();
     private static long retainedBytes;
@@ -28,7 +28,6 @@ final class MeshRenderScratch implements AutoCloseable, JavaModelRenderer.Vertex
     final boolean[] calculated, visible, childrenVisible;
     private final float[] vertices;
     private final int[] lights;
-    private final boolean[] cullable;
     private final long bytes;
     private final boolean pooled;
     private boolean inUse;
@@ -44,13 +43,11 @@ final class MeshRenderScratch implements AutoCloseable, JavaModelRenderer.Vertex
         childrenVisible = new boolean[bones];
         this.vertices = new float[vertices * 8];
         lights = new int[vertices];
-        cullable = new boolean[(vertices + 3) / 4];
     }
 
     // Includes conservative object/array overhead as well as every retained primitive element.
     static long bytesFor(int bones, int vertices) {
-        return 1024L + Math.max(0, bones) * 160L + Math.max(0, vertices) * 36L
-                + (Math.max(0, vertices) + 3L) / 4L;
+        return 1024L + Math.max(0, bones) * 160L + Math.max(0, vertices) * 36L;
     }
 
     static synchronized MeshRenderScratch acquire(int bones, int vertices) {
@@ -91,12 +88,6 @@ final class MeshRenderScratch implements AutoCloseable, JavaModelRenderer.Vertex
     }
 
     void vertex(float x, float y, float z, float u, float v, int light, float nx, float ny, float nz) {
-        vertex(x, y, z, u, v, light, nx, ny, nz, false);
-    }
-
-    @Override
-    public void vertex(float x, float y, float z, float u, float v, int light,
-            float nx, float ny, float nz, boolean cull) {
         int offset = vertexCount * 8;
         vertices[offset] = x;
         vertices[offset + 1] = y;
@@ -106,12 +97,7 @@ final class MeshRenderScratch implements AutoCloseable, JavaModelRenderer.Vertex
         vertices[offset + 5] = nx;
         vertices[offset + 6] = ny;
         vertices[offset + 7] = nz;
-        cullable[vertexCount / 4] = cull;
         lights[vertexCount++] = light;
-    }
-
-    PreparedModelMesh freeze(int overlay, float r, float g, float b, float a) {
-        return PreparedModelMesh.copyOf(vertices, lights, cullable, vertexCount, overlay, r, g, b, a);
     }
 
     void emit(VertexConsumer consumer, int overlay, float r, float g, float b, float a) {

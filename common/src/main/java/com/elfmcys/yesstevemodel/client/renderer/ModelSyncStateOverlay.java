@@ -4,7 +4,7 @@ import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.config.LoadingStateConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import com.elfmcys.yesstevemodel.api.client.HudOverlay;
@@ -20,7 +20,7 @@ public class ModelSyncStateOverlay implements HudOverlay {
     private static float shimmerPhase = 0.0f;
 
     @Override
-    public void render(GuiGraphicsExtractor guiGraphics, Font font, float partialTick, int screenWidth, int screenHeight) {
+    public void render(GuiGraphics guiGraphics, Font font, float partialTick, int screenWidth, int screenHeight) {
         int textX;
         int textY;
         int barX;
@@ -80,7 +80,7 @@ public class ModelSyncStateOverlay implements HudOverlay {
         if (syncStatus.getCurrentState() == ClientModelManager.SyncState.IDLE) {
             int pendingModelCount = ClientModelManager.getPendingModelCount();
             if (pendingModelCount > 0) {
-                int loadedModelCount = ClientModelManager.getCatalogEntries().size();
+            int loadedModelCount = ClientModelManager.getCatalogEntries().size();
                 int totalModelCount = loadedModelCount + pendingModelCount;
                 MutableComponent loadingText = Component.translatable("gui.yes_steve_model.sync_hint.title").append(Component.translatable("gui.yes_steve_model.sync_hint.loading_models", pendingModelCount, totalModelCount).withStyle(ChatFormatting.YELLOW));
                 renderSyncText(font, guiGraphics, loadingText, textX, textY, screenWidth);
@@ -119,7 +119,7 @@ public class ModelSyncStateOverlay implements HudOverlay {
         renderSyncText(font, guiGraphics, prefixText, textX, textY, screenWidth);
     }
 
-    private static void drawAnimatedBar(GuiGraphicsExtractor g, int x, int y, float target, int fgColor, boolean shimmer) {
+    private static void drawAnimatedBar(GuiGraphics g, int x, int y, float target, int fgColor, boolean shimmer) {
         long now = System.nanoTime();
         if (lastFrameNanos == 0L) lastFrameNanos = now;
         float dt = Math.min(0.1f, (now - lastFrameNanos) / 1.0e9f);
@@ -160,7 +160,7 @@ public class ModelSyncStateOverlay implements HudOverlay {
         shimmerPhase = 0.0f;
     }
 
-    private void renderSyncText(Font font, GuiGraphicsExtractor guiGraphics, MutableComponent textComponent, int baseX, int textY, int screenWidth) {
+    private void renderSyncText(Font font, GuiGraphics guiGraphics, MutableComponent textComponent, int baseX, int textY, int screenWidth) {
         int drawX;
         int textWidth = font.width(textComponent);
 
@@ -169,6 +169,6 @@ public class ModelSyncStateOverlay implements HudOverlay {
             case TOP_CENTER, BOTTOM_CENTER -> (screenWidth - textWidth) / 2;
             case TOP_RIGHT, BOTTOM_RIGHT -> baseX - textWidth;
         };
-        guiGraphics.text(font, textComponent, drawX, textY, 0xFFFFFFFF);
+        guiGraphics.drawString(font, textComponent, drawX, textY, 16777215);
     }
 }

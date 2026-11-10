@@ -1,65 +1,100 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
+import com.elfmcys.yesstevemodel.capability.ProjectileCapability;
+
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.phys.Vec3;
-import org.jetbrains.annotations.Nullable;
 import com.elfmcys.yesstevemodel.api.item.ToolActionBridge;
+import org.spongepowered.asm.mixin.Unique;
 
-public final class CustomFishingHookRenderer {
-    private CustomFishingHookRenderer() {}
-
-    public static @Nullable LayerSnapshot extractLine(FishingHook hook, float partialTick) {
-        Player owner = hook.getPlayerOwner();
-        if (owner == null) return null;
-        Minecraft minecraft = Minecraft.getInstance();
-        EntityRenderDispatcher dispatcher = minecraft.getEntityRenderDispatcher();
-        HumanoidArm arm = ToolActionBridge.canFishingRodCast(owner.getMainHandItem())
-                ? owner.getMainArm() : owner.getMainArm().getOpposite();
-        int side = arm == HumanoidArm.RIGHT ? 1 : -1;
-        float swing = Mth.sin(Mth.sqrt(owner.getAttackAnim(partialTick)) * (float) Math.PI);
-        Vec3 hand;
-        if (!dispatcher.options.getCameraType().isFirstPerson() || owner != minecraft.player) {
-            float yaw = Mth.lerp(partialTick, owner.yBodyRotO, owner.yBodyRot) * (float) Math.PI / 180;
-            double sin = Mth.sin(yaw), cos = Mth.cos(yaw);
-            float scale = owner.getScale();
-            double right = side * .35 * scale, forward = .8 * scale;
-            float crouch = owner.isCrouching() ? -.1875f : 0;
-            hand = owner.getEyePosition(partialTick).add(-cos * right - sin * forward,
-                    crouch - .45 * scale, -sin * right + cos * forward);
-        } else {
-            float fov = dispatcher.options.fov().get();
-            Vec3 view = dispatcher.camera.getNearPlane(fov).getPointOnPlane(side * .525f, -.1f)
-                    .scale(960.0 / fov).yRot(swing * .5f).xRot(-swing * .7f);
-            hand = owner.getEyePosition(partialTick).add(view);
-        }
-        Vec3 delta = hand.subtract(hook.getPosition(partialTick).add(0, .25, 0));
-        float x = (float) delta.x, y = (float) delta.y, z = (float) delta.z;
-        float width = minecraft.gameRenderer.gameRenderState().windowRenderState.appropriateLineWidth;
-        // Deferred geometry owns scalars only, never the hook, its owner, or camera.
-        return (pose, nodes, light, outline) -> nodes.submitCustomGeometry(pose, RenderTypes.lines(), (last, vertices) -> {
-            for (int i = 0; i < 16; i++) {
-                stringVertex(x, y, z, vertices, last, i / 16f, (i + 1) / 16f, width);
-                stringVertex(x, y, z, vertices, last, (i + 1) / 16f, i / 16f, width);
+public class CustomFishingHookRenderer {
+    public static boolean tryRenderCustomHook(FishingHook fishingHook, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+        return ProjectileCapability.get(fishingHook).map(cap -> {
+            if (cap.isModelInitialized() && cap.isModelReady()) {
+                fishingHook.setXRot(0.0f);
+                fishingHook.xRotO = 0.0f;
+                RendererManager.getProjectileRenderer().render(cap, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+                Player playerOwner = fishingHook.getPlayerOwner();
+                if (playerOwner != null) {
+                    poseStack.pushPose();
+                    renderFishingLine(fishingHook, partialTick, poseStack, bufferSource, playerOwner);
+                    poseStack.popPose();
+                }
+                return false;
             }
-        });
+            return true;
+        }).orElse(true);
     }
 
-    private static void stringVertex(float x, float y, float z, VertexConsumer vertices, PoseStack.Pose pose,
-                                     float t, float next, float width) {
-        float vx = x * t, vy = y * (t * t + t) * .5f + .25f, vz = z * t;
-        float nx = x * next - vx, ny = y * (next * next + next) * .5f + .25f - vy, nz = z * next - vz;
-        float length = Mth.sqrt(nx * nx + ny * ny + nz * nz);
-        if (length == 0) return;
-        vertices.addVertex(pose, vx, vy, vz).setColor(0xff000000)
-                .setNormal(pose, nx / length, ny / length, nz / length).setLineWidth(width);
+    private static void renderFishingLine(FishingHook fishingHook, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, Player player) {
+        int hand = player.getMainArm() == HumanoidArm.RIGHT ? 1 : -1;
+        if (!ToolActionBridge.canFishingRodCast(player.getMainHandItem())) {
+            hand = -hand;
+        }
+        float swingProgressSqrt = Mth.sin(Mth.sqrt(player.getAttackAnim(partialTick)) * 3.1415927f);
+        float yawOffset = Mth.lerp(partialTick, player.yBodyRotO, player.yBodyRot) * 0.017453292f;
+        double dSin = Mth.sin(yawOffset);
+        double dCos = Mth.cos(yawOffset);
+        double handOffset = hand * 0.35d;
+        double anglerX;
+        double anglerY;
+        double anglerZ;
+        float anglerEye;
+        EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        Options options = entityRenderDispatcher.options;
+        if (options == null || !options.getCameraType().isFirstPerson() || player != Minecraft.getInstance().player) {
+            anglerX = (Mth.lerp(partialTick, player.xo, player.getX()) - (dCos * handOffset)) - (dSin * 0.8d);
+            anglerY = ((player.yo + player.getEyeHeight()) + ((player.getY() - player.yo) * partialTick)) - 0.45d;
+            anglerZ = (Mth.lerp(partialTick, player.zo, player.getZ()) - (dSin * handOffset)) + (dCos * 0.8d);
+            anglerEye = player.isCrouching() ? -0.1875f : 0.0f;
+        } else {
+            Vec3 vec3XRot = entityRenderDispatcher.camera.getNearPlane().getPointOnPlane(hand * 0.525f, -0.1f).scale(960.0d / options.fov().get().intValue()).yRot(swingProgressSqrt * 0.5f).xRot((-swingProgressSqrt) * 0.7f);
+            anglerX = Mth.lerp(partialTick, player.xo, player.getX()) + vec3XRot.x;
+            anglerY = Mth.lerp(partialTick, player.yo, player.getY()) + vec3XRot.y;
+            anglerZ = Mth.lerp(partialTick, player.zo, player.getZ()) + vec3XRot.z;
+            anglerEye = player.getEyeHeight();
+        }
+        float startX = (float) (anglerX - Mth.lerp(partialTick, fishingHook.xo, fishingHook.getX()));
+        float startY = ((float) (anglerY - (Mth.lerp(partialTick, fishingHook.yo, fishingHook.getY()) + 0.25d))) + anglerEye;
+        float startZ = (float) (anglerZ - Mth.lerp(partialTick, fishingHook.zo, fishingHook.getZ()));
+        float[] color = lineColor(fishingHook);
+        VertexConsumer buffer = bufferSource.getBuffer(RenderType.lineStrip());
+        PoseStack.Pose poseLast = poseStack.last();
+        for (int size = 0; size <= 16; size++) {
+            stringVertex(startX, startY, startZ, buffer, poseLast, fraction(size), fraction(size + 1), color[0], color[1], color[2]);
+        }
+
+    }
+
+    @Unique
+    private static float[] lineColor(FishingHook fishingHook) {
+        return new float[]{0.0f, 0.0f, 0.0f};
+    }
+
+    @Unique
+    private static float fraction(int i) {
+        return i / 16.0f;
+    }
+
+    @Unique
+    private static void stringVertex(float x, float y, float z, VertexConsumer vertexConsumer, PoseStack.Pose pose, float startFrac, float endFrac, float red, float green, float blue) {
+        float vx = x * startFrac;
+        float vy = (y * ((startFrac * startFrac) + startFrac) * 0.5f) + 0.25f;
+        float vz = z * startFrac;
+        float dx = (x * endFrac) - vx;
+        float dy = (((y * ((endFrac * endFrac) + endFrac)) * 0.5f) + 0.25f) - vy;
+        float dz = (z * endFrac) - vz;
+        float length = Mth.sqrt((dx * dx) + (dy * dy) + (dz * dz));
+        vertexConsumer.addVertex(pose.pose(), vx, vy, vz).setColor(red, green, blue, 1.0f).setNormal(pose, dx / length, dy / length, dz / length);
     }
 }

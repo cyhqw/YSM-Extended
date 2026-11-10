@@ -23,7 +23,7 @@ import com.tacz.guns.client.model.functional.ShellRender;
 import com.tacz.guns.resource.index.CommonGunIndex;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.OverlayTexture;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -32,7 +32,7 @@ import net.neoforged.fml.LogicalSide;
 import net.neoforged.neoforge.common.NeoForge;
 import com.elfmcys.yesstevemodel.compat.gun.tacz.ConditionTAC;
 
-/** Retained 1.21.1 bridge awaiting an actual 26.2 TaCZ API port; opt-in builds only. */
+/** Client API for https://github.com/MUKSC/TACZ-1.21.1; loaded only when tacz is present. */
 final class TacClientBridge {
     private TacClientBridge() { }
 
@@ -40,7 +40,7 @@ final class TacClientBridge {
         binding.livingEntityVar("tac_hold_gun", ctx -> isGun(ctx.entity().getMainHandItem()));
         binding.livingEntityVar("tac_gun_type", ctx -> getGunType(ctx.entity().getMainHandItem()));
         binding.livingEntityVar("tac_gun_id", ctx -> {
-            Identifier id = getGunId(ctx.entity().getMainHandItem());
+            ResourceLocation id = getGunId(ctx.entity().getMainHandItem());
             return id == null ? "" : id.toString();
         });
         binding.livingEntityVar("tac_is_fire", ctx -> shootCooldown(ctx.entity()) > 0);
@@ -60,7 +60,7 @@ final class TacClientBridge {
         return !stack.isEmpty() && IGun.getIGunOrNull(stack) != null;
     }
 
-    static Identifier getGunId(ItemStack stack) {
+    static ResourceLocation getGunId(ItemStack stack) {
         if (stack.isEmpty()) return null;
         IGun gun = IGun.getIGunOrNull(stack);
         // TaCZ owns the 1.21.1 component format; the registry item ID is shared by many guns.
@@ -68,7 +68,7 @@ final class TacClientBridge {
     }
 
     static String getGunType(ItemStack stack) {
-        Identifier id = getGunId(stack);
+        ResourceLocation id = getGunId(stack);
         return id == null ? "" : TimelessAPI.getCommonGunIndex(id).map(CommonGunIndex::getType).orElse("");
     }
 

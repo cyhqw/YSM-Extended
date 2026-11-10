@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ctrl;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.util.MolangUtils;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
@@ -10,7 +8,7 @@ import com.elfmcys.yesstevemodel.client.animation.condition.ModelItemTags;
 import com.elfmcys.yesstevemodel.molang.runtime.ExecutionContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -51,12 +49,12 @@ public class HandRenderFunction extends LivingEntityFunction {
 
     public static HandRenderFunction createWhenSwinging() {
         return new HandRenderFunction((entity, interactionHand) -> entity.swinging
-                && entity.swingingArm == interactionHand && !PreviewContext.isSleeping(entity));
+                && entity.swingingArm == interactionHand && !entity.isSleeping());
     }
 
     public static HandRenderFunction createWhenUsing() {
         return new HandRenderFunction((entity, interactionHand) -> entity.isUsingItem()
-                && entity.getUsedItemHand() == interactionHand && !PreviewContext.isSleeping(entity));
+                && entity.getUsedItemHand() == interactionHand && !entity.isSleeping());
     }
 
     @Override
@@ -70,7 +68,7 @@ public class HandRenderFunction extends LivingEntityFunction {
         if (StringUtils.isBlank(id)) {
             return 0;
         }
-        ItemStack itemBySlot = PreviewContext.itemBySlot(entity, slotType);
+        ItemStack itemBySlot = entity.getItemBySlot(slotType);
         if (!this.handItemPredicate.test(entity, slotType == EquipmentSlot.OFFHAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND)) {
             return 0;
         }
@@ -79,14 +77,14 @@ public class HandRenderFunction extends LivingEntityFunction {
         }
         String strSubstring = id.substring(1);
         if (id.startsWith(PREFIX_ITEM_ID)) {
-            Identifier key = BuiltInRegistries.ITEM.getKey(itemBySlot.getItem());
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(itemBySlot.getItem());
             if (key == null) {
                 return 0;
             }
             return strSubstring.equals(key.toString()) ? 1 : 0;
         }
         if (id.startsWith(PREFIX_ITEM_TAG)) {
-            TagKey<Item> tag = TagKey.create(Registries.ITEM, Identifier.parse(strSubstring));
+            TagKey<Item> tag = TagKey.create(Registries.ITEM, ResourceLocation.parse(strSubstring));
             return ModelItemTags.matches(itemBySlot, tag) ? 1 : 0;
         }
         if (id.startsWith(TYPE_PREFIX)) {

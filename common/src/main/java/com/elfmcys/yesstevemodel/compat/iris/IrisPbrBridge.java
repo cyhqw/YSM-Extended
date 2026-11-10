@@ -3,7 +3,6 @@ package com.elfmcys.yesstevemodel.compat.iris;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.GpuTexture;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.server.packs.resources.ResourceManager;
 import com.elfmcys.yesstevemodel.compat.oculus.ShadersTextureType;
@@ -12,73 +11,50 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Map;
 
-/** Iris 1.11.4's texture loader uses native textures, but its material cache is OpenGL-only. */
+/** Optional Iris 1.21.1 PBR loader extension. No texture units or pipeline state are changed here. */
 public final class IrisPbrBridge {
     private static boolean attempted;
     private static boolean registered;
-    private static boolean reportedBackend;
-    private static boolean reportedInvalidationFailure;
     private static Object textureManager;
     private static Method deleteHolder;
-    private static Method textureId;
+    private static boolean reportedInvalidationFailure;
 
     private IrisPbrBridge() {}
 
-    /** Register before a base texture is exposed to Iris' texture tracker. */
+    /** Called before the base texture is uploaded, before Iris can cache its PBR holder. */
     public static synchronized boolean ensureRegistered() {
-        RenderSystem.assertOnRenderThread();
-        if (!IrisCompat.isLoaded()) return false;
-        if (!supportsBackend()) {
-            if (!reportedBackend) {
-                reportedBackend = true;
-                YesSteveModel.LOGGER.warn("[YSM] Iris 1.11.4 PBR requires OpenGL; its GPU texture ID adapter "
-                        + "does not support Vulkan. YSM base textures remain enabled");
-            }
-            return false;
-        }
+        RenderSystem.assertOnRenderThreadOrInit();
         if (attempted) return registered;
         attempted = true;
+        if (!IrisCompat.isLoaded()) return false;
         try {
             Class<?> registry = Class.forName("net.irisshaders.iris.pbr.loader.PBRTextureLoaderRegistry");
             Class<?> loader = Class.forName("net.irisshaders.iris.pbr.loader.PBRTextureLoader");
             Class<?> consumer = Class.forName("net.irisshaders.iris.pbr.loader.PBRTextureLoader$PBRTextureConsumer");
             Class<?> manager = Class.forName("net.irisshaders.iris.pbr.texture.PBRTextureManager");
-            Class<?> textureApi = Class.forName("net.irisshaders.iris.mixinterface.GpuTextureInterface");
             textureManager = manager.getField("INSTANCE").get(null);
             deleteHolder = manager.getMethod("onDeleteTexture", int.class);
-            textureId = textureApi.getMethod("iris$getGlId");
             Object adapter = createLoader(loader, consumer);
             registry.getMethod("register", Class.class, loader)
                     .invoke(registry.getField("INSTANCE").get(null), OuterFileTexture.class, adapter);
             registered = true;
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
-            YesSteveModel.LOGGER.warn("[YSM] Iris PBR loader API is unavailable; using base textures", exception);
+        } catch (ReflectiveOperationException | LinkageError | IllegalArgumentException exception) {
+            // Internal Iris extension: a changed API must leave ordinary textures usable.
+            YesSteveModel.LOGGER.warn("[YSM] Iris PBR extension is unavailable; using base textures", exception);
         }
         return registered;
     }
 
-    static boolean supportsBackend() {
-        var device = RenderSystem.tryGetDevice();
-        return device != null && "OpenGL".equals(device.getDeviceInfo().backendName());
-    }
-
-    public static void onTextureUploaded(AbstractTexture texture) {
-        if (!registered || !supportsBackend()) return;
-        // Iris tracks AbstractTexture.getTexture(), while native RenderSetup only asks for its view.
-        texture.getTexture();
-    }
-
-    /** The caller passes the owned GPU texture, never an ID from a different backend. */
-    public static void invalidate(GpuTexture baseTexture) {
-        if (baseTexture == null) return;
-        RenderSystem.assertOnRenderThread();
-        if (!registered || !supportsBackend()) return;
+    /** Must run on the render thread, before replacing/reuploading the base's PBR sources. */
+    public static void invalidate(int baseTextureId) {
+        RenderSystem.assertOnRenderThreadOrInit();
+        if (baseTextureId < 0 || (!registered && !ensureRegistered())) return;
         try {
-            deleteHolder.invoke(textureManager, (int) textureId.invoke(baseTexture));
-        } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
+            deleteHolder.invoke(textureManager, baseTextureId);
+        } catch (ReflectiveOperationException | LinkageError exception) {
             if (!reportedInvalidationFailure) {
                 reportedInvalidationFailure = true;
-                YesSteveModel.LOGGER.warn("[YSM] Could not invalidate Iris PBR material; reload shaders to refresh it", exception);
+                YesSteveModel.LOGGER.warn("[YSM] Could not invalidate Iris PBR holder; reload shaders to refresh the material", exception);
             }
         }
     }
@@ -107,7 +83,8 @@ public final class IrisPbrBridge {
 
     private static void supply(OuterFileTexture base, Object consumer, Method normal, Method specular)
             throws ReflectiveOperationException {
-        // Iris closes its accepted textures on reload; the reusable model sources remain ours.
+        // Iris owns and releases accepted textures on pack reload/base deletion. Never hand it
+        // the model's reusable source object; every holder gets an independently uploaded copy.
         OuterFileTexture normalCopy = null;
         OuterFileTexture specularCopy = null;
         Map<ShadersTextureType, ? extends AbstractTexture> sources = base.getSuffixTextures();
@@ -117,8 +94,10 @@ public final class IrisPbrBridge {
             if (normalCopy != null) normal.invoke(consumer, normalCopy);
             if (specularCopy != null) specular.invoke(consumer, specularCopy);
         } catch (ReflectiveOperationException | RuntimeException exception) {
-            if (normalCopy != null) normalCopy.close();
-            if (specularCopy != null) specularCopy.close();
+            // Iris discards the entire consumer when the loader throws; even an already
+            // accepted normal texture would otherwise leak if specular acceptance failed.
+            if (normalCopy != null) normalCopy.releaseId();
+            if (specularCopy != null) specularCopy.releaseId();
             throw exception;
         }
     }

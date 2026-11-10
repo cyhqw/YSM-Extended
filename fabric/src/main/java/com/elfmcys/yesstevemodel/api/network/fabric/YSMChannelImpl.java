@@ -7,7 +7,7 @@ import com.elfmcys.yesstevemodel.network.message.S2CVersionCheckPacket;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -30,9 +30,9 @@ public final class YSMChannelImpl {
     private static MinecraftServer server;
     private YSMChannelImpl() {}
 
-    public static void init(Identifier channelId, String version) {
-        PayloadTypeRegistry.serverboundPlay().register(YSMPayload.TYPE, YSMPayload.STREAM_CODEC);
-        PayloadTypeRegistry.clientboundPlay().register(YSMPayload.TYPE, YSMPayload.STREAM_CODEC);
+    public static void init(ResourceLocation channelId, String version) {
+        PayloadTypeRegistry.playC2S().register(YSMPayload.TYPE, YSMPayload.STREAM_CODEC);
+        PayloadTypeRegistry.playS2C().register(YSMPayload.TYPE, YSMPayload.STREAM_CODEC);
         ServerPlayNetworking.registerGlobalReceiver(YSMPayload.TYPE, (payload, context) ->
                 PayloadTransport.receive(payload, new ServerPacketContext(context.server(), context.player(),
                         ((ServerCommonPacketListenerImplAccessor) context.player().connection).ysm$getConnection())));
@@ -58,7 +58,7 @@ public final class YSMChannelImpl {
                     NetworkHandler.clientSupportsModelSyncFragments(player.getUUID()))) ServerPlayNetworking.send(player, payload);
         } catch (RuntimeException error) {
             NetworkHandler.disableConnection(connection);
-            YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().name(), error);
+            YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().getName(), error);
         }
     }
 

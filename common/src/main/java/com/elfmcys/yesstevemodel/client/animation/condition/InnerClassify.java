@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouLittleMaidCompat;
 import com.elfmcys.yesstevemodel.compat.slashblade.SlashBladeCompat;
 import com.elfmcys.yesstevemodel.util.ItemTagsConstants;
@@ -14,7 +12,7 @@ public class InnerClassify {
     private static final String EMPTY = "";
 
     public static String doClassifyTest(String str, LivingEntity livingEntity, InteractionHand interactionHand) {
-        String itemType = getItemType(PreviewContext.itemInHand(livingEntity, interactionHand));
+        String itemType = getItemType(livingEntity.getItemInHand(interactionHand));
         if (!itemType.equals("")) {
             return str + itemType;
         }
@@ -55,10 +53,6 @@ public class InnerClassify {
         }
         if (ModelItemTags.matches(itemStack, ItemTagsConstants.FISHING_RODS)) {
             return "fishing_rod";
-        }
-        // New spears use lance animations; spear remains the legacy trident category.
-        if (ModelItemTags.matches(itemStack, ItemTagsConstants.LANCES)) {
-            return "lance";
         }
         if (ModelItemTags.matches(itemStack, ItemTagsConstants.TRIDENTS)) {
             return "spear";

@@ -2,8 +2,10 @@ package com.elfmcys.yesstevemodel.compat.touhoulittlemaid;
 
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
-import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
+import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import com.elfmcys.yesstevemodel.compat.equipment.EquipmentReflection;
@@ -38,6 +40,7 @@ public final class MaidRendering {
             MaidClientModel state = model.get();
             if (!id.equals(state.getModelId()) || !texture.equals(state.currentTextureName)
                     || assembly.get() != state.getModelAssembly()) state.initModelWithTexture(id, texture);
+            else state.tickModel();
             return state.isModelReady() ? model : Optional.empty();
         } catch (RuntimeException | LinkageError error) {
             EquipmentReflection.report("Touhou Little Maid local model", error);
@@ -45,14 +48,19 @@ public final class MaidRendering {
         }
     }
 
-    public static EntityRenderer<?, ?> replacement(Entity entity) {
+    public static EntityRenderer<?> replacement(Entity entity) {
         if (model(entity).isEmpty()) return null;
         return renderer();
     }
 
     public static com.elfmcys.yesstevemodel.geckolib3.geo.GeoReplacedEntityRenderer<LivingEntity, MaidClientModel> renderer() {
         if (renderer == null) {
-            renderer = new MaidClientRenderer(RendererManager.getContext());
+            Minecraft client = Minecraft.getInstance();
+            EntityRenderDispatcher dispatcher = client.getEntityRenderDispatcher();
+            var context = new EntityRendererProvider.Context(dispatcher, client.getItemRenderer(),
+                    client.getBlockRenderer(), dispatcher.getItemInHandRenderer(), client.getResourceManager(),
+                    client.getEntityModels(), client.font);
+            renderer = new MaidClientRenderer(context);
         }
         return renderer;
     }

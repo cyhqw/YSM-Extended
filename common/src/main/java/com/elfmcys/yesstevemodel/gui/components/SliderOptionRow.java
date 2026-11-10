@@ -1,9 +1,7 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.Option;
@@ -34,7 +32,7 @@ public class SliderOptionRow extends OptionRow<Double> {
     }
 
     @Override
-    protected void renderControl(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void renderControl(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         int cx = controlX();
         int cy = controlY();
         int cw = controlWidth();
@@ -42,7 +40,7 @@ public class SliderOptionRow extends OptionRow<Double> {
         boolean hover = isMouseOverControl(mouseX, mouseY) || dragging;
 
         g.fill(cx, cy, cx + cw, cy + ch, blendBg(hover, 0x41000000));
-        g.outline(cx, cy, cw, ch, 0x90FFFFFF);
+        g.renderOutline(cx, cy, cw, ch, 0x90FFFFFF);
 
         double value = option.get() == null ? min : option.get();
         double range = max - min;
@@ -52,13 +50,11 @@ public class SliderOptionRow extends OptionRow<Double> {
 
         String text = format.format(value) + suffix;
         int tw = Minecraft.getInstance().font.width(text);
-        g.text(Minecraft.getInstance().font, Component.literal(text), cx + (cw - tw) / 2, cy + (ch - 8) / 2, 0xFFFFFFFF, true);
+        g.drawString(Minecraft.getInstance().font, Component.literal(text), cx + (cw - tw) / 2, cy + (ch - 8) / 2, 0xFFFFFFFF, true);
     }
 
     @Override
-    public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
+    public void onClick(double mouseX, double mouseY) {
         if (isMouseOverControl(mouseX, mouseY)) {
             dragging = true;
             updateFromMouse(mouseX);
@@ -66,16 +62,12 @@ public class SliderOptionRow extends OptionRow<Double> {
     }
 
     @Override
-    protected void onDrag(MouseButtonEvent event, double dx, double dy) {
-        double mouseX = event.x();
-        double mouseY = event.y();
+    protected void onDrag(double mouseX, double mouseY, double dx, double dy) {
         if (dragging) updateFromMouse(mouseX);
     }
 
     @Override
-    public void onRelease(MouseButtonEvent event) {
-        double mouseX = event.x();
-        double mouseY = event.y();
+    public void onRelease(double mouseX, double mouseY) {
         dragging = false;
     }
 

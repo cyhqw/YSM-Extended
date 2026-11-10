@@ -1,189 +1,216 @@
 package com.elfmcys.yesstevemodel.gpu;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.elfmcys.yesstevemodel.mixin.client.RenderPipelinesAccessor;
-import com.mojang.blaze3d.GpuFormat;
-import com.mojang.blaze3d.PrimitiveTopology;
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
-import com.mojang.blaze3d.pipeline.BindGroupLayout;
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.ColorTargetState;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.elfmcys.yesstevemodel.util.log.ChatLogger;
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.blaze3d.shaders.UniformType;
-import com.mojang.blaze3d.systems.CommandEncoder;
-import com.mojang.blaze3d.systems.GpuDevice;
-import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.textures.AddressMode;
-import com.mojang.blaze3d.textures.FilterMode;
-import com.mojang.blaze3d.textures.GpuSampler;
-import com.mojang.blaze3d.textures.GpuTexture;
-import com.mojang.blaze3d.textures.GpuTextureView;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
-import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
+import net.minecraft.client.Minecraft;
+import org.lwjgl.opengl.*;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.OptionalDouble;
+public final class BlurShader {
+    private static int program = 0;
+    private static int dummyVao = 0;
+    private static int locProj = -1;
+    private static int locRect = -1;
+    private static int locScreenSize = -1;
+    private static int locRectSize = -1;
+    private static int locRadius = -1;
+    private static int locCorner = -1;
+    private static int locBlurRadius = -1;
+    private static int locGamma = -1;
+    private static int locTint = -1;
+    private static int locMode = -1;
+    private static int locPieCenter = -1;
+    private static int locPieInner = -1;
+    private static int locPieOuter = -1;
+    private static int locPieStart = -1;
+    private static int locPieEnd = -1;
+    private static int locPieFeather = -1;
+    private static boolean failed = false;
 
-/** Native framebuffer blur, run only between complete GUI draw ranges. */
-public final class BlurShader implements AutoCloseable {
-    private static boolean pipelinesRegistered;
-    private Resources resources;
+    private static int captureTextureId = 0;
+    private static int captureWidth = 0;
+    private static int captureHeight = 0;
+    private static long lastCaptureFrame = -1;
 
-    /** Register before shader reload; construction itself never touches the GPU. */
-    public static void registerPipelines() {
-        if (pipelinesRegistered) return;
-        RenderPipelinesAccessor.ysm$register(Pipelines.COMPOSITE);
-        pipelinesRegistered = true;
+    private BlurShader() {
     }
 
-    public void render(RenderTarget target, GpuBufferSlice transforms, BlurRenderState batch, int guiScale) {
-        RenderSystem.assertOnRenderThread();
-        if (target.width <= 0 || target.height <= 0 || batch.regions().isEmpty()) return;
-        GpuDevice device = RenderSystem.getDevice();
-        if (resources == null || resources.width != target.width || resources.height != target.height) {
-            Resources replacement = new Resources(device, target.width, target.height);
-            if (resources != null) resources.close();
-            resources = replacement;
-        }
+    public static synchronized boolean ensureCompiled() {
+        if (program != 0) return true;
+        if (failed) return false;
+        RenderSystem.assertOnRenderThreadOrInit();
+        try {
+            int vs = ShaderUtil.compileShaderFromResource(GL20.GL_VERTEX_SHADER, "/assets/yes_steve_model/shaders/core/blur.vsh");
+            int fs = ShaderUtil.compileShaderFromResource(GL20.GL_FRAGMENT_SHADER, "/assets/yes_steve_model/shaders/core/blur.fsh");
+            int prog = ShaderUtil.linkProgram(vs, fs);
 
-        CommandEncoder encoder = device.createCommandEncoder();
-        // Every flush captures the framebuffer at its own ordering boundary, not once per frame.
-        encoder.copyTextureToTexture(target.getColorTexture(), resources.capture, 0,
-                0, 0, 0, 0, target.width, target.height);
-        buildMipChain(encoder);
+            locProj = GL20.glGetUniformLocation(prog, "u_proj");
+            locRect = GL20.glGetUniformLocation(prog, "u_rect");
+            locScreenSize = GL20.glGetUniformLocation(prog, "u_screenSize");
+            locRectSize = GL20.glGetUniformLocation(prog, "u_rectSize");
+            locRadius = GL20.glGetUniformLocation(prog, "u_radius");
+            locCorner = GL20.glGetUniformLocation(prog, "u_corner");
+            locBlurRadius = GL20.glGetUniformLocation(prog, "u_blurRadius");
+            locGamma = GL20.glGetUniformLocation(prog, "u_gamma");
+            locTint = GL20.glGetUniformLocation(prog, "u_tint");
+            locMode = GL20.glGetUniformLocation(prog, "u_mode");
+            locPieCenter = GL20.glGetUniformLocation(prog, "u_pieCenter");
+            locPieInner = GL20.glGetUniformLocation(prog, "u_pieInner");
+            locPieOuter = GL20.glGetUniformLocation(prog, "u_pieOuter");
+            locPieStart = GL20.glGetUniformLocation(prog, "u_pieStart");
+            locPieEnd = GL20.glGetUniformLocation(prog, "u_pieEnd");
+            locPieFeather = GL20.glGetUniformLocation(prog, "u_pieFeather");
 
-        long alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
-        List<GpuBufferSlice> uniforms = new ArrayList<>(batch.regions().size());
-        for (BlurStack.Region region : batch.regions()) {
-            ByteBuffer data = encoder.transientMemory().allocateCpu(BlurRenderState.UNIFORM_BYTES, 16)
-                    .order(ByteOrder.nativeOrder());
-            batch.writeUniform(data, region);
-            data.flip();
-            uniforms.add(encoder.transientMemory().uploadGpu(data, alignment, GpuBuffer.USAGE_UNIFORM));
-        }
+            int locScreen = GL20.glGetUniformLocation(prog, "u_screen");
+            GL20.glUseProgram(prog);
+            if (locScreen >= 0) GL20.glUniform1i(locScreen, 0);
+            GL20.glUseProgram(0);
 
-        ScreenRectangle clip = batch.clip();
-        int left = clip == null ? 0 : Math.clamp(clip.left() * guiScale, 0, target.width);
-        int right = clip == null ? target.width : Math.clamp(clip.right() * guiScale, 0, target.width);
-        int top = clip == null ? 0 : Math.clamp(clip.top() * guiScale, 0, target.height);
-        int bottom = clip == null ? target.height : Math.clamp(clip.bottom() * guiScale, 0, target.height);
-        if (left >= right || top >= bottom) return;
-
-        try (RenderPass pass = encoder.createRenderPass(() -> "YSM GUI blur composite",
-                target.getColorTextureView(), Optional.empty())) {
-            pass.setPipeline(Pipelines.COMPOSITE);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", transforms);
-            pass.bindTexture("ScreenSampler", resources.captureView, resources.mipSampler);
-            pass.enableScissor(left, target.height - bottom, right - left, bottom - top);
-            for (GpuBufferSlice uniform : uniforms) {
-                pass.setUniform("BlurInfo", uniform);
-                pass.draw(6, 1, 0, 0);
-            }
-        }
-    }
-
-    private void buildMipChain(CommandEncoder encoder) {
-        for (int mip = 1; mip < resources.mipLevels; mip++) {
-            // Separate textures avoid sampling an image while it is a render attachment.
-            try (RenderPass pass = encoder.createRenderPass(() -> "YSM GUI blur downsample",
-                    resources.scratchLevels[mip], Optional.empty())) {
-                pass.setPipeline(RenderPipelines.TRACY_BLIT);
-                RenderSystem.bindDefaultUniforms(pass);
-                pass.bindTexture("InSampler", resources.captureLevels[mip - 1], resources.linearSampler);
-                pass.draw(3, 1, 0, 0);
-            }
-            encoder.copyTextureToTexture(resources.scratch, resources.capture, mip, 0, 0, 0, 0,
-                    resources.width >> mip, resources.height >> mip);
+            dummyVao = GL30.glGenVertexArrays();
+            program = prog;
+            return true;
+        } catch (Throwable t) {
+            ChatLogger.INSTANCE.logFormatted("Failed to compile shader program, please check the log");
+            YesSteveModel.LOGGER.error("Failed to compile shader program.", t);
+            failed = true;
+            return false;
         }
     }
 
-    static int mipLevels(int width, int height) {
-        // 26.2 views report width >> mip / height >> mip without clamping either dimension to 1.
-        return Math.min(11, Integer.SIZE - Integer.numberOfLeadingZeros(Math.min(width, height)));
+    public static int program() {
+        return program;
     }
 
-    @Override
-    public void close() {
-        if (resources != null) {
-            resources.close();
-            resources = null;
-        }
+    public static int dummyVao() {
+        return dummyVao;
     }
 
-    private static final class Pipelines {
-        private static final RenderPipeline COMPOSITE = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "pipeline/blur"))
-                .withVertexShader(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "core/blur"))
-                .withFragmentShader(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "core/blur"))
-                .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
-                .withBindGroupLayout(BindGroupLayout.builder()
-                        .withUniform("BlurInfo", UniformType.UNIFORM_BUFFER)
-                        .withSampler("ScreenSampler").build())
-                .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
-                .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
-                .withCull(false)
-                .build();
+    public static int locProj() {
+        return locProj;
     }
 
-    private static final class Resources implements AutoCloseable {
-        private final int width;
-        private final int height;
-        private final int mipLevels;
-        private final GpuTextureView[] captureLevels;
-        private final GpuTextureView[] scratchLevels;
-        private GpuTexture capture;
-        private GpuTexture scratch;
-        private GpuTextureView captureView;
-        private GpuSampler linearSampler;
-        private GpuSampler mipSampler;
+    public static int locRect() {
+        return locRect;
+    }
 
-        private Resources(GpuDevice device, int width, int height) {
-            this.width = width;
-            this.height = height;
-            this.mipLevels = mipLevels(width, height);
-            this.captureLevels = new GpuTextureView[mipLevels];
-            this.scratchLevels = new GpuTextureView[mipLevels];
-            try {
-                capture = device.createTexture("YSM blur capture",
-                        GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                        GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
-                scratch = device.createTexture("YSM blur downsample",
-                        GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_SRC,
-                        GpuFormat.RGBA8_UNORM, width, height, 1, mipLevels);
-                captureView = device.createTextureView(capture);
-                for (int mip = 0; mip < mipLevels - 1; mip++) {
-                    captureLevels[mip] = device.createTextureView(capture, mip, 1);
-                    scratchLevels[mip + 1] = device.createTextureView(scratch, mip + 1, 1);
-                }
-                linearSampler = device.createSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
-                        FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.of(0));
-                mipSampler = device.createSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
-                        FilterMode.LINEAR, FilterMode.LINEAR, 1, OptionalDouble.of(mipLevels - 1));
-            } catch (RuntimeException | Error exception) {
-                close();
-                throw exception;
-            }
+    public static int locScreenSize() {
+        return locScreenSize;
+    }
+
+    public static int locRectSize() {
+        return locRectSize;
+    }
+
+    public static int locRadius() {
+        return locRadius;
+    }
+
+    public static int locCorner() {
+        return locCorner;
+    }
+
+    public static int locBlurRadius() {
+        return locBlurRadius;
+    }
+
+    public static int locGamma() {
+        return locGamma;
+    }
+
+    public static int locTint() {
+        return locTint;
+    }
+
+    public static int locMode() {
+        return locMode;
+    }
+
+    public static int locPieCenter() {
+        return locPieCenter;
+    }
+
+    public static int locPieInner() {
+        return locPieInner;
+    }
+
+    public static int locPieOuter() {
+        return locPieOuter;
+    }
+
+    public static int locPieStart() {
+        return locPieStart;
+    }
+
+    public static int locPieEnd() {
+        return locPieEnd;
+    }
+
+    public static int locPieFeather() {
+        return locPieFeather;
+    }
+
+    public static int captureTextureId() {
+        return captureTextureId;
+    }
+
+    public static int captureWidth() {
+        return captureWidth;
+    }
+
+    public static int captureHeight() {
+        return captureHeight;
+    }
+
+    public static void captureScreen(long frameKey) {
+        if (frameKey == lastCaptureFrame && frameKey >= 0) return;
+        lastCaptureFrame = frameKey;
+        RenderTarget main = Minecraft.getInstance().getMainRenderTarget();
+        int w = main.viewWidth;
+        int h = main.viewHeight;
+        ensureCaptureTexture(w, h);
+
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        GlStateManager._bindTexture(captureTextureId);
+        GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h);
+        GL30.glGenerateMipmap(GL11.GL_TEXTURE_2D);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, main.frameBufferId);
+    }
+
+    private static void ensureCaptureTexture(int w, int h) {
+        if (captureTextureId != 0 && captureWidth == w && captureHeight == h) return;
+        if (captureTextureId != 0) GL11.glDeleteTextures(captureTextureId);
+        captureTextureId = GL11.glGenTextures();
+        GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        GlStateManager._bindTexture(captureTextureId);
+
+        int mipLevels = 1;
+        int mw = w;
+        int mh = h;
+        while (mw > 1 || mh > 1) {
+            mw = Math.max(1, mw / 2);
+            mh = Math.max(1, mh / 2);
+            mipLevels++;
         }
 
-        @Override
-        public void close() {
-            for (GpuTextureView view : captureLevels) if (view != null) view.close();
-            for (GpuTextureView view : scratchLevels) if (view != null) view.close();
-            if (captureView != null) captureView.close();
-            if (capture != null) capture.close();
-            if (scratch != null) scratch.close();
-            if (linearSampler != null) linearSampler.close();
-            if (mipSampler != null) mipSampler.close();
+        int lw = w;
+        int lh = h;
+        for (int i = 0; i < mipLevels; i++) {
+            GL11.glTexImage2D(GL11.GL_TEXTURE_2D, i, GL11.GL_RGBA8, lw, lh, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
+            lw = Math.max(1, lw / 2);
+            lh = Math.max(1, lh / 2);
         }
+
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_BASE_LEVEL, 0);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL12.GL_TEXTURE_MAX_LEVEL, mipLevels - 1);
+
+        captureWidth = w;
+        captureHeight = h;
     }
 }

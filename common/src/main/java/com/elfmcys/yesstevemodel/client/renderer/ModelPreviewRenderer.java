@@ -1,91 +1,72 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
-import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.capability.VehicleCapability;
+import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.animation.AnimationTracker;
-import com.elfmcys.yesstevemodel.client.entity.IPreviewAnimatable;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
-import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
-import com.elfmcys.yesstevemodel.client.entity.PreviewEntityIds;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewOptions;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState.BlockEntry;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState.EntityEntry;
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState.Entry;
-import com.elfmcys.yesstevemodel.client.renderer.state.YsmLivingRenderState;
+import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
-import com.elfmcys.yesstevemodel.geckolib3.geo.GeoEntityRenderer;
 import com.elfmcys.yesstevemodel.geckolib3.geo.GeoReplacedEntityRenderer;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.util.RenderUtils;
-import com.elfmcys.yesstevemodel.mixin.client.GuiGraphicsExtractorAccessor;
+import com.elfmcys.yesstevemodel.client.entity.IPreviewAnimatable;
 import com.elfmcys.yesstevemodel.util.AnimatableCacheUtil;
+import com.mojang.blaze3d.platform.Lighting;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.block.BlockModelRenderState;
-import net.minecraft.client.renderer.block.model.BlockDisplayContext;
-import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.NonNullList;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntitySpawnReason;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.EntityTypes;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Matrix3x2f;
-import org.joml.Matrix4f;
 import org.joml.Quaternionf;
-import org.joml.Vector3f;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.function.Supplier;
+import java.util.concurrent.ExecutionException;
+import com.mojang.math.Axis;
 
 public final class ModelPreviewRenderer {
-    private static boolean isPreviewMode;
-    private static boolean isExtraPlayerMode;
-    private static boolean isFirstPersonMode;
 
-    private ModelPreviewRenderer() {}
+    private static boolean isPreviewMode = false;
 
-    public static void setPreviewMode(boolean previewMode) { isPreviewMode = previewMode; }
-    public static boolean isPreview() { return isPreviewMode; }
-    public static void setExtraPlayerMode(boolean extraPlayerMode) { isExtraPlayerMode = extraPlayerMode; }
-    public static boolean isExtraPlayer() { return isExtraPlayerMode; }
-    public static void setFirstPersonMode(boolean firstPersonMode) { isFirstPersonMode = firstPersonMode; }
-    public static boolean isFirstPerson() { return isFirstPersonMode; }
+    private static boolean isExtraPlayerMode = false;
+
+    private static boolean isFirstPersonMode = false;
+
+    public static void setPreviewMode(boolean previewMode) {
+        isPreviewMode = previewMode;
+    }
+
+    public static boolean isPreview() {
+        return isPreviewMode;
+    }
+
+    public static void setExtraPlayerMode(boolean extraPlayerMode) {
+        isExtraPlayerMode = extraPlayerMode;
+    }
+
+    public static boolean isExtraPlayer() {
+        return isExtraPlayerMode;
+    }
+
+    public static void setFirstPersonMode(boolean firstPersonMode) {
+        isFirstPersonMode = firstPersonMode;
+    }
+
+    public static boolean isFirstPerson() {
+        return isFirstPersonMode;
+    }
 
     public static boolean isFirstPersonOnRenderThread() {
         RenderSystem.assertOnRenderThread();
         return isFirstPersonMode;
-    }
-
-    public static <T> T withModes(boolean preview, boolean extra, boolean first, Supplier<T> action) {
-        boolean previousPreview = isPreviewMode;
-        boolean previousExtra = isExtraPlayerMode;
-        boolean previousFirst = isFirstPersonMode;
-        isPreviewMode = preview;
-        isExtraPlayerMode = extra;
-        isFirstPersonMode = first;
-        try {
-            return action.get();
-        } finally {
-            isPreviewMode = previousPreview;
-            isExtraPlayerMode = previousExtra;
-            isFirstPersonMode = previousFirst;
-        }
     }
 
     public static void renderVehicleModel(Entity entity, PoseStack poseStack, float partialTick) {
@@ -102,185 +83,174 @@ public final class ModelPreviewRenderer {
                 poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - bodyRotation));
                 RenderUtils.prepMatrixForLocator(poseStack, list);
                 poseStack.mulPose(Axis.YN.rotationDegrees(180.0f - bodyRotation));
-                double ridingOffset = passengerVerticalOffset(vehicle, entity);
-                if (entity instanceof Player && PlayerCapability.get(entity).isPresent()) ridingOffset -= 0.5d;
-                poseStack.translate(0.0d, ridingOffset, 0.0d);
+                double myRidingOffset = passengerVerticalOffset(vehicle, entity);
+                if (((entity instanceof Player) && PlayerCapability.get(entity).isPresent())) {
+                    myRidingOffset -= 0.5d;
+                }
+                poseStack.translate(0.0d, myRidingOffset, 0.0d);
             });
         }
     }
 
-    public static <E extends LivingEntity, T extends LivingAnimatable<E>> void renderPlayerPreview(
-            GuiGraphicsExtractor graphics, float x, float y, float scale, float pitch, float yaw,
-            float partialTick, T animatable, GeoReplacedEntityRenderer<E, T> renderer) {
-        renderEntityPreview(graphics, x, y, scale, pitch, yaw, partialTick, animatable, renderer, false);
-    }
+    // 动画测试界面的模型
+    public static void renderEntityPreview(float x, float y, float scale, float pitch, float yaw, float partialTick, AnimatableEntity animatableEntity, GeoReplacedEntityRenderer renderer, boolean renderGround) {
+        setPreviewMode(true);
+        LivingEntity livingEntity = (LivingEntity) animatableEntity.getEntity();
+        org.joml.Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
+        modelViewStack.pushMatrix();
+        modelViewStack.translate((float) (x), (float) (y), (float) (1250.0f));
+        modelViewStack.scale(1.0f, 1.0f, -1.0f);
+        RenderSystem.applyModelViewMatrix();
 
-    public static <E extends LivingEntity, T extends LivingAnimatable<E>> void renderEntityPreview(
-            GuiGraphicsExtractor graphics, float x, float y, float scale, float pitch, float yaw,
-            float partialTick, T animatable, GeoReplacedEntityRenderer<E, T> renderer, boolean renderGround) {
-        withModes(true, false, false, () -> {
-            if (!preparePreview(animatable)) return null;
-            E entity = animatable.getEntity();
-            AnimationTracker tracker = animatable instanceof IPreviewAnimatable preview
-                    ? preview.getAnimationStateMachine() : null;
-            Matrix4f base = animationPreviewTransform(pitch);
-            Matrix4f rider = new Matrix4f(base);
-            Pose pose = entity.getPose();
-            if (isAnimation(tracker, "sleep")) {
-                rider.rotateY(radians(yaw - 90)).translate(.5f, .5625f, 0);
-                pose = Pose.SLEEPING;
+        PoseStack poseStack = new PoseStack();
+        poseStack.translate(0.0d, 0.0d, 1000.0d);
+        poseStack.scale(scale, scale, scale);
+        poseStack.translate(0.0d, 0.8d, 0.0d);
+
+        Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
+        Quaternionf rotationX = Axis.XP.rotationDegrees((-10.0f) + pitch);
+        rotationZ.mul(rotationX);
+        poseStack.mulPose(rotationZ);
+
+        float oldBodyRot = livingEntity.yBodyRot;
+        float oldBodyRotO = livingEntity.yBodyRotO;
+        float oldYRot = livingEntity.getYRot();
+        float oldYRotO = livingEntity.yRotO;
+        float oldXRot = livingEntity.getXRot();
+        float oldXRotO = livingEntity.xRotO;
+        float oldHeadRotO = livingEntity.yHeadRotO;
+        float oldHeadRot = livingEntity.yHeadRot;
+        Pose oldPose = livingEntity.getPose();
+        livingEntity.yBodyRot = -yaw;
+        livingEntity.yBodyRotO = -yaw;
+        livingEntity.setYRot(180.0f);
+        livingEntity.yRotO = 180.0f;
+        livingEntity.setXRot(0.0f);
+        livingEntity.xRotO = 0.0f;
+        livingEntity.yHeadRot = -yaw;
+        livingEntity.yHeadRotO = -yaw;
+
+        Lighting.setupForEntityInInventory();
+        EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        rotationX.conjugate();
+        entityRenderDispatcher.overrideCameraOrientation(rotationX);
+        entityRenderDispatcher.setRenderShadow(false);
+        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+
+        RenderSystem.runAsFancy(() -> {
+            AnimationTracker animationTracker = ((IPreviewAnimatable) animatableEntity).getAnimationStateMachine();
+            if (animationTracker.isCurrentAnimation("sleep")) {
+                poseStack.mulPose(Axis.YP.rotationDegrees(yaw - 90.0f));
+                poseStack.translate(0.5d, 0.5625d, 0.0d);
+                livingEntity.setPose(Pose.SLEEPING);
             }
-            if (isAnimation(tracker, "swim") || isAnimation(tracker, "swim_stand")) pose = Pose.SWIMMING;
-            if (isAnimation(tracker, "sneak") || isAnimation(tracker, "sneaking")) pose = Pose.CROUCHING;
-            if (isAnimation(tracker, "sit")) rider.translate(0, -.5f, 0);
-            if (isAnimation(tracker, "ride")) rider.translate(0, .85f, 0);
-            if (isAnimation(tracker, "ride_pig")) rider.translate(0, .3125f, 0);
-            if (isAnimation(tracker, "boat")) rider.translate(0, -.45f, 0);
-
-            PreviewOptions options = new PreviewOptions(-yaw, -yaw, 0, pose, false,
-                    LightCoordsUtil.FULL_BRIGHT, 180);
-            List<Entry> entries = new ArrayList<>();
-            addAnimationVehicle(entries, tracker, entity, rider, yaw, partialTick);
-            if (isAnimation(tracker, "sleep")) {
-                addBlock(entries, Blocks.BED.red().defaultBlockState(), new Matrix4f(base)
-                        .rotateY(radians(yaw + 180)).translate(-.5f, 0, .5f));
+            if (animationTracker.isCurrentAnimation("swim") || animationTracker.isCurrentAnimation("swim_stand")) {
+                livingEntity.setPose(Pose.SWIMMING);
             }
-            if (renderGround) addGround(entries, base, yaw);
-            YsmLivingRenderState state = renderer.createRenderState();
-            renderer.extractAnimatable(animatable, state, partialTick, null, options);
-            entries.add(new EntityEntry(state, rider));
-            enqueueScene(graphics, entries, x, y, scale, Axis.XP.rotationDegrees(pitch - 10));
-            return null;
-        });
-    }
-
-    public static <E extends LivingEntity, T extends LivingAnimatable<E>> void renderLivingEntityPreview(
-            GuiGraphicsExtractor graphics, float x, float y, float scale, float partialTick,
-            T animatable, GeoReplacedEntityRenderer<E, T> renderer,
-            boolean disablePreviewRotation, boolean hideEquipment) {
-        withModes(true, false, false, () -> {
-            if (!preparePreview(animatable)) return null;
-            E entity = animatable.getEntity();
-            float previewYaw = disablePreviewRotation ? 180 : 200;
-            float headYaw = previewYaw;
-            Matrix4f transform = gridPreviewTransform(disablePreviewRotation);
-            if (entity.getVehicle() instanceof LivingEntity vehicle) {
-                headYaw = vehicle.getYRot();
-                transform.rotateY(radians(headYaw - previewYaw));
+            if (animationTracker.isCurrentAnimation("sneak") || animationTracker.isCurrentAnimation("sneaking")) {
+                livingEntity.setPose(Pose.CROUCHING);
             }
-            PreviewOptions options = new PreviewOptions(previewYaw, headYaw, 0, entity.getPose(),
-                    hideEquipment, LightCoordsUtil.FULL_BRIGHT, previewYaw);
-            YsmLivingRenderState state = renderer.createRenderState();
-            renderer.extractAnimatable(animatable, state, partialTick, null, options);
-            enqueueScene(graphics, List.of(new EntityEntry(state, transform)), x,
-                    y + (disablePreviewRotation ? 5.5f : 0), scale,
-                    Axis.XP.rotationDegrees(disablePreviewRotation ? 0 : -10));
-            return null;
+            if (animationTracker.isCurrentAnimation("sit")) {
+                poseStack.translate(0.0d, -0.5d, 0.0d);
+            }
+            if (animationTracker.isCurrentAnimation("ride")) {
+                poseStack.translate(0.0d, 0.85d, 0.0d);
+            }
+            if (animationTracker.isCurrentAnimation("ride_pig")) {
+                poseStack.translate(0.0d, 0.3125d, 0.0d);
+            }
+            if (animationTracker.isCurrentAnimation("boat")) {
+                poseStack.translate(0.0d, -0.45d, 0.0d);
+            }
+            try {
+                renderVehicleForAnimation(yaw, animatableEntity, partialTick, poseStack, entityRenderDispatcher, bufferSource);
+                if (animationTracker.isCurrentAnimation("sleep")) {
+                    renderBedPreview(scale, pitch, yaw, bufferSource);
+                }
+                if (renderGround) {
+                    renderGroundPreview(scale, pitch, yaw, bufferSource);
+                }
+                bufferSource.endBatch();
+                renderer.renderEntity((LivingAnimatable) animatableEntity, 0.0f, partialTick, poseStack, bufferSource, 15728880);
+            } catch (ExecutionException e) {
+                throw new RuntimeException(e);
+            }
         });
+
+        bufferSource.endBatch();
+        entityRenderDispatcher.setRenderShadow(true);
+        livingEntity.yBodyRot = oldBodyRot;
+        livingEntity.yBodyRotO = oldBodyRotO;
+        livingEntity.setYRot(oldYRot);
+        livingEntity.yRotO = oldYRotO;
+        livingEntity.setXRot(oldXRot);
+        livingEntity.xRotO = oldXRotO;
+        livingEntity.yHeadRotO = oldHeadRotO;
+        livingEntity.yHeadRot = oldHeadRot;
+        livingEntity.setPose(oldPose);
+
+        modelViewStack.popMatrix();
+        RenderSystem.applyModelViewMatrix();
+        Lighting.setupFor3DItems();
+        setPreviewMode(false);
     }
 
-    public static void renderPlayerOverlay(GuiGraphicsExtractor graphics, LocalPlayer player,
-                                           double x, double y, float scale, float yawOffset,
-                                           int ignoredZDepth, float partialTick) {
-        withModes(false, true, false, () -> {
-            float bodyYaw = Mth.lerp(partialTick, player.yBodyRotO, player.yBodyRot);
-            EntityRenderState state = createEntityPreview(player, partialTick, PreviewOptions.livePose());
-            // Native PIP depth is independent of the HUD's two-dimensional layer placement.
-            enqueueScene(graphics, List.of(new EntityEntry(state, paperdollTransform(bodyYaw, yawOffset))),
-                    (float) (x + scale * .5), (float) (y + scale * 2), scale,
-                    Axis.YP.rotationDegrees(bodyYaw + yawOffset - 180));
-            return null;
-        });
+    private static void renderBedPreview(float scale, float pitch, float yaw, MultiBufferSource.BufferSource bufferSource) {
+        PoseStack poseStack = new PoseStack();
+        poseStack.translate(0.0d, 0.0d, 1000.0d);
+        poseStack.scale(scale, scale, scale);
+        poseStack.translate(0.0d, 0.8d, 0.0d);
+        Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
+        rotationZ.mul(Axis.XP.rotationDegrees((-10.0f) + pitch));
+        poseStack.mulPose(rotationZ);
+        poseStack.mulPose(Axis.YP.rotationDegrees(yaw + 180.0f));
+        poseStack.translate(-0.5d, 0.0d, 0.5d);
+        Minecraft.getInstance().getBlockRenderer().renderSingleBlock(Blocks.RED_BED.defaultBlockState(), poseStack, bufferSource, 15728880, OverlayTexture.NO_OVERLAY);
     }
 
-    public static boolean renderInventoryPreview(GuiGraphicsExtractor graphics,
-                                                  int x0, int y0, int x1, int y1, int size,
-                                                  float offsetY, float mouseX, float mouseY,
-                                                  LivingEntity entity) {
-        return withModes(true, false, false, () -> {
-            EntityRenderer<? super LivingEntity, ?> selected = Minecraft.getInstance()
-                    .getEntityRenderDispatcher().getRenderer(entity);
-            if (!(selected instanceof GeoReplacedEntityRenderer<?, ?> renderer)) return false;
-            float centerX = (x0 + x1) * .5f;
-            float centerY = (y0 + y1) * .5f;
-            float yaw = (float) Math.atan((centerX - mouseX) / 40) * 20;
-            float pitch = (float) Math.atan((centerY - mouseY) / 40) * 20;
-            Quaternionf camera = Axis.XP.rotationDegrees(pitch);
-            Quaternionf rotation = Axis.ZP.rotationDegrees(180).mul(camera);
-            PreviewOptions options = new PreviewOptions(180 + yaw, 180 + 2 * yaw,
-                    entity.getPose() == Pose.FALL_FLYING ? 0 : -pitch, entity.getPose(), false);
-            YsmLivingRenderState state = createLivingPreview(entity, renderer, 1, options, true);
-            graphics.entity(state, size, new Vector3f(0, state.boundingBoxHeight / 2 + offsetY, 0),
-                    rotation, camera, x0, y0, x1, y1);
-            return true;
-        });
-    }
+    private static void renderGroundPreview(float scale, float pitch, float yaw, MultiBufferSource.BufferSource bufferSource) {
+        PoseStack poseStack = new PoseStack();
+        poseStack.translate(0.0d, 0.0d, 1000.0d);
+        poseStack.scale(scale, scale, scale);
+        poseStack.translate(0.0d, 0.8d, 0.0d);
+        Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
+        rotationZ.mul(Axis.XP.rotationDegrees((-10.0f) + pitch));
+        poseStack.mulPose(rotationZ);
+        poseStack.mulPose(Axis.YP.rotationDegrees(yaw));
+        poseStack.translate(-1.5d, -1.0d, -2.5d);
 
-    static Matrix4f animationPreviewTransform(float pitch) {
-        return new Matrix4f().translation(0, .8f, 0).rotateZ(radians(180)).rotateX(radians(pitch - 10));
-    }
-
-    static Matrix4f gridPreviewTransform(boolean disableRotation) {
-        return new Matrix4f().rotateZ(radians(180)).rotateX(radians(disableRotation ? 0 : -10));
-    }
-
-    static Matrix4f paperdollTransform(float bodyYaw, float yawOffset) {
-        return new Matrix4f().rotateZ(radians(180.1f)).rotateY(radians(bodyYaw + yawOffset - 180));
-    }
-
-    private static float radians(float degrees) {
-        return (float) Math.toRadians(degrees);
-    }
-
-    private static boolean preparePreview(LivingAnimatable<?> animatable) {
-        return !(animatable instanceof PlayerPreviewEntity preview) || preview.preparePreviewLevel();
-    }
-
-    private static boolean isAnimation(@Nullable AnimationTracker tracker, String name) {
-        return tracker != null && tracker.isCurrentAnimation(name);
-    }
-
-    private static void addGround(List<Entry> entries, Matrix4f base, float yaw) {
-        Matrix4f transform = new Matrix4f(base).rotateY(radians(yaw)).translate(-1.5f, -1, -2.5f);
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
-                transform.translate(0, 0, 1);
-                addBlock(entries, Blocks.GRASS_BLOCK.defaultBlockState(), transform);
+                poseStack.translate(0.0f, 0.0f, 1.0f);
+                Minecraft.getInstance().getBlockRenderer().renderSingleBlock(Blocks.GRASS_BLOCK.defaultBlockState(), poseStack, bufferSource, 15728880, OverlayTexture.NO_OVERLAY);
             }
-            transform.translate(1, 0, -3);
+            poseStack.translate(1.0f, 0.0f, -3.0f);
         }
-        transform.translate(-1, 1, 1);
-        addBlock(entries, Blocks.SHORT_GRASS.defaultBlockState(), transform);
-        transform.translate(0, 0, 1);
-        addBlock(entries, Blocks.RED_TULIP.defaultBlockState(), transform);
+
+        poseStack.translate(-1.0f, 1.0f, 1.0f);
+        Minecraft.getInstance().getBlockRenderer().renderSingleBlock(Blocks.SHORT_GRASS.defaultBlockState(), poseStack, bufferSource, 15728880, OverlayTexture.NO_OVERLAY);
+        poseStack.translate(0.0f, 0.0f, 1.0f);
+        Minecraft.getInstance().getBlockRenderer().renderSingleBlock(Blocks.RED_TULIP.defaultBlockState(), poseStack, bufferSource, 15728880, OverlayTexture.NO_OVERLAY);
     }
 
-    private static void addBlock(List<Entry> entries, BlockState block, Matrix4f transform) {
-        BlockModelRenderState state = new BlockModelRenderState();
-        RendererManager.getContext().getBlockModelResolver().update(state, block, BlockDisplayContext.create());
-        entries.add(new BlockEntry(state, transform));
+    private static void renderVehicleForAnimation(float yaw, AnimatableEntity animatableEntity, float partialTick, PoseStack poseStack, EntityRenderDispatcher entityRenderDispatcher, MultiBufferSource.BufferSource bufferSource) throws ExecutionException {
+        Entity entity = animatableEntity.getEntity();
+        AnimationTracker animationTracker = ((IPreviewAnimatable) animatableEntity).getAnimationStateMachine();
+
+        if (animationTracker.isCurrentAnimation("ride")) {
+            renderVehicleEntity(yaw, entity, poseStack, entityRenderDispatcher, bufferSource, AnimatableCacheUtil.ENTITIES_CACHE.get(EntityType.getKey(EntityType.HORSE), () -> EntityType.HORSE.create(entity.level())), partialTick);
+        } else if (animationTracker.isCurrentAnimation("ride_pig")) {
+            renderVehicleEntity(yaw, entity, poseStack, entityRenderDispatcher, bufferSource, AnimatableCacheUtil.ENTITIES_CACHE.get(EntityType.getKey(EntityType.PIG), () -> EntityType.PIG.create(entity.level())), partialTick);
+        } else if (animationTracker.isCurrentAnimation("boat")) {
+            renderVehicleEntity(yaw, entity, poseStack, entityRenderDispatcher, bufferSource, AnimatableCacheUtil.ENTITIES_CACHE.get(EntityType.getKey(EntityType.BOAT), () -> EntityType.BOAT.create(entity.level())), partialTick);
+        }
     }
 
-    private static void addAnimationVehicle(List<Entry> entries, @Nullable AnimationTracker tracker,
-                                            Entity rider, Matrix4f riderTransform, float yaw, float partialTick) {
-        EntityType<?> type;
-        if (isAnimation(tracker, "ride")) type = EntityTypes.HORSE;
-        else if (isAnimation(tracker, "ride_pig")) type = EntityTypes.PIG;
-        else if (isAnimation(tracker, "boat")) type = EntityTypes.OAK_BOAT;
-        else return;
-        var key = EntityType.getKey(type);
-        Entity vehicle = AnimatableCacheUtil.ENTITIES_CACHE.getIfPresent(key);
-        if (vehicle == null || vehicle.level() != rider.level()) {
-            vehicle = type.create(rider.level(), EntitySpawnReason.LOAD);
-            if (vehicle == null) return;
-            vehicle.setId(PreviewEntityIds.next());
-            AnimatableCacheUtil.ENTITIES_CACHE.put(key, vehicle);
-        }
-        EntityRenderState state = createEntityPreview(vehicle, partialTick,
-                new PreviewOptions(0, 0, 0, vehicle.getPose(), false));
-        Matrix4f transform = new Matrix4f(riderTransform).rotateY(radians(yaw))
-                .translate(0, (float) passengerVerticalOffset(vehicle, rider), 0);
-        entries.add(new EntityEntry(state, transform));
+    private static void renderVehicleEntity(float yaw, Entity riderEntity, PoseStack poseStack, EntityRenderDispatcher entityRenderDispatcher, MultiBufferSource.BufferSource bufferSource, Entity vehicleEntity, float partialTick) {
+        poseStack.pushPose();
+        poseStack.mulPose(Axis.YP.rotationDegrees(yaw));
+        entityRenderDispatcher.render(vehicleEntity, 0.0d, passengerVerticalOffset(vehicleEntity, riderEntity), 0.0d, 0.0f, partialTick, poseStack, bufferSource, 15728880);
+        poseStack.popPose();
     }
 
     private static double passengerVerticalOffset(Entity vehicle, Entity rider) {
@@ -288,50 +258,175 @@ public final class ModelPreviewRenderer {
                 + rider.getVehicleAttachmentPoint(vehicle).y;
     }
 
-    @SuppressWarnings("unchecked")
-    private static <E extends Entity> EntityRenderState createEntityPreview(E entity, float partialTick,
-                                                                           PreviewOptions options) {
-        EntityRenderer<? super E, ?> selected = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity);
-        if (entity instanceof LivingEntity living && selected instanceof GeoReplacedEntityRenderer<?, ?> renderer) {
-            return createLivingPreview(living, renderer, partialTick, options, false);
+    // 模型预览页面
+    public static <T extends LivingEntity, TAnimatable extends LivingAnimatable<T>> void renderLivingEntityPreview(float x, float y, float scale, float partialTick, TAnimatable animatable, GeoReplacedEntityRenderer<T, TAnimatable> renderer, boolean disablePreviewRotation, boolean hideEquipment) {
+        ItemStack[] savedEquipment;
+        setPreviewMode(true);
+        LivingEntity livingEntity = animatable.getEntity();
+        org.joml.Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
+        modelViewStack.pushMatrix();
+        modelViewStack.translate((float) (x), (float) (y), (float) (1050.0f));
+        modelViewStack.scale(1.0f, 1.0f, -1.0f);
+        RenderSystem.applyModelViewMatrix();
+
+        PoseStack poseStack = new PoseStack();
+        poseStack.translate(0.0d, disablePreviewRotation ? 5.5d : 0.0d, 1000.0d);
+        poseStack.scale(scale, scale, scale);
+        Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
+        Quaternionf rotationX = Axis.XP.rotationDegrees(disablePreviewRotation ? 0.0f : -10.0f);
+        rotationZ.mul(rotationX);
+        poseStack.mulPose(rotationZ);
+
+        float oldBodyRot = livingEntity.yBodyRot;
+        float oldBodyRotO = livingEntity.yBodyRotO;
+        float oldYRot = livingEntity.getYRot();
+        float oldYRotO = livingEntity.yRotO;
+        float oldXRot = livingEntity.getXRot();
+        float oldXRotO = livingEntity.xRotO;
+        float oldHeadRotO = livingEntity.yHeadRotO;
+        float oldHeadRot = livingEntity.yHeadRot;
+        if (hideEquipment && (livingEntity instanceof Player player)) {
+            savedEquipment = new ItemStack[EquipmentSlot.values().length];
+            int slotIndex = 0;
+            for (EquipmentSlot equipmentSlot : EquipmentSlot.values()) {
+                if (equipmentSlot == EquipmentSlot.MAINHAND) {
+                    player.getInventory().items.set(player.getInventory().selected, ItemStack.EMPTY);
+                } else if (equipmentSlot == EquipmentSlot.OFFHAND) {
+                    player.getInventory().offhand.set(0, ItemStack.EMPTY);
+                } else {
+                    NonNullList<ItemStack> armorList = player.getInventory().armor;
+                    if (armorList.size() > equipmentSlot.getIndex()) {
+                        armorList.set(equipmentSlot.getIndex(), ItemStack.EMPTY);
+                    }
+                }
+                savedEquipment[slotIndex] = player.getItemBySlot(equipmentSlot);
+                slotIndex++;
+            }
+        } else {
+            savedEquipment = null;
         }
-        if (selected instanceof GeoEntityRenderer<?, ?> renderer) {
-            return ((GeoEntityRenderer<E, ?>) renderer).createPreviewState(entity, partialTick, options);
+
+        float previewYaw = disablePreviewRotation ? 180.0f : 200.0f;
+        livingEntity.yBodyRot = previewYaw;
+        livingEntity.yBodyRotO = previewYaw;
+        livingEntity.setYRot(previewYaw);
+        livingEntity.yRotO = previewYaw;
+        livingEntity.setXRot(0.0f);
+        livingEntity.xRotO = 0.0f;
+        livingEntity.yHeadRot = livingEntity.getYRot();
+        livingEntity.yHeadRotO = livingEntity.getYRot();
+
+        Entity vehicle = livingEntity.getVehicle();
+        if (vehicle instanceof LivingEntity) {
+            float vehicleYaw = vehicle.getYRot();
+            poseStack.mulPose(Axis.YP.rotationDegrees(vehicleYaw - previewYaw));
+            livingEntity.yHeadRot = vehicleYaw;
+            livingEntity.yHeadRotO = vehicleYaw;
         }
-        return PreviewContext.with(entity, options, () -> {
-            EntityRenderState state = selected.createRenderState(entity, partialTick);
-            state.lightCoords = options.packedLight();
-            state.nameTag = null;
-            state.scoreText = null;
-            state.leashStates = null;
-            state.displayFireAnimation = false;
-            state.outlineColor = 0;
-            state.shadowPieces.clear();
-            state.shadowRadius = 0;
-            return state;
+
+        Lighting.setupForEntityInInventory();
+        EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        rotationX.conjugate();
+        entityRenderDispatcher.overrideCameraOrientation(rotationX);
+        entityRenderDispatcher.setRenderShadow(false);
+        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
+
+        RenderSystem.runAsFancy(() -> {
+            renderer.renderEntity(animatable, 0.0f, partialTick, poseStack, bufferSource, 15728880);
         });
+
+        bufferSource.endBatch();
+        entityRenderDispatcher.setRenderShadow(true);
+        livingEntity.yBodyRot = oldBodyRot;
+        livingEntity.yBodyRotO = oldBodyRotO;
+        livingEntity.setYRot(oldYRot);
+        livingEntity.yRotO = oldYRotO;
+        livingEntity.setXRot(oldXRot);
+        livingEntity.xRotO = oldXRotO;
+        livingEntity.yHeadRotO = oldHeadRotO;
+        livingEntity.yHeadRot = oldHeadRot;
+        if (savedEquipment != null) {
+            Player player = (Player) livingEntity;
+            int slotIndex = 0;
+            for (EquipmentSlot equipmentSlot : EquipmentSlot.values()) {
+                ItemStack itemStack = savedEquipment[slotIndex];
+                if (equipmentSlot == EquipmentSlot.MAINHAND) {
+                    player.getInventory().items.set(player.getInventory().selected, itemStack);
+                } else if (equipmentSlot == EquipmentSlot.OFFHAND) {
+                    player.getInventory().offhand.set(0, itemStack);
+                } else {
+                    NonNullList<ItemStack> armorList = player.getInventory().armor;
+                    if (armorList.size() > equipmentSlot.getIndex()) {
+                        armorList.set(equipmentSlot.getIndex(), itemStack);
+                    }
+                }
+                slotIndex++;
+            }
+        }
+
+        modelViewStack.popMatrix();
+        RenderSystem.applyModelViewMatrix();
+        Lighting.setupFor3DItems();
+        setPreviewMode(false);
     }
 
-    @SuppressWarnings("unchecked")
-    private static <E extends LivingEntity> YsmLivingRenderState createLivingPreview(
-            E entity, GeoReplacedEntityRenderer<?, ?> selected, float partialTick,
-            PreviewOptions options, boolean inventory) {
-        GeoReplacedEntityRenderer<E, ?> renderer = (GeoReplacedEntityRenderer<E, ?>) selected;
-        return inventory ? renderer.createInventoryPreviewState(entity, partialTick, options)
-                : renderer.createPreviewState(entity, partialTick, options);
+    /**
+     * 纸娃娃的局部变换。
+     * <p>
+     * Z 轴反转只能留在这一层局部 pose 里：{@code GuiGraphics.pose()} 在 HUD 中已经带着 NeoForge
+     * 累加的图层深度（{@code GuiLayerManager.Z_SEPARATION} = 200 / 层，{@code ysm_extra_player}
+     * 层实测累计 +10000），而 ModelView 基准为 {@code 10000 - 远平面}。如果把反转放到
+     * {@code RenderSystem.getModelViewStack()} 上，这段累计深度会被一起反向，模型落到
+     * 远裁剪面之外（实测 10000 + 500 被反向后模型基准 Z = −29300，已越过 −28800 的远平面，HUD 上不可见）；
+     * 配置界面的 pose 深度为 0，所以同样的代码在那里正常。
+     * <p>
+     * 反转放在 {@code translate(0, 0, -zDepth)} 之前，模型和它自己的深度偏移仍然共处同一个
+     * 镜像空间（与原行为一致），只把父 pose 的图层深度留在外面。
+     */
+    static void applyPaperdollTransform(PoseStack poseStack, float scale, int zDepth) {
+        // 原 ModelView 反转不影响提交给实体着色器的法线；这里只反转位置，保持库存光照不变。
+        poseStack.last().pose().scale(1.0f, 1.0f, -1.0f);
+        poseStack.translate(0.0f, 0.0f, -zDepth);
+        poseStack.scale(scale, scale, scale);
     }
 
-    private static void enqueueScene(GuiGraphicsExtractor graphics, List<? extends Entry> entries,
-                                     float anchorX, float anchorY, float scale, Quaternionf camera) {
-        var parameters = graphics.textRenderer().defaultParameters();
-        if (!(scale > 0) || parameters.opacity() <= 0 || parameters.pose().determinant() == 0) return;
-        ScreenRectangle visible = new ScreenRectangle(0, 0, graphics.guiWidth(), graphics.guiHeight());
-        if (parameters.scissor() != null) visible = visible.intersection(parameters.scissor());
-        if (visible == null || visible.right() <= visible.left() || visible.bottom() <= visible.top()) return;
-        ScreenRectangle local = visible.transformMaxBounds(new Matrix3x2f(parameters.pose()).invert());
-        PreviewSceneRenderState scene = new PreviewSceneRenderState(entries,
-                local.left(), local.top(), local.right(), local.bottom(), scale, anchorX, anchorY,
-                parameters.pose(), parameters.scissor(), camera);
-        ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addPicturesInPictureState(scene);
+    // 纸娃娃
+    public static void renderPlayerOverlay(GuiGraphics guiGraphics, LocalPlayer localPlayer, double x, double y, float scale, float yawOffset, int zDepth, float partialTick) {
+        setExtraPlayerMode(true);
+        // 先把已经排队的 HUD 几何画掉：下面会改动全局 ModelView，旧批次不能跟着一起变。
+        guiGraphics.flush();
+        org.joml.Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
+        modelViewStack.pushMatrix();
+        modelViewStack.translate((float) (x + (scale * 0.5d)), (float) (y + (scale * 2.0f)), (float) (0.0f));
+        RenderSystem.applyModelViewMatrix();
+
+        EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
+        guiGraphics.pose().pushPose();
+        try {
+            applyPaperdollTransform(guiGraphics.pose(), scale, zDepth);
+
+            Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.1f);
+            Quaternionf rotationY = Axis.YP.rotationDegrees((Mth.lerp(partialTick, localPlayer.yBodyRotO, localPlayer.yBodyRot) + yawOffset) - 180.0f);
+            rotationZ.mul(rotationY);
+            guiGraphics.pose().mulPose(rotationZ);
+
+            Lighting.setupForEntityInInventory();
+            rotationY.conjugate();
+            entityRenderDispatcher.overrideCameraOrientation(rotationY);
+            entityRenderDispatcher.setRenderShadow(false);
+
+            RenderSystem.runAsFancy(() -> {
+                entityRenderDispatcher.render(localPlayer, 0.0d, 0.0d, 0.0d, 0.0f, partialTick, guiGraphics.pose(), guiGraphics.bufferSource(), 15728880);
+            });
+
+            guiGraphics.flush();
+        } finally {
+            entityRenderDispatcher.setRenderShadow(true);
+            guiGraphics.pose().popPose();
+            modelViewStack.popMatrix();
+            RenderSystem.applyModelViewMatrix();
+            Lighting.setupFor3DItems();
+            setExtraPlayerMode(false);
+        }
     }
 }

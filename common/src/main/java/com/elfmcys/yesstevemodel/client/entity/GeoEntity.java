@@ -15,7 +15,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.AnimationProcessor;
-import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
 import com.elfmcys.yesstevemodel.util.*;
 import com.elfmcys.yesstevemodel.util.log.ChatLogger;
 import com.elfmcys.yesstevemodel.util.log.ILogger;
@@ -115,7 +114,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     }
 
     public void tickModel() {
-        // Preview dummies do not receive world ticks, but their texture uploads complete asynchronously.
+        // Preview dummies do not receive world ticks while texture uploads complete asynchronously.
         if (this instanceof IPreviewAnimatable || this.updateTicks != this.entity.tickCount) {
             refreshModel();
             this.updateTicks = this.entity.tickCount;
@@ -135,7 +134,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         // Model replacement must not race the preceding frame's animation work.
         awaitAsyncResult();
         if (!(this instanceof IPreviewAnimatable)) {
-            ClientModelManager.requestUsedModel(this.modelId, this.entity == net.minecraft.client.Minecraft.getInstance().player,
+            ClientModelManager.requestUsedModel(this.modelId, this.entity == Minecraft.getInstance().player,
                     this instanceof CustomPlayerEntity player ? player.currentTextureName : null);
         }
         ClientModelManager.getModelContext(this.modelId).ifPresentOrElse(assembly -> {
@@ -144,7 +143,10 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
             }
         }, () -> {
             ModelAssembly modelAssembly = ClientModelManager.getLocalModelContext();
-            if (this.renderShape == null || !this.renderShape.isDefault || modelAssembly != this.renderShape.context) {
+            if (modelAssembly == null) {
+                // A failed fallback load must leave vanilla rendering active, not wrap a null model.
+                this.renderShape = null;
+            } else if (this.renderShape == null || !this.renderShape.isDefault || modelAssembly != this.renderShape.context) {
                 this.renderShape = buildRenderShape(modelAssembly, true);
             }
         });
@@ -275,8 +277,8 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
                 || RealCameraCompat.isLoaded() || ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer()) return;
         var player = playerModel.getEntity();
         if (player == Minecraft.getInstance().getCameraEntity() || player.getPose() != Pose.STANDING
-                || player.isPassenger() || player.isVehicle() || player.getShoulderParrotLeft().isPresent()
-                || player.getShoulderParrotRight().isPresent()) return;
+                || player.isPassenger() || player.isVehicle() || !player.getShoulderEntityLeft().isEmpty()
+                || !player.getShoulderEntityRight().isEmpty()) return;
         for (EquipmentSlot slot : EquipmentSlot.values()) {
             if (!player.getItemBySlot(slot).isEmpty()) return;
         }
@@ -322,7 +324,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     void runAsyncUpdate(float partialTick) {
         CompletableFuture<AnimationEvent<?>> completion = this.modelFuture;
         try {
-            completion.complete(super.processAnimationImpl(partialTick, true, null));
+            completion.complete(super.processAnimationImpl(partialTick, true));
         } catch (Throwable failure) {
             completion.completeExceptionally(failure);
         }
@@ -331,24 +333,18 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     @Override
     @Nullable
     public AnimationEvent<?> processAnimationImpl(float partialTick, boolean isFirstPerson) {
-        return processAnimationImpl(partialTick, isFirstPerson, null);
-    }
-
-    @Override
-    @Nullable
-    public AnimationEvent<?> processAnimationImpl(float partialTick, boolean isFirstPerson,
-                                                 @Nullable Consumer<EntityModelData> overrides) {
         RenderSystem.assertOnRenderThread();
         boolean hadAsyncUpdate = this.modelFuture != null;
         AnimationEvent<?> event = awaitAsyncResult();
         this.lastRenderedFrame = EntityRenderCache.frameIndex();
         this.safelyOffscreen = false;
-        if (overrides == null && isFirstPerson && hadAsyncUpdate) {
+        if (isFirstPerson && hadAsyncUpdate) {
             if (!canSamplePoseIndependently() || this.lastPoseSample >= getSeekTime()) return event;
             // A render callback or camera change can invalidate a conservative earlier
             // visibility result. Always build today's pose before any vertices are used.
+            return super.processAnimationImpl(partialTick, isFirstPerson);
         }
-        return super.processAnimationImpl(partialTick, isFirstPerson, overrides);
+        return super.processAnimationImpl(partialTick, isFirstPerson);
     }
 
     public AnimationEvent<?> awaitAsyncResult() {

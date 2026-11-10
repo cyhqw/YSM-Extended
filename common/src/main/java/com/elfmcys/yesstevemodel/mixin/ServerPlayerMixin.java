@@ -10,8 +10,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin {
-    @Inject(method = "startRiding(Lnet/minecraft/world/entity/Entity;ZZ)Z", at = @At("RETURN"))
-    private void ysmSyncVehicle(Entity vehicle, boolean force, boolean sendEventAndTriggers, CallbackInfoReturnable<Boolean> callback) {
+    @Inject(method = "startRiding(Lnet/minecraft/world/entity/Entity;Z)Z", at = @At("RETURN"))
+    private void ysmSyncVehicle(Entity vehicle, boolean force, CallbackInfoReturnable<Boolean> callback) {
         ServerPlayer player = (ServerPlayer) (Object) this;
         if (callback.getReturnValue() && vehicle.getFirstPassenger() == player) {
             CapabilityEvent.syncVehicleModel(vehicle, player);

@@ -10,7 +10,7 @@ import it.unimi.dsi.fastutil.objects.ReferenceIntMutablePair;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 import java.lang.ref.WeakReference;
 import java.util.*;
@@ -38,14 +38,14 @@ public class UploadManager {
         pendingUploads.addAll(ordered);
     }
 
-    private static final Map<Identifier, TextureLocatable> namedTextures = new HashMap<>();
+    private static final Map<ResourceLocation, TextureLocatable> namedTextures = new HashMap<>();
 
-    private static final ConcurrentHashMap<AbstractTexture, ReferenceIntMutablePair<Identifier>> expiredTextures = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<AbstractTexture, ReferenceIntMutablePair<ResourceLocation>> expiredTextures = new ConcurrentHashMap<>();
 
-    private static final Queue<Identifier> pendingReleases = Queues.newArrayDeque();
+    private static final Queue<ResourceLocation> pendingReleases = Queues.newArrayDeque();
 
     /** Pack icons keep their stable resource names while sharing the normal upload budget. */
-    public static void enqueueNamedTexture(Identifier location, AbstractTexture texture) {
+    public static void enqueueNamedTexture(ResourceLocation location, AbstractTexture texture) {
         RenderSystem.assertOnRenderThread();
         cancelNamedUpload(location);
         pendingReleases.removeIf(location::equals);
@@ -55,18 +55,18 @@ public class UploadManager {
         pendingUploads.add(Pair.of(locatable, texture));
     }
 
-    public static boolean isNamedTextureReady(Identifier location) {
+    public static boolean isNamedTextureReady(ResourceLocation location) {
         TextureLocatable locatable = namedTextures.get(location);
         return locatable != null && locatable.registered;
     }
 
-    public static void releaseNamedTexture(Identifier location) {
+    public static void releaseNamedTexture(ResourceLocation location) {
         RenderSystem.assertOnRenderThread();
         cancelNamedUpload(location);
         pendingReleases.add(location);
     }
 
-    private static void cancelNamedUpload(Identifier location) {
+    private static void cancelNamedUpload(ResourceLocation location) {
         TextureLocatable previous = namedTextures.remove(location);
         if (previous == null) return;
         pendingUploads.removeIf(pair -> {
@@ -93,7 +93,7 @@ public class UploadManager {
             }
             textureCache.remove(texture);
         }
-        ReferenceIntMutablePair<Identifier> removed = expiredTextures.remove(texture);
+        ReferenceIntMutablePair<ResourceLocation> removed = expiredTextures.remove(texture);
         TextureLocatable locatable;
         if (removed != null) {
             locatable = new TextureLocatable(removed.first(), sizeHint);
@@ -122,9 +122,9 @@ public class UploadManager {
     public static void processPendingUploads() {
         RenderSystem.assertOnRenderThread();
         if (!expiredTextures.isEmpty()) {
-            Iterator<Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>>> it = expiredTextures.entrySet().iterator();
+            Iterator<Map.Entry<AbstractTexture, ReferenceIntMutablePair<ResourceLocation>>> it = expiredTextures.entrySet().iterator();
             while (it.hasNext()) {
-                Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>> next = it.next();
+                Map.Entry<AbstractTexture, ReferenceIntMutablePair<ResourceLocation>> next = it.next();
                 int iSecondInt = next.getValue().secondInt();
                 if (iSecondInt <= 0) {
                     pendingReleases.add(next.getValue().first());
@@ -155,7 +155,7 @@ public class UploadManager {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         boolean performedWork = attemptedUpload;
         while (!performedWork || System.nanoTime() - started < UPLOAD_TIME_LIMIT_NS) {
-            Identifier location = pendingReleases.poll();
+            ResourceLocation location = pendingReleases.poll();
             if (location == null) break;
             textureManager.release(location);
             performedWork = true;
@@ -164,9 +164,9 @@ public class UploadManager {
 
     private static void registerTexture(AbstractTexture texture, TextureLocatable locatable) {
         if (!locatable.registered) {
-            // TextureManager.register no longer loads AbstractTexture implementations in 26.2.
-            if (texture instanceof OuterFileTexture outer && !outer.doLoad()) return;
             Minecraft.getInstance().getTextureManager().register(locatable.resourceLocation, texture);
+            // 1.21.1 loads during register; a failed upload installs the missing-texture fallback.
+            if (texture instanceof OuterFileTexture outer && !outer.hasUploadedImage()) return;
             if (locatable.managedLifetime) {
                 ResourceCleanupHelper.registerBiCleanup(locatable, locatable.resourceLocation, locatable.resolution, (resourceLocation, num) -> {
                     expiredTextures.put(texture, ReferenceIntMutablePair.of(resourceLocation, num));
@@ -179,7 +179,7 @@ public class UploadManager {
 
     private static class TextureLocatable implements IResourceLocatable {
 
-        private final Identifier resourceLocation;
+        private final ResourceLocation resourceLocation;
 
         private final int resolution;
 
@@ -187,22 +187,22 @@ public class UploadManager {
 
         private volatile boolean registered;
 
-        public TextureLocatable(Identifier resourceLocation, int resolution) {
+        public TextureLocatable(ResourceLocation resourceLocation, int resolution) {
             this(resourceLocation, resolution, true);
         }
 
-        private TextureLocatable(Identifier resourceLocation, int resolution, boolean managedLifetime) {
+        private TextureLocatable(ResourceLocation resourceLocation, int resolution, boolean managedLifetime) {
             this.resourceLocation = resourceLocation;
             this.resolution = resolution;
             this.managedLifetime = managedLifetime;
         }
 
         TextureLocatable(int resolution) {
-            this(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "textures/" + ++textureCounter), resolution);
+            this(ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "textures/" + ++textureCounter), resolution);
         }
 
         @Override
-        public Optional<Identifier> getResourceLocation() {
+        public Optional<ResourceLocation> getResourceLocation() {
             return this.registered ? Optional.of(this.resourceLocation) : Optional.empty();
         }
 

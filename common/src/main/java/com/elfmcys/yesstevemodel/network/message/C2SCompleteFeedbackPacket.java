@@ -24,17 +24,17 @@ public record C2SCompleteFeedbackPacket(FeedbackData feedbackData) {
         if (ctx.isServerSide() && ctx.getSender() != null) {
             ServerPlayer sender = ctx.getSender();
             ctx.enqueueWork(() -> {
-                Entity target = sender.level().getEntity(message.feedbackData.flags());
+                Entity target = sender.serverLevel().getEntity(message.feedbackData.flags());
                 if (!PacketPermissions.canControl(sender, target)) return;
                 if (target == sender) {
                     ModelInfoCapability.get(sender).ifPresent(cap -> {
                         boolean currentModel = ServerModelManager.getModelDefinition(cap.getModelId())
                                 .map(model -> model.getLoadedModelData().getHashId() == message.feedbackData.entityId())
                                 .orElse(false);
-                        if (currentModel) handleOnServer(message, sender.level());
+                        if (currentModel) handleOnServer(message, sender.serverLevel());
                     });
                 } else {
-                    handleOnServer(message, sender.level());
+                    handleOnServer(message, sender.serverLevel());
                 }
             });
         }

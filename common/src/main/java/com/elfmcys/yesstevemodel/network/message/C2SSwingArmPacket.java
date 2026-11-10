@@ -42,7 +42,7 @@ public class C2SSwingArmPacket {
                 sender.swingTime = -1;
                 sender.swinging = true;
                 sender.swingingArm = interactionHand;
-                sender.level().getChunkSource().sendToTrackingPlayers(sender,
+                sender.serverLevel().getChunkSource().broadcast(sender,
                         new ClientboundAnimatePacket(sender, interactionHand == InteractionHand.MAIN_HAND ? 0 : 3));
             }
         }
@@ -51,8 +51,8 @@ public class C2SSwingArmPacket {
         if (MobEffectUtil.hasDigSpeed(entity)) {
             return 6 - (1 + MobEffectUtil.getDigSpeedAmplification(entity));
         }
-        if (entity.hasEffect(MobEffects.MINING_FATIGUE)) {
-            return 6 + ((1 + entity.getEffect(MobEffects.MINING_FATIGUE).getAmplifier()) * 2);
+        if (entity.hasEffect(MobEffects.DIG_SLOWDOWN)) {
+            return 6 + ((1 + entity.getEffect(MobEffects.DIG_SLOWDOWN).getAmplifier()) * 2);
         }
         return 6;
     }

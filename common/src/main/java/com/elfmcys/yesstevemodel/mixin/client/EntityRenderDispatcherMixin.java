@@ -1,55 +1,37 @@
 package com.elfmcys.yesstevemodel.mixin.client;
 
-import com.elfmcys.yesstevemodel.client.event.ReplacePlayerRenderEvent;
-import com.elfmcys.yesstevemodel.client.renderer.CustomProjectileRenderer;
+import com.elfmcys.yesstevemodel.client.renderer.CustomFishingHookRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomVehicleRenderer;
-import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
-import com.elfmcys.yesstevemodel.client.renderer.state.YsmRenderState;
+import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
+import com.elfmcys.yesstevemodel.client.renderer.CustomProjectileRenderer;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
-import net.minecraft.client.renderer.entity.EntityRendererProvider;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.Projectile;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering;
 
-@Mixin(EntityRenderDispatcher.class)
-public abstract class EntityRenderDispatcherMixin {
-    @ModifyArg(method = "onResourceManagerReload", at = @At(value = "INVOKE",
-            target = "Lnet/minecraft/client/renderer/entity/EntityRenderers;createEntityRenderers(Lnet/minecraft/client/renderer/entity/EntityRendererProvider$Context;)Ljava/util/Map;"), index = 0)
-    private EntityRendererProvider.Context ysm$captureReloadContext(EntityRendererProvider.Context context) {
-        RendererManager.setContext(context);
-        return context;
-    }
-
-    @Inject(method = "getRenderer(Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/client/renderer/entity/EntityRenderer;",
-            at = @At("HEAD"), cancellable = true)
-    private void ysm$selectRenderer(Entity entity, CallbackInfoReturnable<EntityRenderer<?, ?>> callback) {
-        if (entity instanceof Player player && ReplacePlayerRenderEvent.shouldReplace(player)) {
-            callback.setReturnValue(RendererManager.getPlayerRenderer());
-            return;
+@Mixin({EntityRenderDispatcher.class})
+public class EntityRenderDispatcherMixin {
+    @WrapWithCondition(method = {"render"}, at = {@At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderer;render(Lnet/minecraft/world/entity/Entity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V")})
+    private boolean render(EntityRenderer<?> renderer, Entity entity, float entityYaw, float partialTicks, PoseStack poseStack, MultiBufferSource multiBufferSource, int packedLight) {
+        if (entity instanceof Projectile projectile) {
+            if (!GeneralConfig.DISABLE_PROJECTILE_MODEL.get()) {
+                if (projectile instanceof FishingHook fishingHook) {
+                    return CustomFishingHookRenderer.tryRenderCustomHook(fishingHook, entityYaw, partialTicks, poseStack, multiBufferSource, packedLight);
+                }
+                return CustomProjectileRenderer.renderProjectile(projectile, entityYaw, partialTicks, poseStack, multiBufferSource, packedLight);
+            }
         }
-        EntityRenderer<?, ?> maid = MaidRendering.replacement(entity);
-        if (maid != null) {
-            callback.setReturnValue(maid);
-        } else if (entity instanceof Projectile projectile && !GeneralConfig.DISABLE_PROJECTILE_MODEL.get()
-                && CustomProjectileRenderer.shouldReplace(projectile)) {
-            callback.setReturnValue(RendererManager.getProjectileRenderer());
-        } else if (!GeneralConfig.DISABLE_VEHICLE_MODEL.get() && CustomVehicleRenderer.shouldReplace(entity)) {
-            callback.setReturnValue(RendererManager.getVehicleRenderer());
+        if (!GeneralConfig.DISABLE_VEHICLE_MODEL.get().booleanValue()) {
+            ModelPreviewRenderer.renderVehicleModel(entity, poseStack, partialTicks);
+            return CustomVehicleRenderer.renderVehicle(entity, entityYaw, partialTicks, poseStack, multiBufferSource, packedLight);
         }
-    }
-
-    @Inject(method = "getRenderer(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;)Lnet/minecraft/client/renderer/entity/EntityRenderer;",
-            at = @At("HEAD"), cancellable = true)
-    private void ysm$routeExtractedState(EntityRenderState state, CallbackInfoReturnable<EntityRenderer<?, ?>> callback) {
-        if (state instanceof YsmRenderState ysm) callback.setReturnValue(ysm.ysmRenderer());
+        return true;
     }
 }

@@ -9,7 +9,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -21,7 +21,6 @@ import java.util.function.Function;
 
 import net.minecraft.server.level.ServerLevel;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
-import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import com.elfmcys.yesstevemodel.api.network.neoforge.client.ClientChannel;
@@ -29,15 +28,11 @@ import com.elfmcys.yesstevemodel.api.network.neoforge.client.ClientChannel;
 public final class YSMChannelImpl {
     private YSMChannelImpl() {}
 
-    public static void init(Identifier channelId, String version) {}
+    public static void init(ResourceLocation channelId, String version) {}
 
     public static void registerPayloadHandlers(RegisterPayloadHandlersEvent event) {
         event.registrar(NetworkHandler.VERSION).optional().playBidirectional(YSMPayload.TYPE, YSMPayload.STREAM_CODEC,
-                YSMChannelImpl::receive, YSMChannelImpl::receive);
-    }
-
-    private static void receive(YSMPayload payload, IPayloadContext context) {
-        PayloadTransport.receive(payload, new PacketContextImpl(context));
+                (payload, context) -> PayloadTransport.receive(payload, new PacketContextImpl(context)));
     }
 
     public static void sendToServer(Object packet) { ClientChannel.send(packet, null); }
@@ -56,13 +51,13 @@ public final class YSMChannelImpl {
             if (!NetworkRegistry.hasChannel(connection, ConnectionProtocol.PLAY, YSMPayload.TYPE.id())) {
                 if (!handshaken) return;
                 // A validated YSM hello proves support even if cross-loader PLAY advertisement was lost.
-                // Restore NeoForge's per-connection record so its normal outgoing packet check still applies.
+                // Restore NeoForge's record without bypassing its outgoing packet checks.
                 NetworkRegistry.onMinecraftRegister(connection, Set.of(YSMPayload.TYPE.id()));
             }
             for (Packet<?> payload : NetworkHandler.toClientboundPackets(packet, player.getUUID())) player.connection.send(payload);
         } catch (RuntimeException error) {
             NetworkHandler.disableConnection(connection);
-            YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().name(), error);
+            YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().getName(), error);
         }
     }
 

@@ -6,7 +6,7 @@ import com.elfmcys.yesstevemodel.capability.VehicleCapability;
 import com.elfmcys.yesstevemodel.client.entity.GeoEntity;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import snownee.jade.api.*;
@@ -15,7 +15,7 @@ import snownee.jade.api.config.IPluginConfig;
 /** All tooltip data comes from local render state; no server provider or packet is registered. */
 @WailaPlugin
 public final class JadeModelPlugin implements IWailaPlugin {
-    private static final Identifier ID = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_info");
+    private static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_info");
 
     @Override
     public void registerClient(IWailaClientRegistration registration) {
@@ -42,6 +42,6 @@ public final class JadeModelPlugin implements IWailaPlugin {
         }
 
         @Override
-        public Identifier getUid() { return ID; }
+        public ResourceLocation getUid() { return ID; }
     }
 }

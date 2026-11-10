@@ -3,12 +3,12 @@ package com.elfmcys.yesstevemodel.compat.gun.swarfare.neoforge;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
-import com.elfmcys.yesstevemodel.client.renderer.FirstPersonRenderContext;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.world.entity.HumanoidArm;
 import net.neoforged.bus.api.Event;
 import net.neoforged.bus.api.ICancellableEvent;
@@ -36,10 +36,7 @@ public final class SWarfareClientEvents {
         if (!(OptionalMotionApi.call(event, "getLocalPlayer") instanceof LocalPlayer player)
                 || !(OptionalMotionApi.call(event, "getArm") instanceof HumanoidArm arm)
                 || !(OptionalMotionApi.call(event, "getStack") instanceof PoseStack poses)
-                || !(OptionalMotionApi.call(event, "getCurrentBuffer") instanceof SubmitNodeCollector nodes)) return;
-        // The old immediate-buffer ABI is not a Vulkan draw target. Leave it uncanceled.
-        FirstPersonRenderContext.Pass pass = FirstPersonRenderContext.current();
-        if (pass == null || pass.player() != player || pass.nodes() != nodes) return;
+                || !(OptionalMotionApi.call(event, "getCurrentBuffer") instanceof MultiBufferSource buffers)) return;
         PlayerCapability capability = PlayerCapability.get(player).filter(PlayerCapability::isModelActive).orElse(null);
         if (capability == null) return;
         ModelAssembly assembly = capability.getModelAssembly();
@@ -62,7 +59,8 @@ public final class SWarfareClientEvents {
                 poses.mulPose(Axis.ZP.rotationDegrees(180));
             }
             int light = (int) OptionalMotionApi.number(OptionalMotionApi.call(event, "getPackedLightIn"));
-            if (RendererManager.getHandRenderer().renderHandItem(assembly, capability, arm, poses, light, pass)) {
+            if (RendererManager.getHandRenderer().renderHandItem(player, assembly, capability, arm, poses, buffers, light,
+                    Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true))) {
                 cancel.setCanceled(true);
             }
         } finally {

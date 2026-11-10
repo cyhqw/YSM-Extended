@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ctrl;
 
-import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
-
 import com.elfmcys.yesstevemodel.client.animation.condition.ModelItemTags;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
@@ -9,7 +7,7 @@ import com.elfmcys.yesstevemodel.geckolib3.util.MolangUtils;
 import com.elfmcys.yesstevemodel.molang.runtime.ExecutionContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -40,20 +38,20 @@ public class Armor extends LivingEntityFunction {
         if (StringUtils.isBlank(id)) {
             return 0;
         }
-        ItemStack itemBySlot = PreviewContext.itemBySlot(entity, slotType);
+        ItemStack itemBySlot = entity.getItemBySlot(slotType);
         if (itemBySlot.isEmpty() && id.equals(EMPTY_ITEM)) {
             return 1;
         }
         String strSubstring = id.substring(1);
         if (id.startsWith(PREFIX_ITEM_ID)) {
-            Identifier key = BuiltInRegistries.ITEM.getKey(itemBySlot.getItem());
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(itemBySlot.getItem());
             if (key == null) {
                 return 0;
             }
             return strSubstring.equals(key.toString()) ? 1 : 0;
         }
         if (id.startsWith(PREFIX_ITEM_TAG)) {
-            TagKey<Item> tag = TagKey.create(Registries.ITEM, Identifier.parse(strSubstring));
+            TagKey<Item> tag = TagKey.create(Registries.ITEM, ResourceLocation.parse(strSubstring));
             return ModelItemTags.matches(itemBySlot, tag) ? 1 : 0;
         }
         return 0;
