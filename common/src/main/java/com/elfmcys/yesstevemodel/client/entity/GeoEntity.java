@@ -134,7 +134,9 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         // Model replacement must not race the preceding frame's animation work.
         awaitAsyncResult();
         if (!(this instanceof IPreviewAnimatable)) {
-            ClientModelManager.requestUsedModel(this.modelId, this.entity == Minecraft.getInstance().player,
+            // Hand and vehicle wrappers can share the local entity, but do not own its selection.
+            boolean localPlayer = this instanceof CustomPlayerEntity && this.entity == Minecraft.getInstance().player;
+            ClientModelManager.requestUsedModel(this.modelId, localPlayer,
                     this instanceof CustomPlayerEntity player ? player.currentTextureName : null);
         }
         ClientModelManager.getModelContext(this.modelId).ifPresentOrElse(assembly -> {
