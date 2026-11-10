@@ -6,16 +6,17 @@ import java.util.LinkedList;
 
 public class ObjectPool {
 
+    // Audio workers acquire/release decoders while the client tick expires idle entries.
     private static final LinkedList<PoolEntry<NativeAudioDecoder>> pool = new LinkedList<>();
 
-    private static volatile int activeCount = 0;
+    private static volatile int nextExpirationTick = 0;
 
     public static NativeAudioDecoder acquire() {
         synchronized (pool) {
             if (!pool.isEmpty()) {
                 NativeAudioDecoder decoder = pool.removeLast().value;
                 if (pool.isEmpty()) {
-                    activeCount = 0;
+                    nextExpirationTick = 0;
                 }
                 return decoder;
             }
@@ -28,7 +29,7 @@ public class ObjectPool {
         synchronized (pool) {
             PoolEntry<NativeAudioDecoder> poolEntry = new PoolEntry<>(decoder, ClientTickEvent.getTickCount() + 200);
             if (pool.isEmpty()) {
-                activeCount = poolEntry.expirationTick;
+                nextExpirationTick = poolEntry.expirationTick;
             }
             pool.addLast(poolEntry);
         }
@@ -36,7 +37,7 @@ public class ObjectPool {
 
     public static void cleanup() {
         int i;
-        if (activeCount != 0 && (i = ClientTickEvent.getTickCount()) > activeCount) {
+        if (nextExpirationTick != 0 && (i = ClientTickEvent.getTickCount()) > nextExpirationTick) {
             synchronized (pool) {
                 while (!pool.isEmpty()) {
                     PoolEntry<NativeAudioDecoder> first = pool.getFirst();
@@ -44,11 +45,11 @@ public class ObjectPool {
                         first.value.destroy();
                         pool.removeFirst();
                     } else {
-                        activeCount = first.expirationTick;
+                        nextExpirationTick = first.expirationTick;
                         return;
                     }
                 }
-                activeCount = 0;
+                nextExpirationTick = 0;
             }
         }
     }

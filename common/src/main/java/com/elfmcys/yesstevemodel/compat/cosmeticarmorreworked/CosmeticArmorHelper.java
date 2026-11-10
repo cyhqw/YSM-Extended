@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.compat.cosmeticarmorreworked;
 
-import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -10,13 +9,11 @@ public final class CosmeticArmorHelper {
     private CosmeticArmorHelper() {
     }
 
-    @ExpectPlatform
     public static ItemStack getArmorItem(LivingEntity entity, EquipmentSlot slot) {
-        throw new AssertionError();
+        return CosmeticArmorIntegration.getArmorItem(entity, slot);
     }
 
-    @ExpectPlatform
     public static ItemStack getElytraItem(LivingEntity livingEntity) {
-        throw new AssertionError();
+        return CosmeticArmorIntegration.getElytraItem(livingEntity);
     }
 }

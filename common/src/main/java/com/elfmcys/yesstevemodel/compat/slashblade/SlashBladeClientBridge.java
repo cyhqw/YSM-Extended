@@ -17,6 +17,7 @@ import java.util.Optional;
 public final class SlashBladeClientBridge {
     private static final String STATE_ACCESS = "mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess";
     private static final String FABRIC_STATE_ACCESS = "mods.flammpfeil.slashblade.capability.slashblade.CapabilitySlashBlade";
+    private static final Class<?>[] ITEM_PARAMETER = {ItemStack.class};
     private SlashBladeClientBridge() { }
 
     public static boolean isLoaded() {
@@ -30,8 +31,8 @@ public final class SlashBladeClientBridge {
     public static Object state(ItemStack stack) {
         if (!isSlashBladeItem(stack)) return null;
         Object result = OptionalMotionApi.type(STATE_ACCESS) != null
-                ? OptionalMotionApi.callStatic(STATE_ACCESS, "of", stack)
-                : OptionalMotionApi.callStatic(FABRIC_STATE_ACCESS, "getBladeState", stack);
+                ? OptionalMotionApi.callStatic(STATE_ACCESS, "of", ITEM_PARAMETER, stack)
+                : OptionalMotionApi.callStatic(FABRIC_STATE_ACCESS, "getBladeState", ITEM_PARAMETER, stack);
         return result instanceof Optional<?> optional ? optional.orElse(null) : null;
     }
     public static String getComboAnimName(AnimationEvent<? extends LivingAnimatable<?>> event) {

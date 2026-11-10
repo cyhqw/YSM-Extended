@@ -39,7 +39,9 @@ file-level notices are preserved. They must not be described as MIT-only code.
 | Aho-Corasick (TinyPinyin runtime dependency) | `org.ahocorasick:ahocorasick:0.4.0` | Apache-2.0, `LICENSES/AhoCorasick-LICENSE.txt` |
 | Architectury API | `dev.architectury:architectury-{fabric,neoforge}:21.1.12` | LGPL-3.0; nested JAR notice and `LICENSES/architectury-fabric-LICENSE.md` |
 | Forge Config API Port (Fabric only) | `fuzs.forgeconfigapiport:forgeconfigapiport-fabric:26.2.1` | MPL-2.0; embedded Forge portions LGPL-2.1, NightConfig Apache-2.0, assets reserved; notices in `LICENSES/forgeconfigapiport-fabric-*` |
-| ImageStream | `com.github.TartaricAlkaline:ImageStream:b543665ea5` | No explicit license found; binary release blocker described below |
+| TwelveMonkeys ImageIO WebP and its core/metadata/common dependencies | `com.twelvemonkeys.imageio:imageio-webp:3.15.3` | BSD-3-Clause; `LICENSES/TwelveMonkeys-LICENSE.txt` |
+| AVIF ImageIO Native Reader | `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6` | LGPL-3.0; `LICENSES/AVIF-ImageIO-LGPL-3.0.txt` and `LICENSES/AVIF-ImageIO-GPL-3.0.txt` |
+| libavif / dav1d (inside the AVIF reader's native libraries) | libavif 1.2.1 / dav1d 1.5.1 | BSD-2-Clause; `LICENSES/libavif-LICENSE.txt` and `LICENSES/dav1d-LICENSE.txt` |
 
 TinyPinyin and Aho-Corasick are shaded into a private Java namespace to avoid
 collisions with other mods. The former GPL-licensed pinyin implementation and
@@ -54,7 +56,9 @@ Library sources and license evidence:
 - https://github.com/robert-bor/aho-corasick
 - https://github.com/architectury/architectury-api
 - https://github.com/Fuzss/forgeconfigapiport
-- https://github.com/TartaricAlkaline/ImageStream/tree/b543665ea567479fba1570cb20258ba87d4c36c4
+- https://github.com/haraldk/TwelveMonkeys/tree/twelvemonkeys-3.15.3
+- https://github.com/ustc-zzzz/avif-imageio-native-reader/tree/3d344ee6a6985e5b076dfc8213e5e093f8690978
+- AVIF native source/build details: `LICENSES/AVIF-ImageIO-NOTICE.md`
 
 Architectury and Forge Config API Port are included as nested, replaceable JARs,
 not copied into the project's MIT source. When distributing binaries, preserve
@@ -65,18 +69,26 @@ confirm upstream permission for redistributing those assets with the nested JAR,
 or ship the dependency separately rather than assuming MPL covers its artwork.
 The Gradle wrapper is from Gradle and is licensed under Apache-2.0.
 
-## ImageStream: do not publish bundled binaries yet
+## Image codecs
 
-On 2026-11-08 the pinned ImageStream source tree, POM and built JAR, as well as
-its parent repository `OpenYSM/ImageStream`, contained no explicit license grant.
-Being publicly accessible on GitHub is not redistribution permission. This
-repository contains build references, not ImageStream source or binaries.
+ImageStream was removed on 2026-11-09 because its pinned version had no explicit
+license grant. No ImageStream code or binary is needed by current builds.
+WebP decoding now uses TwelveMonkeys, shaded into a private namespace. AVIF uses
+an unmodified, nested AVIF ImageIO Native Reader JAR; it is not shaded or
+relocated, and its LGPL license does not become MIT.
 
-ImageStream is currently required for existing texture functionality. Local
-builds still resolve/include it; removing the codec without a replacement would
-break supported formats. Do not upload the resulting JARs as releases until the
-rights holder supplies a suitable license/permission or the codec is replaced.
-CI intentionally does not publish build artifacts. See `PUBLISHING.md`.
+When distributing the AVIF reader, retain the LGPL/GPL and native-library
+notices and provide its exact corresponding Java/JNI source and build scripts,
+including the libavif/dav1d sources used to build its native libraries. Allow
+replacement/relinking of the reader and reverse engineering for debugging such
+modifications. See `LICENSES/AVIF-ImageIO-NOTICE.md` for the source revisions and
+rebuild/replacement instructions. These duties also apply to nested JARs.
+
+The reader bundles Windows and macOS x86-64/ARM64 and Linux x86-64 natives.
+Linux ARM64 and other architectures are not included in this pinned artifact.
+WebP is pure Java. Both formats are read as a static first frame; this change
+does not add animated texture playback. CI still does not publish artifacts;
+the remaining release checks are listed in `PUBLISHING.md`.
 
 ## Models
 

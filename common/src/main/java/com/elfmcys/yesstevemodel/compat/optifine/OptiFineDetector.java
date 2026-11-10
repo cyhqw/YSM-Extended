@@ -1,14 +1,12 @@
 package com.elfmcys.yesstevemodel.compat.optifine;
 
-import dev.architectury.injectables.annotations.ExpectPlatform;
-
+/** Retains the unsupported-integration fallback shared by both loaders. */
 public final class OptiFineDetector {
 
     private OptiFineDetector() {
     }
 
-    @ExpectPlatform
     public static boolean isOptifinePresent() {
-        throw new AssertionError();
+        return false;
     }
 }

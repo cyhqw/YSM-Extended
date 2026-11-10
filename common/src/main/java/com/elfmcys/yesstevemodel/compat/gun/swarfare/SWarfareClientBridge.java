@@ -17,6 +17,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
@@ -32,6 +33,8 @@ public final class SWarfareClientBridge {
     private static final String GUN = "com.atsuishio.superbwarfare.item.gun.GunItem";
     private static final String CLIENT = "com.atsuishio.superbwarfare.event.ClientEventHandler";
     private static final String DATA = "com.atsuishio.superbwarfare.data.gun.GunData";
+    private static final Class<?>[] ENTITY_PARAMETER = {Entity.class};
+    private static final Class<?>[] ITEM_PARAMETER = {ItemStack.class};
     private static final TagKey<Item> PISTOL = TagKey.create(Registries.ITEM, Identifier.parse("superbwarfare:animated/pistol"));
     private static final TagKey<Item> RPG = TagKey.create(Registries.ITEM, Identifier.parse("superbwarfare:animated/rpg"));
     private SWarfareClientBridge() { }
@@ -41,7 +44,7 @@ public final class SWarfareClientBridge {
     public static boolean isPlayerAiming(Player player) {
         Object vehicle = player.getVehicle();
         return isLoaded() && OptionalMotionApi.instance("com.atsuishio.superbwarfare.entity.vehicle.base.VehicleEntity", vehicle)
-                && OptionalMotionApi.truth(OptionalMotionApi.call(vehicle, "hidePassenger", player));
+                && OptionalMotionApi.truth(OptionalMotionApi.call(vehicle, "hidePassenger", ENTITY_PARAMETER, player));
     }
     private static double clientValue(String name) { return OptionalMotionApi.number(OptionalMotionApi.staticField(CLIENT, name)); }
     public static Identifier getGunTexture(ItemStack stack) {
@@ -104,7 +107,7 @@ public final class SWarfareClientBridge {
         if (!isGunItem(stack)) return null;
         LivingEntity entity = event.getAnimatable().getEntity();
         if (entity != Minecraft.getInstance().player) return PlayState.STOP;
-        Object data = OptionalMotionApi.callStatic(DATA, "from", stack);
+        Object data = OptionalMotionApi.callStatic(DATA, "from", ITEM_PARAMETER, stack);
         String animation = null;
         if (OptionalMotionApi.truth(OptionalMotionApi.call(data, "reloading"))
                 && OptionalMotionApi.number(OptionalMotionApi.call(OptionalMotionApi.field(data, "reload"), "time")) > 40) {

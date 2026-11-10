@@ -21,6 +21,7 @@ import java.util.function.Predicate;
 /** ParCool 4 animation sets replaced the 1.20.1 Animator/capability API. */
 public final class ParcoolClientBridge {
     private static final String ANIMATOR = "com.alrex.parcool.client.animation.system.PlayerAnimator";
+    private static final Class<?>[] PLAYER_PARAMETER = {AbstractClientPlayer.class};
     private ParcoolClientBridge() { }
 
     public static boolean isLoaded() {
@@ -43,7 +44,7 @@ public final class ParcoolClientBridge {
 
     public static String getActionName(Player player) {
         if (!isLoaded() || !(player instanceof AbstractClientPlayer)) return null;
-        Object animator = OptionalMotionApi.callStatic(ANIMATOR, "get", player);
+        Object animator = OptionalMotionApi.callStatic(ANIMATOR, "get", PLAYER_PARAMETER, player);
         if (animator == null || OptionalMotionApi.truth(OptionalMotionApi.call(animator, "isIdle"))) return null;
         Object entries = OptionalMotionApi.field(OptionalMotionApi.field(animator, "animationProcessor"), "animators");
         if (!(entries instanceof List<?> list)) return null;

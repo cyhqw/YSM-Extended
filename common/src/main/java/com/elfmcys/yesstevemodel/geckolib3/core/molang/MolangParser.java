@@ -13,6 +13,11 @@ import net.minecraft.network.chat.Component;
 
 import java.util.Map;
 
+/**
+ * Model-facing adapter over {@link MolangEngine}, not a separate language parser.
+ * Supplies bindings, script comment handling and diagnostics, and wraps the
+ * engine's expressions as {@link IValue} instances for animation evaluation.
+ */
 public class MolangParser {
 
     private final MolangEngine engine;

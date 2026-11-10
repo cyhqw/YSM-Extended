@@ -12,14 +12,16 @@ configurations {
 }
 dependencies {
     shadowBundle "io.github.biezhi:TinyPinyin:$rootProject.tinypinyin_version"
+    shadowBundle "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
+    implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     implementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
     implementation "net.fabricmc.fabric-api:fabric-api:$rootProject.fabric_api_version"
     implementation "fuzs.forgeconfigapiport:forgeconfigapiport-fabric:$rootProject.forge_config_api_port_version"
     include "fuzs.forgeconfigapiport:forgeconfigapiport-fabric:$rootProject.forge_config_api_port_version"
     implementation "dev.architectury:architectury-fabric:$rootProject.architectury_api_version"
     include "dev.architectury:architectury-fabric:$rootProject.architectury_api_version"
-    implementation "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
-    include "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
+    implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
+    include "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
     common(project(path: ':common')) { transitive false }
     shadowBundle(project(path: ':common', configuration: 'transformProductionFabric')) { transitive false }
     testImplementation platform('org.junit:junit-bom:5.11.4')
@@ -42,6 +44,8 @@ jar { archiveClassifier = 'raw' }
 shadowJar {
     relocate 'com.github.promeg', 'com.elfmcys.yesstevemodel.internal.tinypinyin'
     relocate 'org.ahocorasick', 'com.elfmcys.yesstevemodel.internal.ahocorasick'
+    relocate 'com.twelvemonkeys', 'com.elfmcys.yesstevemodel.internal.twelvemonkeys'
+    mergeServiceFiles()
     dependsOn jar
     // Consume Loom's completed JAR so included dependencies survive the common merge.
     mainSpec.sourcePaths.clear()

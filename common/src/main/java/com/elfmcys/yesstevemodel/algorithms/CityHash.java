@@ -5,7 +5,6 @@ import java.util.Arrays;
 
 
 public class CityHash {
-    private static final boolean IS_BIG_EDIAN = !"little".equals(System.getProperty("sun.cpu.endian"));
     public static final long k0 = 0xE4986A230E5AAA17L;
     public static final long k1 = 0x91AF10802CAB25A5L;
     public static final long k2 = 0xAF29CE778879D9C7L;
@@ -513,29 +512,6 @@ public class CityHash {
         a = hashLen16(a, c);
         b = hashLen16(d, b);
         return new Number128(a ^ b, hashLen16(b, a));
-    }
-
-    private static class OrderIter {
-        private final int size;
-        private final boolean isBigEdian;
-        private int index;
-
-        OrderIter(int size, boolean isBigEdian) {
-            this.size = size;
-            this.isBigEdian = isBigEdian;
-        }
-
-        boolean hasNext() {
-            return index < size;
-        }
-
-        int next() {
-            if (!isBigEdian) {
-                return index++;
-            } else {
-                return size - 1 - index++;
-            }
-        }
     }
 
     private byte[] convertString2UTF8(String raw) {

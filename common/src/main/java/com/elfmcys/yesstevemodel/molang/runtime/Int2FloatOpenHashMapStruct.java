@@ -29,7 +29,7 @@ public class Int2FloatOpenHashMapStruct implements Struct {
 
     @Override
     public Struct copy() {
-        HashMapStruct hashMapStruct = new HashMapStruct(true);
+        HashMapStruct hashMapStruct = new HashMapStruct();
         for (Int2FloatMap.Entry entry : this.properties.int2FloatEntrySet()) {
             hashMapStruct.putProperty(entry.getIntKey(), entry.getFloatValue());
         }

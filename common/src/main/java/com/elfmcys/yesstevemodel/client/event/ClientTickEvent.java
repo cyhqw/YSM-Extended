@@ -10,7 +10,8 @@ import com.elfmcys.yesstevemodel.api.PlatformAPI;
 
 public final class ClientTickEvent {
 
-    private static int tickCount;
+    // Audio workers read this clock when returning decoders to ObjectPool.
+    private static volatile int tickCount;
 
     private static int refreshRate = 60;
 

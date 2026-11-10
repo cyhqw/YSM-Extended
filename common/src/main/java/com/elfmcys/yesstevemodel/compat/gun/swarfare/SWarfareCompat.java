@@ -7,7 +7,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.enums.PlayState;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.mojang.blaze3d.vertex.PoseStack;
-import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
@@ -21,44 +20,36 @@ public final class SWarfareCompat {
     private SWarfareCompat() {
     }
 
-    @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return SWarfareClientBridge.isLoaded();
     }
 
-    @ExpectPlatform
     public static boolean isGunItem(ItemStack itemStack) {
-        throw new AssertionError();
+        return SWarfareClientBridge.isGunItem(itemStack);
     }
 
-    @ExpectPlatform
     public static boolean isPlayerAiming(Player player) {
-        throw new AssertionError();
+        return SWarfareClientBridge.isPlayerAiming(player);
     }
 
-    @ExpectPlatform
     public static boolean extractGun(ItemStack stack, AnimatedGeoModel model, LivingEntity entity, PoseStack poseStack,
                                      ItemModelResolver items, List<LayerSnapshot> output) {
-        throw new AssertionError();
+        return SWarfareClientBridge.extractGun(stack, model, entity, poseStack, items, output);
     }
 
-    @ExpectPlatform
     public static PlayState handleTaczAnim(LivingEntity entity, AnimationEvent<? extends LivingAnimatable<? extends LivingEntity>> event, String str, ILoopType loopType) {
-        throw new AssertionError();
+        return SWarfareClientBridge.handleTaczAnim(entity, event, str, loopType);
     }
 
-    @ExpectPlatform
     public static PlayState handleGunHoldAnim(ItemStack stack, AnimationEvent<? extends LivingAnimatable<? extends LivingEntity>> event) {
-        throw new AssertionError();
+        return SWarfareClientBridge.handleGunHoldAnim(stack, event);
     }
 
-    @ExpectPlatform
     public static PlayState handleGunActionAnim(ItemStack stack, AnimationEvent<? extends LivingAnimatable<? extends LivingEntity>> event) {
-        throw new AssertionError();
+        return SWarfareClientBridge.handleGunActionAnim(stack, event);
     }
 
-    @ExpectPlatform
     public static Identifier getGunTexture(ItemStack stack) {
-        throw new AssertionError();
+        return SWarfareClientBridge.getGunTexture(stack);
     }
 }

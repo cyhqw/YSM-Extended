@@ -2,7 +2,7 @@
 
 面向 **Minecraft 26.2** 的 YSM 模型模组，支持 **Fabric / NeoForge**，目标为原生 Vulkan 渲染管线。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护，当前开发分支为 [`26.2`](https://github.com/cyhqw/YSM-Extended/tree/26.2)。
 
-**当前为开发版本，不是经过完整游戏验收的稳定发行版。** 源码开放与发行包授权是两件事：ImageStream 的二进制分发许可尚未解决，暂不提供可公开分发的 JAR，详见 [发布检查](PUBLISHING.md)。
+**当前为开发版本，不是经过完整游戏验收的稳定发行版。** ImageStream 已替换为许可明确的 WebP / AVIF 解码库；发行包仍需完成嵌套依赖分发合规和游戏验收，详见 [发布检查](PUBLISHING.md)。
 
 ## 功能与边界
 

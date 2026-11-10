@@ -43,8 +43,6 @@ import com.elfmcys.yesstevemodel.util.data.StringPair;
 import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import org.apache.commons.lang3.tuple.Pair;
-import rip.ysm.imagestream.avif.AvifDecoder;
-import rip.ysm.imagestream.webp.WebpDecoder;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -371,8 +369,9 @@ public class YSMClientMapper {
                     case 2:
                     case 3:
                         return ImageIO.read(new ByteArrayInputStream(data));
-                    case 4: return new WebpDecoder().read(data);
-                    case 5: return new AvifDecoder().read(data);
+                    case 4:
+                    case 5:
+                        return TextureImageDecoder.read(data, imageFormat);
                 }
             }
         } catch (Exception e) {
@@ -713,7 +712,9 @@ public class YSMClientMapper {
                 }
             else blendWeight = null;
 
-            Animation anim = new Animation(ra.name, ra.length * 20.0f, loopMode, blendWeight, null, null, null, boneAnims.toArray(new BoneAnimation[0]), soundEffects.toArray(new EventKeyFrame[0]), new ParticleEventKeyFrame[0], timelineEvents.toArray(new EventKeyFrame[0]));
+            Animation anim = new Animation(ra.name, ra.length * 20.0f, loopMode, null, null, blendWeight, null,
+                    boneAnims.toArray(new BoneAnimation[0]), soundEffects.toArray(new EventKeyFrame[0]),
+                    new ParticleEventKeyFrame[0], timelineEvents.toArray(new EventKeyFrame[0]));
             result.put(ra.name, anim);
         }
         return result;

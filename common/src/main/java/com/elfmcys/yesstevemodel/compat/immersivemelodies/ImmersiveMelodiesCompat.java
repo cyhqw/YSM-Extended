@@ -1,7 +1,6 @@
 package com.elfmcys.yesstevemodel.compat.immersivemelodies;
 
 import com.elfmcys.yesstevemodel.client.animation.molang.CtrlBinding;
-import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.world.entity.LivingEntity;
 
 public final class ImmersiveMelodiesCompat {
@@ -17,18 +16,15 @@ public final class ImmersiveMelodiesCompat {
     private ImmersiveMelodiesCompat() {
     }
 
-    @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return MelodiesClient.isLoaded();
     }
 
-    @ExpectPlatform
     public static void updateMelodyProgress(LivingEntity livingEntity, ImmersiveMelodiesData imData) {
-        throw new AssertionError();
+        MelodiesClient.update(livingEntity, imData);
     }
 
-    @ExpectPlatform
     public static void registerBindings(CtrlBinding binding) {
-        throw new AssertionError();
+        MelodiesClient.register(binding);
     }
 }

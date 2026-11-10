@@ -2,20 +2,18 @@ package com.elfmcys.yesstevemodel.compat.touhoulittlemaid;
 
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
-import dev.architectury.injectables.annotations.ExpectPlatform;
 
+/** Retains the unsupported-integration fallback shared by both loaders. */
 public final class TouhouMaidBoneProcessor {
 
     private TouhouMaidBoneProcessor() {
     }
 
-    @ExpectPlatform
     public static Object createLocationBone(AnimatedGeoBone bone) {
-        throw new AssertionError();
+        return null;
     }
 
-    @ExpectPlatform
     public static Object createLocationModel(AnimatedGeoModel model) {
-        throw new AssertionError();
+        return null;
     }
 }

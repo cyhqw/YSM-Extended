@@ -1,36 +1,32 @@
 package com.elfmcys.yesstevemodel.compat.oculus;
 
-import dev.architectury.injectables.annotations.ExpectPlatform;
+import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
+import com.elfmcys.yesstevemodel.compat.iris.IrisPbrBridge;
 
 public final class OculusCompat {
 
     private OculusCompat() {
     }
 
-    @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return IrisCompat.isLoaded();
     }
 
     /** @deprecated Historical name for the shadow pass, unrelated to whether PBR samplers exist. */
     @Deprecated
-    @ExpectPlatform
     public static boolean isPBRActive() {
-        throw new AssertionError();
+        return IrisCompat.isRenderingShadowPass();
     }
 
-    @ExpectPlatform
     public static void updatePBRState() {
-        throw new AssertionError();
+        IrisPbrBridge.ensureRegistered();
     }
 
-    @ExpectPlatform
     public static boolean isShaderPackInUse() {
-        throw new AssertionError();
+        return IrisCompat.isShaderPackInUse();
     }
 
-    @ExpectPlatform
     public static boolean isRenderingShadowPass() {
-        throw new AssertionError();
+        return IrisCompat.isRenderingShadowPass();
     }
 }

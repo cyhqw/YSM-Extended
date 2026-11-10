@@ -1,9 +1,8 @@
 package com.elfmcys.yesstevemodel.client.texture;
 
 import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
+import com.elfmcys.yesstevemodel.resource.TextureImageDecoder;
 import com.mojang.blaze3d.platform.NativeImage;
-import rip.ysm.imagestream.avif.AvifDecoder;
-import rip.ysm.imagestream.webp.WebpDecoder;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.ComponentSampleModel;
@@ -15,7 +14,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.IntBuffer;
-import java.util.Arrays;
 
 /** Keeps the authored bytes for reloads without transcoding them to an intermediate PNG. */
 final class TextureSource {
@@ -75,8 +73,7 @@ final class TextureSource {
         }
         BufferedImage image;
         try {
-            image = format == 4 ? WebpLosslessDecoder.tryDecode(data) : null;
-            if (image == null) image = format == 4 ? new WebpDecoder().read(data) : new AvifDecoder().read(data);
+            image = TextureImageDecoder.read(data, format);
         } catch (Exception error) {
             throw new IOException("Could not decode model texture", error);
         }
@@ -110,24 +107,13 @@ final class TextureSource {
         int x = raster.getMinX() - raster.getSampleModelTranslateX();
         int y = raster.getMinY() - raster.getSampleModelTranslateY();
         if (!image.isAlphaPremultiplied()) {
-            if (raster instanceof WebpLosslessDecoder.RgbaRaster
-                    && raster.getDataBuffer() instanceof DataBufferByte buffer
-                    && raster.getSampleModel() instanceof ComponentSampleModel samples
-                    && Arrays.equals(samples.getBandOffsets(), new int[]{0, 1, 2, 3})) {
-                int stride = samples.getScanlineStride();
-                int offset = buffer.getOffset() + y * stride + x * 4;
-                byte[] data = buffer.getData();
-                if (stride == width * 4) pixels.put(data, offset, width * height * 4);
-                else for (int row = 0; row < height; row++, offset += stride) pixels.put(data, offset, width * 4);
-                return;
-            }
             if (image.getType() == BufferedImage.TYPE_4BYTE_ABGR
                     && raster.getDataBuffer() instanceof DataBufferByte buffer && buffer.getNumBanks() == 1
                     && raster.getSampleModel() instanceof ComponentSampleModel samples && samples.getPixelStride() == 4) {
                 int stride = samples.getScanlineStride();
                 int offset = buffer.getOffset() + y * stride + x * 4;
                 byte[] data = buffer.getData();
-                // The WebP lossless decoder's ABGR raster becomes RGBA through the JDK's bulk endian-swap copy.
+                // An ABGR raster becomes RGBA through the JDK's bulk endian-swap copy.
                 if (stride == width * 4) {
                     target.put(ByteBuffer.wrap(data, offset, width * height * 4).order(ByteOrder.BIG_ENDIAN).asIntBuffer());
                 } else {

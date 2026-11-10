@@ -19,7 +19,7 @@ import java.util.concurrent.TimeUnit;
 /** Optional decoded pixels for codecs that are considerably slower than loading a compressed RGBA cache. */
 final class TexturePixelCache {
     private static final int MAGIC = 0x59534d50;
-    private static final int VERSION = 1;
+    private static final int VERSION = 2; // Pixels decoded by the licensed replacement codecs.
     private static final int HEADER = 16;
     private static final int MAX_WRITES = 2;
     private static final Semaphore WRITE_SLOTS = new Semaphore(MAX_WRITES);

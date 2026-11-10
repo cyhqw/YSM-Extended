@@ -5,6 +5,8 @@ import org.joml.Vector3f;
 
 public abstract class BoneKeyFrame {
 
+    private static final float ENDPOINT_EPSILON = 0.00001f;
+
     public final float startTick;
     public final float totalTick;
     public final float endTick;
@@ -40,13 +42,12 @@ public abstract class BoneKeyFrame {
         return this.endTick;
     }
 
-    // TODO 可能存在精度问题
-    // https://github.com/TartaricAcid/TouhouLittleMaid/blob/1.20/src/main/java/com/github/tartaricacid/touhoulittlemaid/geckolib3/core/keyframe/bone/BoneKeyFrame.java#L38
+    // Snap normalized progress near endpoints; the end branch also selects the keyframe's post value.
     public static boolean isBegin(float percentCompleted) {
-        return percentCompleted < 0.00001f;
+        return percentCompleted < ENDPOINT_EPSILON;
     }
 
     public static boolean isEnd(float percentCompleted) {
-        return percentCompleted > 0.99999f;
+        return percentCompleted > 1.0f - ENDPOINT_EPSILON;
     }
 }

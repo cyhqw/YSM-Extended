@@ -6,11 +6,6 @@ import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.event.YsmEventBootstrap;
 import com.elfmcys.yesstevemodel.util.obfuscate.Keep;
 import dev.architectury.platform.Platform;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.network.chat.Component;
 import net.neoforged.fml.config.ModConfig;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -18,13 +13,7 @@ import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.api.config.ConfigRegistration;
 
 import java.io.File;
-import java.io.IOException;
 
-/**
- * TODO:
- * 默认模型应该就在模组架加载的时候就预加载了
- * 其它模型统统都是进入世界后加载
- */
 public class YesSteveModel {
     public static final String MOD_ID = "yes_steve_model";
     public static final Logger LOGGER = LogManager.getLogger(MOD_ID);
@@ -69,21 +58,5 @@ public class YesSteveModel {
 
     public static boolean isOnAndroid() {
         return System.getenv("MOD_ANDROID_RUNTIME") != null;
-    }
-
-    @Environment(EnvType.CLIENT)
-    public static void sendUnavailableMessage() {
-        LocalPlayer localPlayer = Minecraft.getInstance().player;
-        if (localPlayer != null) {
-            localPlayer.sendSystemMessage(getUnavailableComponent());
-        }
-    }
-
-    public static Component getUnavailableComponent() {
-        return Component.empty();
-    }
-
-    public static String getErrorMessage() {
-        return null;
     }
 }

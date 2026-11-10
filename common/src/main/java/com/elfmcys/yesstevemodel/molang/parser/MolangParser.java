@@ -14,7 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Parser for the Molang language.
+ * Token-to-AST parser used by {@link com.elfmcys.yesstevemodel.molang.MolangEngine}.
+ * The Gecko-namespaced MolangParser is a model-facing adapter over that engine.
  *
  * <p>The parser converts token streams to expression
  * streams</p>

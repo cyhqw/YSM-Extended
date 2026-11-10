@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.compat.elytraslot;
 
-import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 
@@ -9,13 +8,11 @@ public final class ElytraSlotCompat {
     private ElytraSlotCompat() {
     }
 
-    @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return ElytraSlotIntegration.isLoaded();
     }
 
-    @ExpectPlatform
     public static ItemStack getElytraItem(LivingEntity livingEntity) {
-        throw new AssertionError();
+        return ElytraSlotIntegration.getElytraItem(livingEntity);
     }
 }

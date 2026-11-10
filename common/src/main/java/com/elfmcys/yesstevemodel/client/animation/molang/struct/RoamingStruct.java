@@ -70,7 +70,7 @@ public class RoamingStruct implements Struct {
 
     @Override
     public Struct copy() {
-        HashMapStruct mapStruct = new HashMapStruct(true);
+        HashMapStruct mapStruct = new HashMapStruct();
         ObjectIterator<Int2FloatMap.Entry> it = this.floatVars.int2FloatEntrySet().iterator();
         while (it.hasNext()) {
             Int2FloatMap.Entry entry = it.next();

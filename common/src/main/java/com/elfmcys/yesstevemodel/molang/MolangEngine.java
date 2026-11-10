@@ -11,8 +11,9 @@ import java.io.StringReader;
 import java.util.List;
 
 /**
- * The engine's entry class. Provides methods to evaluate
- * and parse Molang code from strings and readers.
+ * Entry point for parsing MoLang source into AST expressions with custom bindings.
+ * Evaluation is handled by {@link com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator};
+ * model-specific adaptation lives in the Gecko-namespaced MolangParser.
  *
  * @since 3.0.0
  */

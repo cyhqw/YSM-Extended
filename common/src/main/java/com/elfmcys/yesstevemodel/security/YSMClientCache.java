@@ -7,6 +7,7 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
+import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,9 +15,12 @@ import java.util.UUID;
 
 public class YSMClientCache {
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     public static String generateCacheFileName(long hash1, long hash2, byte[] rtKey) {
         if (rtKey == null || rtKey.length != 56) return null;
-        int seed = 114514; // todo: 换成真随机数
+        // The seed is embedded in the name; MT19937 remains part of the legacy encoding, not encryption.
+        int seed = RANDOM.nextInt();
 
         MT19937 mt = new MT19937(Integer.toUnsignedLong(seed));
         long m1 = hash1 ^ mt.extract_number();

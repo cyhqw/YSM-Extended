@@ -40,7 +40,7 @@ subprojects {
         }
         maven {
             url = 'https://jitpack.io'
-            content { includeGroup 'com.github.TartaricAlkaline' }
+            content { includeGroup 'com.github.ustc-zzzz' }
         }
     }
     dependencies {

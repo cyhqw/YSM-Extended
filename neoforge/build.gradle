@@ -15,6 +15,8 @@ configurations {
 }
 dependencies {
     shadowBundle "io.github.biezhi:TinyPinyin:$rootProject.tinypinyin_version"
+    shadowBundle "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
+    implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     neoForge "net.neoforged:neoforge:$rootProject.neoforge_version"
     // API only: retain the bridge without compiling against the incompatible 1.21.1 port.
     if (taczApiCoordinate) {
@@ -22,8 +24,8 @@ dependencies {
     }
     implementation "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
     include "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
-    implementation "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
-    include "com.github.TartaricAlkaline:ImageStream:$rootProject.imagestream_version"
+    implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
+    include "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
     common(project(path: ':common')) { transitive false }
     shadowBundle(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive false }
     testImplementation platform('org.junit:junit-bom:5.11.4')
@@ -60,6 +62,8 @@ jar { archiveClassifier = 'raw' }
 shadowJar {
     relocate 'com.github.promeg', 'com.elfmcys.yesstevemodel.internal.tinypinyin'
     relocate 'org.ahocorasick', 'com.elfmcys.yesstevemodel.internal.ahocorasick'
+    relocate 'com.twelvemonkeys', 'com.elfmcys.yesstevemodel.internal.twelvemonkeys'
+    mergeServiceFiles()
     dependsOn jar
     // Consume Loom's completed JAR so included dependencies survive the common merge.
     mainSpec.sourcePaths.clear()

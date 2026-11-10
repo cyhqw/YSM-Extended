@@ -26,4 +26,4 @@ jobs:
       - run: python scripts/check-repository.py
       - uses: gradle/actions/setup-gradle@v4
       - run: ./gradlew :common:test :fabric:test :neoforge:test stageRelease --stacktrace
-      # ImageStream redistribution permission is unresolved. Do not upload JARs.
+      # Dependency redistribution compliance and runtime acceptance remain pending. Do not upload JARs.

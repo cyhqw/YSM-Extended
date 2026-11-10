@@ -6,20 +6,19 @@ import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
 
 public class HashMapStruct implements Struct {
     private final PooledStringHashMap<Object> properties;
-    private final boolean isRightValue;
 
     public HashMapStruct() {
-        this(false);
+        this.properties = new PooledStringHashMap<>();
     }
 
+    /** @deprecated Copies no longer transfer ownership of mutable storage. Use {@link #HashMapStruct()}. */
+    @Deprecated
     public HashMapStruct(boolean isRightValue) {
-        this.properties = new PooledStringHashMap<>();
-        this.isRightValue = isRightValue;
+        this();
     }
 
     private HashMapStruct(PooledStringHashMap<Object> properties) {
         this.properties = properties;
-        this.isRightValue = false;
     }
 
     @Override
@@ -34,11 +33,7 @@ public class HashMapStruct implements Struct {
 
     @Override
     public Struct copy() {
-        if (isRightValue) {
-            return new HashMapStruct(properties);
-        } else {
-            return new HashMapStruct(new PooledStringHashMap<>(properties));
-        }
+        return new HashMapStruct(new PooledStringHashMap<>(properties));
     }
 
     @Override

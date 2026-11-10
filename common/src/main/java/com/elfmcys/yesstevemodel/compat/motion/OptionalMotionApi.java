@@ -20,6 +20,7 @@ public final class OptionalMotionApi {
             return new ConcurrentHashMap<>();
         }
     };
+    private static final Class<?>[] NO_PARAMETERS = new Class<?>[0];
     private static final Object[] NO_ARGUMENTS = new Object[0];
     private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
@@ -44,50 +45,59 @@ public final class OptionalMotionApi {
         return type != null && type.isInstance(value);
     }
 
-    public static Object callStatic(String owner, String name, Object... args) {
-        return invoke(type(owner), null, name, args);
+    public static Object callStatic(String owner, String name, Class<?>[] parameters, Object... args) {
+        return invoke(type(owner), null, name, parameters, args);
     }
 
     public static Object callStatic(String owner, String name) {
-        return invoke(type(owner), null, name, NO_ARGUMENTS);
+        return invoke(type(owner), null, name, NO_PARAMETERS, NO_ARGUMENTS);
     }
 
-    public static Object call(Object target, String name, Object... args) {
-        return target == null ? null : invoke(target.getClass(), target, name, args);
+    public static Object call(Object target, String name, Class<?>[] parameters, Object... args) {
+        return target == null ? null : invoke(target.getClass(), target, name, parameters, args);
     }
 
     public static Object call(Object target, String name) {
-        return target == null ? null : invoke(target.getClass(), target, name, NO_ARGUMENTS);
+        return target == null ? null : invoke(target.getClass(), target, name, NO_PARAMETERS, NO_ARGUMENTS);
     }
 
-    public static boolean callSucceeded(Object target, String name, Object... args) {
-        return target != null && invokeResult(target.getClass(), target, name, args).success();
+    public static boolean callSucceeded(Object target, String name, Class<?>[] parameters, Object... args) {
+        return target != null && invokeResult(target.getClass(), target, name, parameters, args).success();
     }
 
-    public static boolean callStaticSucceeded(String owner, String name, Object... args) {
-        return invokeResult(type(owner), null, name, args).success();
+    public static boolean callSucceeded(Object target, String name) {
+        return callSucceeded(target, name, NO_PARAMETERS, NO_ARGUMENTS);
     }
 
-    public static boolean supportsStatic(String owner, String name, Object... args) {
+    public static boolean callStaticSucceeded(String owner, String name, Class<?>[] parameters, Object... args) {
+        return invokeResult(type(owner), null, name, parameters, args).success();
+    }
+
+    public static boolean callStaticSucceeded(String owner, String name) {
+        return callStaticSucceeded(owner, name, NO_PARAMETERS, NO_ARGUMENTS);
+    }
+
+    public static boolean supportsStatic(String owner, String name, Class<?>... parameters) {
         Class<?> type = type(owner);
-        return type != null && method(type, true, name, args) != null;
+        return type != null && method(type, true, name, parameters) != null;
     }
 
-    private static Object invoke(Class<?> owner, Object target, String name, Object[] args) {
-        return invokeResult(owner, target, name, args).value();
+    private static Object invoke(Class<?> owner, Object target, String name, Class<?>[] parameters, Object[] args) {
+        return invokeResult(owner, target, name, parameters, args).value();
     }
 
-    private static MethodBinding method(Class<?> owner, boolean isStatic, String name, Object[] args) {
+    private static MethodBinding method(Class<?> owner, boolean isStatic, String name, Class<?>[] parameters) {
+        for (Class<?> parameter : parameters) if (parameter == null) return null;
         var methods = METHODS.get(owner);
         MethodSet set = methods.get(name);
         if (set == null) set = methods.computeIfAbsent(name, ignored -> new MethodSet(owner, name));
-        MethodBinding binding = set.binding(isStatic, args);
+        MethodBinding binding = set.binding(isStatic, parameters);
         return binding.method == null ? null : binding;
     }
 
-    private static CallResult invokeResult(Class<?> owner, Object target, String name, Object[] args) {
+    private static CallResult invokeResult(Class<?> owner, Object target, String name, Class<?>[] parameters, Object[] args) {
         if (owner == null) return CallResult.UNAVAILABLE;
-        MethodBinding binding = method(owner, target == null, name, args);
+        MethodBinding binding = method(owner, target == null, name, parameters);
         if (binding == null) return CallResult.UNAVAILABLE;
         Method method = binding.method;
         if (method == null) return CallResult.UNAVAILABLE;
@@ -107,38 +117,14 @@ public final class OptionalMotionApi {
         }
     }
 
-    private static Optional<Method> findMethod(Class<?> owner, boolean isStatic, String name, Object[] args) {
+    private static Optional<Method> findMethod(Class<?> owner, boolean isStatic, String name, Class<?>[] parameters) {
         try {
-            for (Method method : owner.getMethods()) {
-                if (!method.getName().equals(name) || Modifier.isStatic(method.getModifiers()) != isStatic
-                        || method.getParameterCount() != args.length) continue;
-                Class<?>[] types = method.getParameterTypes();
-                boolean matches = true;
-                for (int i = 0; i < types.length; i++) {
-                    if (args[i] == null ? types[i].isPrimitive() : !boxed(types[i]).isInstance(args[i])) {
-                        matches = false;
-                        break;
-                    }
-                }
-                if (matches && method.trySetAccessible()) return Optional.of(method);
-            }
-        } catch (RuntimeException | LinkageError exception) {
+            Method method = owner.getMethod(name, parameters);
+            if (Modifier.isStatic(method.getModifiers()) == isStatic && method.trySetAccessible()) return Optional.of(method);
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError exception) {
             warn(owner.getName() + "." + name, exception);
         }
         return Optional.empty();
-    }
-
-    private static Class<?> boxed(Class<?> type) {
-        if (!type.isPrimitive()) return type;
-        if (type == boolean.class) return Boolean.class;
-        if (type == float.class) return Float.class;
-        if (type == double.class) return Double.class;
-        if (type == int.class) return Integer.class;
-        if (type == long.class) return Long.class;
-        if (type == byte.class) return Byte.class;
-        if (type == short.class) return Short.class;
-        if (type == char.class) return Character.class;
-        return Void.class;
     }
 
     public static Object staticField(String owner, String name) {
@@ -149,21 +135,20 @@ public final class OptionalMotionApi {
         return com.elfmcys.yesstevemodel.compat.reflect.OptionalClientAccess.field(target, name);
     }
 
-    /** Dynamic implementation classes are bound once; subsequent frames reuse the signature. */
+    /** Bind the declared API signature, never an overload inferred from runtime argument types. */
     private static final class MethodSet {
         private final Class<?> owner;
         private final String name;
         private volatile MethodBinding[] bindings = new MethodBinding[0];
         private MethodSet(Class<?> owner, String name) { this.owner = owner; this.name = name; }
-        private MethodBinding binding(boolean isStatic, Object[] args) {
-            for (MethodBinding binding : bindings) if (binding.matches(isStatic, args)) return binding;
-            return resolve(isStatic, args);
+        private MethodBinding binding(boolean isStatic, Class<?>[] parameters) {
+            for (MethodBinding binding : bindings) if (binding.matches(isStatic, parameters)) return binding;
+            return resolve(isStatic, parameters);
         }
-        private synchronized MethodBinding resolve(boolean isStatic, Object[] args) {
-            for (MethodBinding binding : bindings) if (binding.matches(isStatic, args)) return binding;
-            Class<?>[] arguments = new Class<?>[args.length];
-            for (int i = 0; i < args.length; i++) arguments[i] = args[i] == null ? Void.class : args[i].getClass();
-            MethodBinding binding = new MethodBinding(isStatic, arguments, findMethod(owner, isStatic, name, args).orElse(null));
+        private synchronized MethodBinding resolve(boolean isStatic, Class<?>[] parameters) {
+            for (MethodBinding binding : bindings) if (binding.matches(isStatic, parameters)) return binding;
+            Class<?>[] signature = parameters.clone();
+            MethodBinding binding = new MethodBinding(isStatic, signature, findMethod(owner, isStatic, name, signature).orElse(null));
             MethodBinding[] next = Arrays.copyOf(bindings, bindings.length + 1);
             next[bindings.length] = binding;
             bindings = next;
@@ -173,15 +158,13 @@ public final class OptionalMotionApi {
 
     private static final class MethodBinding {
         private final boolean isStatic;
-        private final Class<?>[] arguments;
+        private final Class<?>[] parameters;
         private volatile Method method;
-        private MethodBinding(boolean isStatic, Class<?>[] arguments, Method method) {
-            this.isStatic = isStatic; this.arguments = arguments; this.method = method;
+        private MethodBinding(boolean isStatic, Class<?>[] parameters, Method method) {
+            this.isStatic = isStatic; this.parameters = parameters; this.method = method;
         }
-        private boolean matches(boolean candidateStatic, Object[] args) {
-            if (isStatic != candidateStatic || arguments.length != args.length) return false;
-            for (int i = 0; i < args.length; i++) if (arguments[i] != (args[i] == null ? Void.class : args[i].getClass())) return false;
-            return true;
+        private boolean matches(boolean candidateStatic, Class<?>[] candidateParameters) {
+            return isStatic == candidateStatic && Arrays.equals(parameters, candidateParameters);
         }
     }
 
@@ -201,7 +184,7 @@ public final class OptionalMotionApi {
 
     public static void warn(String api, Throwable exception) {
         if (WARNED.add(api)) YesSteveModel.LOGGER.warn("Optional client compatibility API unavailable: {} ({})",
-                api, exception.getClass().getSimpleName());
+                api, exception.toString());
     }
 
     private record CallResult(boolean success, Object value) {

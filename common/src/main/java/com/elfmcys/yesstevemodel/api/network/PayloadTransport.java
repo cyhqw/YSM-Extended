@@ -23,8 +23,10 @@ public final class PayloadTransport {
     private static final int MAX_FRAGMENT_COUNT = (MAX_PACKET_SIZE + FRAGMENT_SIZE - 1) / FRAGMENT_SIZE;
     private static final int MAX_TRANSFERS = 8;
     private static final long TIMEOUT_NANOS = 30_000_000_000L;
+    // Registered during loader initialization, before either side starts handling connections.
     private static final Map<Integer, Codec<?>> codecs = new HashMap<>();
     private static final Map<Class<?>, Integer> ids = new HashMap<>();
+    // Client and integrated-server threads share this map; all access holds the class monitor.
     private static final Map<Connection, Map<Integer, Transfer>> transfers = new WeakHashMap<>();
     private static final AtomicInteger nextTransfer = new AtomicInteger();
 

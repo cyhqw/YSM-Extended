@@ -39,7 +39,6 @@ public class YSMBinaryDeserializer implements AutoCloseable{
         // 老版本格式可能有动画没模型没纹理
         model.projectiles.removeIf(sub -> sub.model == null || sub.textures.isEmpty());
 
-        int offset = reader.getOffset(); // 关闭前获取偏移量
         if (closeOnExit) {
             this.reader.close();
         }
@@ -73,8 +72,9 @@ public class YSMBinaryDeserializer implements AutoCloseable{
 
             model.footer.extra = reader.readString(); // 导出时的额外字符串
 
-            if (format >= 24) { // TODO: 这个是什么数据？
-                model.footer.unkInt2 = reader.readVarInt(); // always 0，暂时没看到过其他的情况，似乎是字符串
+            if (format >= 24) {
+                // Opaque footer VarInt. Preserve it for re-export; its meaning is not established.
+                model.footer.unkInt2 = reader.readVarInt();
             }
 
         } catch (Throwable t) {

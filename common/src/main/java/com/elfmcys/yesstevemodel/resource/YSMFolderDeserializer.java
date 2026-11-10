@@ -9,13 +9,10 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
-import rip.ysm.imagestream.avif.AvifDecoder;
-import rip.ysm.imagestream.webp.WebpDecoder;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
-import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -1035,20 +1032,10 @@ public class YSMFolderDeserializer implements AutoCloseable {
                         }
                     }
                 }
-            } else if (format == 4) {
-                var dimensions = new WebpDecoder().readDimension(data);
+            } else if (format == 4 || format == 5) {
+                var dimensions = TextureImageDecoder.dimensions(data, format);
                 if (dimensions.width > 0 && dimensions.height > 0) {
                     return new ImageMeta(dimensions.width, dimensions.height, format);
-                }
-            } else if (format == 5) {
-                // The installed AVIF decoder has no metadata-only entry point.
-                BufferedImage image = new AvifDecoder().read(data);
-                if (image != null) {
-                    try {
-                        return new ImageMeta(image.getWidth(), image.getHeight(), format);
-                    } finally {
-                        image.flush();
-                    }
                 }
             }
             throw new RuntimeException("Failed to decode image dimensions for: " + path);

@@ -1,29 +1,23 @@
 package com.elfmcys.yesstevemodel.compat.firstperson;
 
-import dev.architectury.injectables.annotations.ExpectPlatform;
-
 public final class FirstPersonCompat {
 
     private FirstPersonCompat() {
     }
 
-    @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return FirstPersonClientBridge.isLoaded();
     }
 
-    @ExpectPlatform
     public static boolean isFirstPersonActive() {
-        throw new AssertionError();
+        return FirstPersonClientBridge.isFirstPersonActive();
     }
 
-    @ExpectPlatform
     public static boolean shouldHideHead() {
-        throw new AssertionError();
+        return FirstPersonClientBridge.shouldHideHead();
     }
 
-    @ExpectPlatform
     public static void setCameraDistance(float distance) {
-        throw new AssertionError();
+        FirstPersonClientBridge.setCameraDistance(distance);
     }
 }
