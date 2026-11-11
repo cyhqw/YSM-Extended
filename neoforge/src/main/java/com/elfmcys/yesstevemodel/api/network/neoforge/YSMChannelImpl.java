@@ -37,8 +37,8 @@ public final class YSMChannelImpl {
 
     public static void sendToServer(Object packet) { ClientChannel.send(packet, null); }
     public static void sendVersionCheck(Connection connection) {
-        // Original YSM starts negotiation from the server and does not answer unsolicited client hellos.
-        if (NetworkHandler.isConnectionValid(connection)) ClientChannel.send(new C2SVersionCheckPacket(), connection);
+        // ClientChannel requires the peer's advertised payload channel, not a completed YSM hello.
+        ClientChannel.send(new C2SVersionCheckPacket(), connection);
     }
 
     public static void sendToClientPlayer(Object packet, ServerPlayer player) {

@@ -34,11 +34,15 @@ final class ClientPacketContext implements PacketContext {
 
     @Override
     public void enqueueWork(Runnable runnable) {
-        client.execute(() -> {
+        Runnable work = () -> {
             var listener = client.getConnection();
             if (listener != null && listener.getConnection() == connection) {
                 PayloadTransport.runSafely(this, runnable);
             }
-        });
+        };
+        // Fabric already schedules payload handlers. Requeueing a nested Minecraft task can
+        // let the next model packet run before its version handshake has been applied.
+        if (client.isSameThread()) work.run();
+        else client.execute(work);
     }
 }

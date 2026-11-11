@@ -50,8 +50,14 @@ public class C2SVersionCheckPacket {
             return;
         }
         ServerPlayer sender = ctx.getSender();
-        if (sender != null && NetworkHandler.setChannelVersion(ctx.getConnection(), message.version)) {
+        if (sender == null) return;
+        boolean firstHandshake = NetworkHandler.setChannelVersion(ctx.getConnection(), message.version);
+        // A minimal discovery probe precedes the server's extension advertisement. Its later
+        // acknowledgement may enable fragments without restarting the established sync session.
+        if (firstHandshake || message.supportsModelSyncFragments && NetworkHandler.isConnectionValid(ctx.getConnection())) {
             NetworkHandler.setClientSupportsModelSyncFragments(sender.getUUID(), message.supportsModelSyncFragments);
+        }
+        if (firstHandshake) {
             // A client may discover the optional channel after the server's join event.
             NetworkHandler.sendToClientPlayer(new S2CVersionCheckPacket(), sender);
             ServerModelManager.validatePlayerModel(sender);
