@@ -66,8 +66,36 @@ acceptance with their matching 1.21.1 mods; they are not disabled merely because
 a newer Minecraft API lacks their equivalents. Do not treat compilation or
 an absent-mod check as evidence that those integrations render correctly.
 
-Completed checks and unexecuted scenarios are reported with the local delivery;
-this document does not inherit test counts or runtime claims from `26.2`.
+Local validation completed on 2026-11-11 with Windows x86-64 and JDK 21.0.6:
+
+| Check | Result |
+| --- | --- |
+| `:common:test` | 547 passed; one opt-in geometry benchmark skipped |
+| `:fabric:test` | 15 passed |
+| `:neoforge:test` | 35 passed |
+| `:common:legacyCompatibilityTest` | Two passed with the independent reader and format-15/32 fixtures |
+| `stageRelease` and final JAR inspection | Both remapped artifacts passed Java 21, entry point, refmap, service, dependency and license checks |
+| Repository/resource check | 24 curated models passed |
+| Packaged texture decoders | Each final JAR decoded 25 fixtures and 20 included avatars |
+
+Both production dedicated servers started, discovered and reloaded 24 models,
+persisted player selections, saved and stopped normally. Five actual-client
+network runs covered 12 sessions: cross-loader synchronization, version
+rejection with local fallback, compatible reconnect, vanilla-server local mode
+and server-scoped selection persistence. Two further interface runs verified
+both first-person arms, model preview and typed selector search.
+
+Earlier integrated runs covered body rendering, shields, swords and projectile
+flight/ground/pickup. Their renderer and resource entries are byte-identical to
+the final JARs; only three networking classes changed afterward. That evidence
+retains its recorded scope, including cutout rather than translucent rendering
+for the tested binary-alpha projectile.
+
+Detailed reports, fixtures and screenshots remain in the ignored local build
+directories. These results come from this branch, not `26.2`. Actual game
+acceptance with Iris/PBR, SlashBlade, Simple Hats and NeoForge TaCZ, non-Windows
+native loading, long-running multiplayer behavior and manual visual acceptance
+on other hardware remain unexecuted.
 
 ## Binary release blockers
 
@@ -83,11 +111,13 @@ not clear the remaining obligations:
    Confirm permission for its separately reserved assets or distribute that
    dependency separately. See `THIRD_PARTY_NOTICES.md` and
    `LICENSES/AVIF-ImageIO-NOTICE.md`.
-2. **Runtime acceptance:** complete and record the branch-specific scenarios
-   above before presenting a stable release. AVIF native loading also needs
-   platform acceptance: the pinned reader includes Windows/macOS x86-64 and
-   ARM64 and Linux x86-64, but not Linux ARM64 or 32-bit targets. WebP is pure
-   Java; successful tests on one OS do not establish native support elsewhere.
+2. **Remaining runtime acceptance:** complete and record the optional-mod,
+   platform and long-running scenarios listed above before presenting a stable
+   release. The completed local Windows matrix does not cover those scenarios.
+   AVIF native loading still needs platform acceptance: the pinned reader
+   includes Windows/macOS x86-64 and ARM64 and Linux x86-64, but not Linux ARM64
+   or 32-bit targets. WebP is pure Java; successful tests on one OS do not
+   establish native support elsewhere.
 
 Do not upload `dist/`, attach development JARs to issues/releases, change the
 default branch or repository visibility, or publish a release as part of this

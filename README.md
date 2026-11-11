@@ -2,7 +2,7 @@
 
 面向 **Minecraft 1.21.1** 的 YSM 模型模组，支持 **Fabric / NeoForge**。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护；本分支将 YSM-Extended `26.2` 的通用改进重新移植到 1.21.1，内部命名与代码组织跟随新版。当前分支为 [`1.21.1`](https://github.com/cyhqw/YSM-Extended/tree/1.21.1)。
 
-**当前为开发版本，不是经过完整游戏验收的稳定发行版。** ImageStream 已替换为许可明确的 WebP / AVIF 解码库；发行包仍需完成嵌套依赖分发合规和游戏验收，详见 [发布检查](PUBLISHING.md)。
+**当前为开发版本。** 已在 Windows x86-64 / Java 21 完成本分支的本地回归、最终 JAR 检查和双平台客户端/服务端运行验证，覆盖模型同步、握手失败回退、本地选项持久化、身体/手部渲染及模型选择与预览。可选模组组合、其他系统的 AVIF 原生库和长期多人场景仍待验收；嵌套依赖分发要求与公开发行条件见 [发布检查](PUBLISHING.md)。
 
 ## 功能与边界
 
@@ -13,7 +13,7 @@
 - 保留拼音全拼、首字母和原文搜索，拼音实现改为 Apache-2.0 的 TinyPinyin。
 - 包含 5 个 CC0 默认/示例模型和 19 个 CC BY-NC-SA 4.0 酒狐模型；受限模型和未经核实授权的录音不再随附。
 
-保留 1.21.1 的 Iris/PBR、SlashBlade、Simple Hats 和 NeoForge TaCZ 兼容实现，不沿用新版因 API 缺失而停用桥接的做法。TaCZ 编译针对 MUKSC 的 1.21.1 移植版，用户另行安装；这些实现仍需按本分支的实际游戏测试结果判断兼容性，不能以编译通过代替验收。
+保留 1.21.1 的 Iris/PBR、SlashBlade、Simple Hats 和 NeoForge TaCZ 兼容实现，不沿用新版因 API 缺失而停用桥接的做法。TaCZ 编译针对 MUKSC 的 1.21.1 移植版，用户另行安装；搭配这些模组及光影包的实际游戏验收尚未完成。
 
 ## 构建
 
