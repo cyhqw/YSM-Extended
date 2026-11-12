@@ -4,6 +4,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class GeneralConfig {
 
+    public static ModConfigSpec.ConfigValue<java.util.List<? extends String>> DISABLED_MODELS;
+
     public static ModConfigSpec.BooleanValue DISCLAIMER_SHOW;
 
     public static ModConfigSpec.BooleanValue PRINT_ANIMATION_ROULETTE_MSG;
@@ -87,6 +89,10 @@ public class GeneralConfig {
 
     public static void defineGeneral(ModConfigSpec.Builder builder) {
         builder.push("general");
+        builder.comment("Model IDs disabled on this client, including builtin, custom and server models.",
+                "Disabled models use vanilla rendering. The ID default may also be disabled.");
+        DISABLED_MODELS = builder.defineListAllowEmpty("DisabledModels", java.util.List.of(),
+                () -> "", value -> value instanceof String id && !id.isBlank());
         builder.comment("Whether to display disclaimer GUI");
         DISCLAIMER_SHOW = builder.define("DisclaimerShow", true);
         builder.comment("Whether to print animation roulette play message");

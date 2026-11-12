@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.entity;
 
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.audio.*;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
@@ -133,6 +134,10 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     private void refreshModel() {
         // Model replacement must not race the preceding frame's animation work.
         awaitAsyncResult();
+        if (ClientModelBlacklist.isDisabled(this.modelId)) {
+            if (this.modelAssembly != null || this.renderShape != null) clearModel();
+            return;
+        }
         if (!(this instanceof IPreviewAnimatable)) {
             // Hand and vehicle wrappers can share the local entity, but do not own its selection.
             boolean localPlayer = this instanceof CustomPlayerEntity && this.entity == Minecraft.getInstance().player;
@@ -145,7 +150,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
             }
         }, () -> {
             ModelAssembly modelAssembly = ClientModelManager.getLocalModelContext();
-            if (modelAssembly == null) {
+            if (modelAssembly == null || ClientModelBlacklist.isDisabled("default")) {
                 // A failed fallback load must leave vanilla rendering active, not wrap a null model.
                 this.renderShape = null;
             } else if (this.renderShape == null || !this.renderShape.isDefault || modelAssembly != this.renderShape.context) {
@@ -213,7 +218,9 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     }
 
     public final boolean isRenderShapeReady() {
-        return this.renderShape != null && this.renderShape.context == this.modelAssembly && this.renderShape.isValid();
+        return !ClientModelBlacklist.isDisabled(this.modelId)
+                && this.renderShape != null && (!this.renderShape.isDefault || !ClientModelBlacklist.isDisabled("default"))
+                && this.renderShape.context == this.modelAssembly && this.renderShape.isValid();
     }
 
     @Override

@@ -253,7 +253,7 @@ public class ClientModelManager {
     }
 
     private static void requestParsedModel(@Nullable String modelId) {
-        if (modelId == null) {
+        if (modelId == null || ClientModelBlacklist.isDisabled(modelId)) {
             clearParsedModelRequest();
         } else {
             LocalModelRepository.requestParsedModel(modelId);
@@ -333,6 +333,10 @@ public class ClientModelManager {
         if (player == null) return;
         PlayerCapability.get(player).ifPresent(cap -> {
             String selected = ClientOnlySelection.getModelId();
+            if (ClientModelBlacklist.isDisabled(selected)) {
+                cap.setModelId(selected);
+                return;
+            }
             loads.requestedAt(ModelLoadPriority.CURRENT).stream()
                     .filter(id -> !id.equals(selected) && !id.equals(switchingModelId))
                     .forEach(ClientModelManager::cancelRequest);
@@ -431,11 +435,12 @@ public class ClientModelManager {
     public static Map<String, ModelAssembly> getCatalogDisplayModels() {
         Map<String, ModelAssembly> result = new LinkedHashMap<>();
         catalogEntries.forEach((id, entry) -> {
+            if (ClientModelBlacklist.isDisabled(id)) return;
             ModelAssembly assembly = residency.models().get(id);
             result.put(id, assembly != null ? assembly : new CatalogDisplayModel(entry));
         });
         ModelAssembly fallback = residency.models().get("default");
-        if (fallback != null) result.put("default", fallback);
+        if (fallback != null && !ClientModelBlacklist.isDisabled("default")) result.put("default", fallback);
         return result;
     }
 
@@ -788,7 +793,7 @@ public class ClientModelManager {
     }
 
     public static void requestModel(String modelId, ModelLoadPriority priority) {
-        if (modelId == null || "default".equals(modelId)) return;
+        if (modelId == null || "default".equals(modelId) || ClientModelBlacklist.isDisabled(modelId)) return;
         Source source = loads.source(modelId);
         if (source == null || loads.failed(modelId, source)) return;
         ModelAssembly loaded = residency.get(modelId);
@@ -853,6 +858,7 @@ public class ClientModelManager {
 
     /** Selecting a placeholder keeps authorization and server confirmation on the normal path. */
     public static void selectModel(String id, @Nullable String texture) {
+        if (ClientModelBlacklist.isDisabled(id)) return;
         String old = switchingModelId;
         switchingModelId = id;
         switchingTexture = texture;
@@ -864,6 +870,10 @@ public class ClientModelManager {
 
     private static void finishRequestedSwitch() {
         if (switchingModelId == null) return;
+        if (ClientModelBlacklist.isDisabled(switchingModelId)) {
+            switchingModelId = null;
+            return;
+        }
         ModelAssembly assembly = residency.models().get(switchingModelId);
         if (assembly == null) return;
         String id = switchingModelId;
@@ -946,7 +956,8 @@ public class ClientModelManager {
     }
 
     public static boolean isModelPending(String modelId) {
-        return catalogEntries.containsKey(modelId) && !residency.models().containsKey(modelId);
+        return !ClientModelBlacklist.isDisabled(modelId)
+                && catalogEntries.containsKey(modelId) && !residency.models().containsKey(modelId);
     }
 
     public static class SyncStatus {

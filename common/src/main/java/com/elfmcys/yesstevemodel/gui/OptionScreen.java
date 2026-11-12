@@ -302,9 +302,7 @@ public abstract class OptionScreen extends Screen {
             }
         }
 
-        boolean dirty = anyDirty();
-        applyBtn.active = dirty;
-        undoBtn.active = activeGroup != null && activeGroup.isDirty();
+        updateFooterButtons();
 
         ScreenRenderHelper.renderWidgets(this, g, mouseX, mouseY, partialTick);
 
@@ -351,6 +349,11 @@ public abstract class OptionScreen extends Screen {
     }
 
     protected void renderExtras(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+    }
+
+    protected void updateFooterButtons() {
+        applyBtn.active = anyDirty();
+        undoBtn.active = activeGroup != null && activeGroup.isDirty();
     }
 
     protected void collectBlurRegions(List<int[]> out) {
