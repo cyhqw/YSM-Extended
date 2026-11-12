@@ -8,6 +8,7 @@ import org.jetbrains.annotations.Nullable;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionGroup;
 import com.elfmcys.yesstevemodel.gui.OptionScreen;
+import com.elfmcys.yesstevemodel.gui.components.ActionOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.BooleanOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.EnumOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
@@ -33,6 +34,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
     @Override
     protected void registerGroups() {
         OptionGroup general = new OptionGroup("general")
+                .add(new ActionOptionRow("builtin_models", () -> minecraft.gui.setScreen(new BuiltinModelScreen(this))))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("sound_volume", GeneralConfig.SOUND_VOLUME), 0.0d, 100.0d, 1.0d, "%"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_model", GeneralConfig.DISABLE_SELF_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_other_model", GeneralConfig.DISABLE_OTHER_MODEL)))

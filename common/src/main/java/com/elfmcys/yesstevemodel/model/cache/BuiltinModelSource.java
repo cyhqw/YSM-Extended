@@ -18,11 +18,13 @@ public final class BuiltinModelSource {
     private static final Map<Path, ModelSourceScanner.SourceScan> PACKAGED_SCANS = new HashMap<>();
     private static final Set<Path> MIGRATED_DIRECTORIES = new HashSet<>();
     private final Path root;
+    private final Path blacklist;
     private final List<Pattern> rules;
     private final ModelSourceScanner.SourceScan scan;
 
-    private BuiltinModelSource(Path root, List<Pattern> rules, ModelSourceScanner.SourceScan scan) {
+    private BuiltinModelSource(Path root, Path blacklist, List<Pattern> rules, ModelSourceScanner.SourceScan scan) {
         this.root = root;
+        this.blacklist = blacklist;
         this.rules = rules;
         this.scan = scan;
     }
@@ -51,7 +53,7 @@ public final class BuiltinModelSource {
                 scan = PACKAGED_SCANS.computeIfAbsent(root, path -> new ModelSourceScanner.SourceScan(path));
             }
         }
-        return new BuiltinModelSource(root, readRules(blacklist), scan);
+        return new BuiltinModelSource(root, blacklist, readRules(blacklist), scan);
     }
 
     public Path root() { return root; }
@@ -68,6 +70,32 @@ public final class BuiltinModelSource {
     }
 
     public List<Path> modelFolders() throws IOException { return tree().modelFolders().stream().filter(this::allows).toList(); }
+
+    /** Appends exact rules in one batch. Reopen the source to observe the updated blacklist. */
+    public int disableModels(Collection<Path> folders) throws IOException {
+        Set<Path> modelFolders = new HashSet<>(tree().modelFolders());
+        List<Pattern> currentRules = readRules(blacklist);
+        Set<String> additions = new LinkedHashSet<>();
+        for (Path folder : folders) {
+            Path absolute = folder.toAbsolutePath().normalize();
+            if (!modelFolders.contains(absolute)) continue;
+            Path relative = root.relativize(absolute);
+            if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("default")) continue;
+            String modelPath = PREFIX + portable(relative.subpath(0, 2)) + '/';
+            if (currentRules.stream().noneMatch(rule -> rule.matcher(modelPath).find())) {
+                additions.add('^' + Pattern.quote(modelPath) + '$');
+            }
+        }
+        if (additions.isEmpty()) return 0;
+
+        String contents = Files.exists(blacklist) ? Files.readString(blacklist, StandardCharsets.UTF_8) : "";
+        String newline = contents.contains("\r\n") ? "\r\n" : "\n";
+        String separator = contents.isEmpty() || contents.endsWith("\n") || contents.endsWith("\r") ? "" : newline;
+        Files.createDirectories(blacklist.toAbsolutePath().getParent());
+        Files.writeString(blacklist, separator + String.join(newline, additions) + newline,
+                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        return additions.size();
+    }
 
     public ModelSourceScanner.SourceSnapshot snapshot(Path source, ModelSourceScanner.SourceSnapshot previous) throws IOException {
         if (!allows(source)) throw new NoSuchFileException("Builtin model is disabled: " + source);
