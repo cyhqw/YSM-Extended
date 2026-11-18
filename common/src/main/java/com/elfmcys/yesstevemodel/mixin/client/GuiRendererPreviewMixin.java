@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.mixin.client;
 import com.elfmcys.yesstevemodel.client.renderer.PreviewSceneRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.PreviewSlotPool;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState;
+import com.elfmcys.yesstevemodel.util.accessors.GuiRendererPreviewAccess;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.gui.GuiRenderState;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GuiRenderer.class)
-public abstract class GuiRendererPreviewMixin {
+public abstract class GuiRendererPreviewMixin implements GuiRendererPreviewAccess {
     @Shadow @Final private GuiRenderState renderState;
     @Shadow @Final private FeatureRenderDispatcher featureRenderDispatcher;
     @Unique private final PreviewSlotPool<PreviewSceneRenderer> ysm$previewSlots =
@@ -27,12 +28,14 @@ public abstract class GuiRendererPreviewMixin {
         ysm$previewSlots.beginFrame();
     }
 
-    @Inject(method = "preparePictureInPictureState", at = @At("HEAD"), cancellable = true)
-    private void ysm$preparePreview(PictureInPictureRenderState state, int guiScale, CallbackInfo ci) {
+    @Override
+    @Unique
+    public boolean ysm$preparePreview(PictureInPictureRenderState state, int guiScale) {
         if (state instanceof PreviewSceneRenderState scene) {
             ysm$previewSlots.acquire().prepare(scene, renderState, featureRenderDispatcher, guiScale);
-            ci.cancel();
+            return true;
         }
+        return false;
     }
 
     @Inject(method = "render", at = @At("RETURN"))

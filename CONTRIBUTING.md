@@ -14,6 +14,35 @@ https://github.com/cyhqw/YSM-Extended.
    and remain local. Do not commit or push test sources, fixtures, or benchmark
    scripts to GitHub; these files are intentionally ignored by Git.
 
+Client model computation also uses the Rust workspace in `native/`. On
+Windows/Linux x86-64, install Rust and the host C linker, and put `cargo` on
+`PATH` (or pass `-PcargoExecutable=/path/to/cargo`). Gradle builds the host
+library with `--locked` and includes it in both loader JARs. Windows development
+uses the GNU/UCRT toolchain. Use `-PmodelCpuNative=false` for a Java-only build;
+native differential tests require a build with the library present. The client
+setting `ModelCpuBackend=java` selects Java at runtime; `auto` tries Rust and
+falls back when the platform, library or ABI is unavailable. Launchers that
+enforce native access must allow `--enable-native-access=ALL-UNNAMED` to use Rust.
+
+The native workspace covers compressed/binary model reading, geometry and
+animation preprocessing, and mesh preparation. See `native/README.md` for
+the ABI, host checks and the Linux glibc 2.28 build. Release resources contain
+both platform libraries and can be merged with
+`-PmodelCpuReleaseResources=/path/to/resources`, using the
+`model-cpu/<platform>/` layout. This skips the host build so a newer host
+library cannot replace the collected Linux baseline artifact. Run
+`:common:verifyModelCpuNative` for the host architecture, dependency and actual
+JNI/native-access checks; game and differential acceptance remain separate.
+
+The default `test` tasks exclude the independent legacy-reader compatibility
+suite. When changing import/export, binary formats, or wire encryption, also run
+`./gradlew :common:legacyCompatibilityTest`. This opt-in task requires a sibling
+`OpenYSMExport` checkout with its original reader compiled and model fixtures
+under `build/offline-tests`; missing prerequisites fail the task rather than
+silently skipping compatibility checks. It always rechecks those external files
+instead of reusing a cached result. The suite stays in `common/src/test`
+with the JUnit `legacy-compatibility` tag and is not part of the default `check`.
+
 Do not commit caches, game instances, logs, credentials, compiled JARs or local
 model collections. Keep the technical `yes_steve_model` ID and existing resource,
 configuration and network namespaces stable unless an explicit migration is

@@ -7,42 +7,19 @@ import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.model.cache.ModelBakeCache;
 import com.elfmcys.yesstevemodel.client.ClientModelInfo;
 import com.elfmcys.yesstevemodel.compat.oculus.ShadersTextureType;
-import com.elfmcys.yesstevemodel.client.gui.custom.AbstractConfig;
-import com.elfmcys.yesstevemodel.client.gui.custom.ExtraAnimationButtons;
-import com.elfmcys.yesstevemodel.client.gui.custom.configs.CheckboxConfig;
-import com.elfmcys.yesstevemodel.client.gui.custom.configs.RadioConfig;
-import com.elfmcys.yesstevemodel.client.gui.custom.configs.RangeConfig;
 import com.elfmcys.yesstevemodel.client.model.MainModelData;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
-import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationState;
-import com.elfmcys.yesstevemodel.geckolib3.core.builder.ILoopType;
-import com.elfmcys.yesstevemodel.geckolib3.core.event.ParticleEventKeyFrame;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.BoneKeyFrame;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.BoneKeyFrameProcessor;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.EasingType;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.RawBoneKeyFrame;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.Vector3v;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.event.EventKeyFrame;
-import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.FloatValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.file.*;
-import com.elfmcys.yesstevemodel.geckolib3.util.IInterpolable;
-import com.elfmcys.yesstevemodel.geckolib3.util.LinearKeyframeInterpolator;
-import com.elfmcys.yesstevemodel.geckolib3.util.TicksInterpolator;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.resource.models.*;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
-import com.elfmcys.yesstevemodel.util.data.StringMapPair;
-import com.elfmcys.yesstevemodel.util.data.StringPair;
-import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
-import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
-import org.apache.commons.lang3.tuple.Pair;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -56,13 +33,17 @@ public class YSMClientMapper {
     private static final ThreadLocal<BuildTextures> BUILD_TEXTURES = new ThreadLocal<>();
 
     private static final class BuildTextures {
+        final boolean nativeEnabled;
         final List<OuterFileTexture> owned = new ArrayList<>();
         final Map<RawYsmModel.RawTexture, OuterFileTexture> textures = new IdentityHashMap<>();
         final Map<OuterFileTexture, TranslucencyScanner.AlphaIndex> alpha = new IdentityHashMap<>();
         final Set<RawYsmModel.RawTexture> sharedSources = Collections.newSetFromMap(new IdentityHashMap<>());
         final Set<OuterFileTexture> sharedTextures = Collections.newSetFromMap(new IdentityHashMap<>());
+        long textureDecodeNanos, textureAcquireNanos, textureAlphaNanos, textureIndexNanos;
+        int analyzedTextures;
 
         BuildTextures(RawYsmModel raw) {
+            nativeEnabled = !raw.javaCpuOnly && com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available();
             Set<RawYsmModel.RawTexture> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             remember(raw.mainEntity.textures.values(), seen);
             for (var sub : raw.projectiles) remember(sub.textures.values(), seen);
@@ -71,268 +52,6 @@ public class YSMClientMapper {
 
         private void remember(Collection<RawYsmModel.RawTexture> sources, Set<RawYsmModel.RawTexture> seen) {
             for (var source : sources) if (!seen.add(source)) sharedSources.add(source);
-        }
-    }
-
-    public static class TranslucencyScanner {
-        private static final int TILE_SIZE = 8;
-        private final AlphaIndex[] indexes;
-        private final boolean[] results;
-
-        public static final int FLAG_VISIBLE = 1;
-        public static final int FLAG_HAS_HOLE = 2;
-        public static final int FLAG_TRANSLUCENT = 4;
-
-        public TranslucencyScanner(BufferedImage[] images, int expectedCount) {
-            this.indexes = new AlphaIndex[images.length];
-            for (int i = 0; i < images.length; i++) {
-                if (images[i] != null) {
-                    this.indexes[i] = new AlphaIndex(images[i]);
-                }
-            }
-            this.results = new boolean[Math.max(expectedCount, indexes.length)];
-        }
-
-        public TranslucencyScanner(OuterFileTexture.AlphaData[] images, int expectedCount) {
-            this.indexes = new AlphaIndex[images.length];
-            for (int i = 0; i < images.length; i++) {
-                if (images[i] != null) this.indexes[i] = new AlphaIndex(images[i]);
-            }
-            this.results = new boolean[Math.max(expectedCount, indexes.length)];
-        }
-
-        private TranslucencyScanner(AlphaIndex[] indexes, int expectedCount) {
-            this.indexes = indexes;
-            this.results = new boolean[Math.max(expectedCount, indexes.length)];
-        }
-
-        public TranslucencyScanner fork(int expectedCount) {
-            return new TranslucencyScanner(indexes, expectedCount);
-        }
-
-        public boolean[] getResults() {
-            return results;
-        }
-
-        private boolean isCacheable() {
-            return Arrays.stream(indexes).allMatch(Objects::nonNull);
-        }
-
-        public int scan(RawYsmModel.RawFace face) {
-            float minU = face.u[0], maxU = face.u[0];
-            float minV = face.v[0], maxV = face.v[0];
-            for (int i = 1; i < 4; i++) {
-                minU = Math.min(minU, face.u[i]);
-                maxU = Math.max(maxU, face.u[i]);
-                minV = Math.min(minV, face.v[i]);
-                maxV = Math.max(maxV, face.v[i]);
-            }
-
-            boolean hasValidImage = false;
-            boolean hasVisible = false;
-            boolean hasHole = false;
-            boolean hasTranslucent = false;
-
-            for (int i = 0; i < indexes.length; i++) {
-                AlphaIndex index = indexes[i];
-                if (index == null) continue;
-                hasValidImage = true;
-
-                int imgW = index.width;
-                int imgH = index.height;
-
-                int startX = (int) Math.floor(minU * imgW + 0.01f);
-                int endX = (int) Math.floor(maxU * imgW - 0.01f);
-                if (endX < startX) endX = startX;
-
-                int startY = (int) Math.floor(minV * imgH + 0.01f);
-                int endY = (int) Math.floor(maxV * imgH - 0.01f);
-                if (endY < startY) endY = startY;
-
-                startX = Math.max(0, Math.min(startX, imgW - 1));
-                endX = Math.max(0, Math.min(endX, imgW - 1));
-                startY = Math.max(0, Math.min(startY, imgH - 1));
-                endY = Math.max(0, Math.min(endY, imgH - 1));
-
-                int flags = index.query(startX, endX, startY, endY);
-                hasVisible |= (flags & FLAG_VISIBLE) != 0;
-                hasHole |= (flags & FLAG_HAS_HOLE) != 0;
-                hasTranslucent |= (flags & FLAG_TRANSLUCENT) != 0;
-
-                if (hasTranslucent) results[i] = true;
-            }
-
-            if (!hasValidImage) return FLAG_VISIBLE;
-
-            int mask = 0;
-            if (hasVisible) mask |= FLAG_VISIBLE;
-            if (hasHole) mask |= FLAG_HAS_HOLE;
-            if (hasTranslucent) mask |= FLAG_TRANSLUCENT;
-            return mask;
-        }
-
-        private static final class AlphaIndex {
-            private final int width;
-            private final int height;
-            private final byte[] pixelFlags;
-            private final int tileColumns;
-            private final int prefixStride;
-            private final int[] visiblePrefix;
-            private final int[] holePrefix;
-            private final int[] translucentPrefix;
-            private final int uniformFlags;
-            private final Long2ByteOpenHashMap regions = new Long2ByteOpenHashMap();
-
-            private AlphaIndex(BufferedImage image) {
-                this(alphaData(image));
-            }
-
-            private static OuterFileTexture.AlphaData alphaData(BufferedImage image) {
-                int width = image.getWidth(), height = image.getHeight();
-                byte[] alpha = new byte[width * height];
-                int[] row = new int[width];
-                for (int y = 0; y < height; y++) {
-                    image.getRGB(0, y, width, 1, row, 0, width);
-                    for (int x = 0; x < width; x++) alpha[y * width + x] = (byte) (row[x] >>> 24);
-                }
-                return new OuterFileTexture.AlphaData(width, height, alpha);
-            }
-
-            private AlphaIndex(OuterFileTexture.AlphaData image) {
-                this.width = image.width();
-                this.height = image.height();
-                this.pixelFlags = image.alpha();
-                this.tileColumns = (width + TILE_SIZE - 1) / TILE_SIZE;
-                int tileRows = (height + TILE_SIZE - 1) / TILE_SIZE;
-                this.prefixStride = tileColumns + 1;
-
-                byte[] tileFlags = new byte[tileColumns * tileRows];
-                int uniform = flagsForAlpha(pixelFlags[0] & 0xFF);
-                for (int y = 0; y < height; y++) {
-                    int tileRowOffset = (y / TILE_SIZE) * tileColumns;
-                    int pixelRowOffset = y * width;
-                    for (int x = 0; x < width; x++) {
-                        byte flags = (byte) flagsForAlpha(pixelFlags[pixelRowOffset + x] & 0xFF);
-                        if (flags != uniform) uniform = 0;
-                        pixelFlags[pixelRowOffset + x] = flags;
-                        tileFlags[tileRowOffset + x / TILE_SIZE] |= flags;
-                    }
-                }
-
-                this.uniformFlags = uniform;
-                if (uniform != 0) {
-                    this.visiblePrefix = this.holePrefix = this.translucentPrefix = null;
-                    return;
-                }
-
-                int prefixSize = prefixStride * (tileRows + 1);
-                this.visiblePrefix = new int[prefixSize];
-                this.holePrefix = new int[prefixSize];
-                this.translucentPrefix = new int[prefixSize];
-
-                for (int tileY = 0; tileY < tileRows; tileY++) {
-                    int visibleCount = 0;
-                    int holeCount = 0;
-                    int translucentCount = 0;
-                    int tileRowOffset = tileY * tileColumns;
-                    int prefixRowOffset = (tileY + 1) * prefixStride;
-                    int previousPrefixRowOffset = tileY * prefixStride;
-
-                    for (int tileX = 0; tileX < tileColumns; tileX++) {
-                        int flags = tileFlags[tileRowOffset + tileX];
-                        if ((flags & FLAG_VISIBLE) != 0) visibleCount++;
-                        if ((flags & FLAG_HAS_HOLE) != 0) holeCount++;
-                        if ((flags & FLAG_TRANSLUCENT) != 0) translucentCount++;
-
-                        int prefixIndex = prefixRowOffset + tileX + 1;
-                        visiblePrefix[prefixIndex] = visiblePrefix[previousPrefixRowOffset + tileX + 1] + visibleCount;
-                        holePrefix[prefixIndex] = holePrefix[previousPrefixRowOffset + tileX + 1] + holeCount;
-                        translucentPrefix[prefixIndex] = translucentPrefix[previousPrefixRowOffset + tileX + 1] + translucentCount;
-                    }
-                }
-            }
-
-            private int query(int startX, int endX, int startY, int endY) {
-                if (uniformFlags != 0) return uniformFlags;
-                if (width > 65536 || height > 65536) return queryRegion(startX, endX, startY, endY);
-                long key = (long) startX << 48 | (long) endX << 32 | (long) startY << 16 | endY;
-                byte cached = regions.get(key);
-                if (cached != 0) return cached;
-                int flags = queryRegion(startX, endX, startY, endY);
-                if (regions.size() < 8192) regions.put(key, (byte) flags);
-                return flags;
-            }
-
-            private int queryRegion(int startX, int endX, int startY, int endY) {
-                int fullStartX = ((startX + TILE_SIZE - 1) / TILE_SIZE) * TILE_SIZE;
-                int fullEndX = ((endX + 1) / TILE_SIZE) * TILE_SIZE;
-                int fullStartY = ((startY + TILE_SIZE - 1) / TILE_SIZE) * TILE_SIZE;
-                int fullEndY = ((endY + 1) / TILE_SIZE) * TILE_SIZE;
-
-                if (fullStartX >= fullEndX || fullStartY >= fullEndY) {
-                    return scanPixels(startX, endX, startY, endY, 0);
-                }
-
-                int flags = queryFullTiles(
-                        fullStartX / TILE_SIZE,
-                        fullEndX / TILE_SIZE,
-                        fullStartY / TILE_SIZE,
-                        fullEndY / TILE_SIZE
-                );
-                if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
-
-                flags = scanPixels(startX, endX, startY, fullStartY - 1, flags);
-                if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
-
-                flags = scanPixels(startX, endX, fullEndY, endY, flags);
-                if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
-
-                flags = scanPixels(startX, fullStartX - 1, fullStartY, fullEndY - 1, flags);
-                if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
-
-                return scanPixels(fullEndX, endX, fullStartY, fullEndY - 1, flags);
-            }
-
-            private int queryFullTiles(int startTileX, int endTileX, int startTileY, int endTileY) {
-                int flags = 0;
-                if (prefixCount(visiblePrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
-                    flags |= FLAG_VISIBLE;
-                }
-                if (prefixCount(holePrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
-                    flags |= FLAG_HAS_HOLE;
-                }
-                if (prefixCount(translucentPrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
-                    flags |= FLAG_TRANSLUCENT;
-                }
-                return flags;
-            }
-
-            private int prefixCount(int[] prefix, int startTileX, int endTileX, int startTileY, int endTileY) {
-                int topLeft = startTileY * prefixStride + startTileX;
-                int topRight = startTileY * prefixStride + endTileX;
-                int bottomLeft = endTileY * prefixStride + startTileX;
-                int bottomRight = endTileY * prefixStride + endTileX;
-                return prefix[bottomRight] - prefix[topRight] - prefix[bottomLeft] + prefix[topLeft];
-            }
-
-            private int scanPixels(int startX, int endX, int startY, int endY, int flags) {
-                if (startX > endX || startY > endY) return flags;
-
-                for (int y = startY; y <= endY; y++) {
-                    int rowOffset = y * width;
-                    for (int x = startX; x <= endX; x++) {
-                        flags |= pixelFlags[rowOffset + x];
-                        if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
-                    }
-                }
-                return flags;
-            }
-
-            private static int flagsForAlpha(int alpha) {
-                if (alpha == 0) return FLAG_HAS_HOLE;
-                if (alpha == 255) return FLAG_VISIBLE;
-                return FLAG_VISIBLE | FLAG_HAS_HOLE | FLAG_TRANSLUCENT;
-            }
         }
     }
 
@@ -437,6 +156,11 @@ public class YSMClientMapper {
         return buildParsedBundle(raw, modelId, revision, null);
     }
 
+    public static ClientModelInfo buildPreprocessedBundle(PreprocessedModel model, String modelId,
+                                                          String revision, String preferredTexture) {
+        return buildParsedBundle(model.runtime(), modelId, revision, preferredTexture);
+    }
+
     public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision, String preferredTexture) {
         Vector3v.beginConstantPooling();
         BuildTextures previousTextures = BUILD_TEXTURES.get();
@@ -476,11 +200,11 @@ public class YSMClientMapper {
 
             Map<String, AnimationFile> animations = new LinkedHashMap<>();
             for (var entry : raw.mainEntity.animationFiles.entrySet()) {
-                animations.put(entry.getKey(), new AnimationFile(buildAnimations(entry.getValue(), raw.properties.mergeMultilineExpr)));
+                animations.put(entry.getKey(), new AnimationFile(ModelAnimationConverter.buildAnimations(entry.getValue(), raw.properties.mergeMultilineExpr, textures.nativeEnabled)));
             }
             List<AnimationControllerFile> controllers = new ArrayList<>();
             for (var file : raw.mainEntity.animationControllerFiles) {
-                var controllerMap = buildControllers(file.controllers, raw.properties.mergeMultilineExpr);
+                var controllerMap = ModelAnimationConverter.buildControllers(file.controllers, raw.properties.mergeMultilineExpr);
                 if (!controllerMap.isEmpty()) controllers.add(new AnimationControllerFile(controllerMap));
             }
             ModelLoadCheckpoint.check();
@@ -504,6 +228,11 @@ public class YSMClientMapper {
                     modelId, (texturesReady - started) / 1_000_000, (geometryReady - texturesReady) / 1_000_000,
                     (animationsReady - geometryReady) / 1_000_000, (resourcesReady - animationsReady) / 1_000_000,
                     (System.nanoTime() - resourcesReady) / 1_000_000, cache.hits());
+            // Decode elapsed sums include worker time; acquire latency may overlap that work.
+            YesSteveModel.LOGGER.info("[YSM Load] {} texture analysis: count={}, decodeElapsedSum={}ms, pixelAcquire={}ms, alphaClassify={}ms, index={}ms",
+                    modelId, textures.analyzedTextures, textures.textureDecodeNanos / 1_000_000,
+                    textures.textureAcquireNanos / 1_000_000, textures.textureAlphaNanos / 1_000_000,
+                    textures.textureIndexNanos / 1_000_000);
             completed = true;
             return result;
         } finally {
@@ -542,7 +271,16 @@ public class YSMClientMapper {
             for (int next = i; next < Math.min(i + 3, pending.size()); next++) pending.get(next).prepareAsync();
             OuterFileTexture texture = pending.get(i);
             try {
-                analyzed.put(texture, new TranslucencyScanner.AlphaIndex(texture.analyzeAlpha(texture == preferred)));
+                var alpha = texture.analyzeAlphaClassified(texture == preferred);
+                long indexing = System.nanoTime();
+                analyzed.put(texture, new TranslucencyScanner.AlphaIndex(alpha));
+                if (building != null) {
+                    building.analyzedTextures++;
+                    building.textureDecodeNanos += alpha.decodeNanos();
+                    building.textureAcquireNanos += alpha.acquireNanos();
+                    building.textureAlphaNanos += alpha.extractionNanos();
+                    building.textureIndexNanos += System.nanoTime() - indexing;
+                }
             } catch (Exception error) {
                 if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Model texture analysis interrupted");
                 analyzed.put(texture, null);
@@ -581,6 +319,11 @@ public class YSMClientMapper {
         if (rawGeo == null || rawGeo.bones.isEmpty()) {
             return buildMesh(new GeoBone[0], Map.of(), context, new boolean[Math.max(1, textureCount)]);
         }
+        if (nativeEnabled()) {
+            GeoModel nativeMesh = NativeGeometryAssembler.build(rawGeo, context, textureCount, scanner, allCutout, previous, next);
+            if (nativeMesh != null) return nativeMesh;
+        }
+        for (var bone : rawGeo.bones) for (var cube : bone.cubes) cube.materializeFaces();
         GeoBone[] geoBones = new GeoBone[rawGeo.bones.size()];
         List<GeoModel.BakedBone> bakedBones = new ArrayList<>(geoBones.length);
         Map<String, String> parentMap = new HashMap<>(geoBones.length);
@@ -652,11 +395,23 @@ public class YSMClientMapper {
                 }
             }
         }
+        int[] calculationOrder = BoneHierarchy.calculationOrder(bakedBones.stream().mapToInt(b -> b.parentIdx).toArray());
+        for (int index : calculationOrder) {
+            var bone = bakedBones.get(index);
+            bone.partMask = switch (bone.name) {
+                case "LeftArm" -> 1; case "RightArm" -> 2; case "Background" -> 3;
+                default -> bone.parentIdx == -1 ? 0 : bakedBones.get(bone.parentIdx).partMask;
+            };
+            if (next != null) next.partMasks[index] = bone.partMask;
+        }
         boolean[] translucent = previous != null ? previous.translucent.clone()
                 : scanner != null ? scanner.getResults() : new boolean[Math.max(1, textureCount)];
         if (next != null) System.arraycopy(translucent, 0, next.translucent, 0, translucent.length);
         GeoModel mesh = buildMesh(geoBones, parentMap, context, translucent);
         mesh.bakedBones = bakedBones;
+        if (nativeEnabled()) {
+            mesh.nativeGeometry = com.elfmcys.yesstevemodel.client.nativecpu.NativeGeometry.from(bakedBones);
+        }
         return mesh;
     }
 
@@ -675,160 +430,9 @@ public class YSMClientMapper {
         return true;
     }
 
-    private static Map<String, Animation> buildAnimations(RawYsmModel.RawAnimationFile animFile, boolean mergeMultilineExpr) {
-        Map<String, Animation> result = new LinkedHashMap<>();
-        for (RawYsmModel.RawAnimation ra : animFile.animations.values()) {
-            ILoopType loopMode = ILoopType.EDefaultLoopTypes.PLAY_ONCE;
-            if (ra.loopMode == 1) loopMode = ILoopType.EDefaultLoopTypes.LOOP;
-            else if (ra.loopMode == 3) loopMode = ILoopType.EDefaultLoopTypes.HOLD_ON_LAST_FRAME;
-
-            List<BoneAnimation> boneAnims = new ArrayList<>(ra.boneAnimations.size());
-            for (RawYsmModel.RawBoneAnimation rba : ra.boneAnimations) {
-                List<BoneKeyFrame> rotFrames = parseKeyframes(rba.rotation, true);
-                List<BoneKeyFrame> posFrames = parseKeyframes(rba.position, false);
-                List<BoneKeyFrame> scaleFrames = parseKeyframes(rba.scale, false);
-                boneAnims.add(new BoneAnimation(rba.boneName, rotFrames, posFrames, scaleFrames));
-            }
-
-            List<EventKeyFrame<String>> soundEffects = new ArrayList<>();
-            for (RawYsmModel.RawSoundEffect rse : ra.soundEffects) {
-                soundEffects.add(new EventKeyFrame<>(rse.timestamp * 20.0f, rse.effectName));
-            }
-
-            List<EventKeyFrame<IValue[]>> timelineEvents = new ArrayList<>();
-            for (RawYsmModel.RawTimelineEvent rte : ra.timelineEvents) {
-                List<IValue> values = parse(rte.events, mergeMultilineExpr);
-                timelineEvents.add(new EventKeyFrame<>(rte.timestamp * 20.0f, values.toArray(new IValue[0])));
-            }
-
-            IValue blendWeight;
-            if (ra.blendWeight instanceof Float)
-                blendWeight = new FloatValue((Float) ra.blendWeight);
-            else if (ra.blendWeight instanceof String)
-                try {
-                    blendWeight = parse((String) ra.blendWeight);
-                } catch (Exception e) {
-                    blendWeight = null;
-                }
-            else blendWeight = null;
-
-            Animation anim = new Animation(ra.name, ra.length * 20.0f, loopMode, null, null, blendWeight, null,
-                    boneAnims.toArray(new BoneAnimation[0]), soundEffects.toArray(new EventKeyFrame[0]),
-                    new ParticleEventKeyFrame[0], timelineEvents.toArray(new EventKeyFrame[0]));
-            result.put(ra.name, anim);
-        }
-        return result;
-    }
-
-    private static List<BoneKeyFrame> parseKeyframes(List<RawYsmModel.RawKeyframe> frames, boolean isRotation) {
-        if (frames.isEmpty()) return List.of();
-        List<RawBoneKeyFrame> builders = new ArrayList<>(frames.size());
-        for (RawYsmModel.RawKeyframe rk : frames) {
-            RawBoneKeyFrame builder = new RawBoneKeyFrame();
-            builder.startTick = rk.timestamp * 20.0f;
-            builder.easingType = rk.interpolationMode == 2 ? EasingType.CATMULLROM : EasingType.LINEAR;
-            builder.contiguous = !rk.hasPreData;
-
-            if (rk.hasPreData) {
-                assignToBuilder(builder, rk.preData, true);
-                assignToBuilder(builder, rk.postData, false);
-            } else {
-                assignToBuilder(builder, rk.postData, true);
-            }
-            builders.add(builder);
-        }
-        return BoneKeyFrameProcessor.process(builders, isRotation);
-    }
-
-    private static void assignToBuilder(RawBoneKeyFrame builder, Object[] data, boolean isPre) {
-        for (int axis = 0; axis < 3; axis++) {
-            double dVal = 0.0;
-            IValue iVal = null;
-            Object val = data[axis];
-            if (val instanceof Float) dVal = (Float) val;
-            else if (val instanceof String) {
-                try {
-                    iVal = parse((String) val);
-                } catch (Exception ignore) {
-                }
-            }
-            if (isPre) {
-                if (axis == 0) {
-                    builder.preX = dVal;
-                    builder.preXValue = iVal;
-                } else if (axis == 1) {
-                    builder.preY = dVal;
-                    builder.preYValue = iVal;
-                } else if (axis == 2) {
-                    builder.preZ = dVal;
-                    builder.preZValue = iVal;
-                }
-            } else {
-                if (axis == 0) {
-                    builder.postX = dVal;
-                    builder.postXValue = iVal;
-                } else if (axis == 1) {
-                    builder.postY = dVal;
-                    builder.postYValue = iVal;
-                } else if (axis == 2) {
-                    builder.postZ = dVal;
-                    builder.postZValue = iVal;
-                }
-            }
-        }
-    }
-
-    private static Map<String, AnimationController> buildControllers(Map<String, RawYsmModel.RawAnimationController> rawControllers, boolean mergeMultilineExpr) {
-        Map<String, AnimationController> result = new LinkedHashMap<>();
-        for (RawYsmModel.RawAnimationController rac : rawControllers.values()) {
-            List<AnimationState> states = new ArrayList<>();
-            for (RawYsmModel.RawControllerState rs : rac.states) {
-                List<Pair<String, IValue>> animations = new ArrayList<>();
-                for (Map.Entry<String, String> e : rs.animations) {
-                    IValue blend = null;
-                    if (!e.getValue().isEmpty()) {
-                        try {
-                            blend = parse(e.getValue());
-                        } catch (Exception ignore) {
-                        }
-                    }
-                    animations.add(Pair.of(e.getKey(), blend));
-                }
-
-                List<Pair<String, IValue>> transitions = new ArrayList<>();
-                for (Map.Entry<String, String> e : rs.transitions) {
-                    IValue condition = parse(e.getValue());
-                    transitions.add(Pair.of(e.getKey(), condition));
-                }
-
-                List<IValue> onEntry = parse(rs.onEntry, mergeMultilineExpr);
-                List<IValue> onExit = parse(rs.onExit, mergeMultilineExpr);
-
-                IInterpolable blendTransition;
-                if (!rs.blendTransitions.isEmpty()) {
-                    float[] keys = new float[rs.blendTransitions.size()];
-                    float[] values = new float[rs.blendTransitions.size()];
-                    int i = 0;
-                    for (Map.Entry<Float, Float> e : rs.blendTransitions.entrySet()) {
-                        keys[i] = e.getKey();
-                        values[i] = e.getValue();
-                        i++;
-                    }
-                    blendTransition = new LinearKeyframeInterpolator(keys, values);
-                } else {
-                    blendTransition = new TicksInterpolator(rs.blendTransitionValue);
-                }
-
-                states.add(new AnimationState(rs.name, animations.toArray(new Pair[0]), transitions.toArray(new Pair[0]), rs.soundEffects.toArray(new String[0]), onEntry.toArray(new IValue[0]), onExit.toArray(new IValue[0]), blendTransition, rs.blendViaShortestPath));
-            }
-            result.put(rac.animationName,
-                    new AnimationController(
-                            rac.initialState.isEmpty() ? "default" : rac.initialState,
-                            states.toArray(new AnimationState[0])
-                    )
-            );
-        }
-        return result;
+    private static boolean nativeEnabled() {
+        BuildTextures building = BUILD_TEXTURES.get();
+        return building == null ? com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available() : building.nativeEnabled;
     }
 
     public static ServerModelInfo buildModelInfo(RawYsmModel raw/*, String modelId*/) {
@@ -854,7 +458,7 @@ public class YSMClientMapper {
             byte[] data = entry.getValue().data;
             String molangScript = new String(data, StandardCharsets.UTF_8);
             try {
-                functions.put(name, parseMolang(molangScript, true));
+                functions.put(name, ModelExpressionParser.parse(molangScript, true));
             } catch (Exception e) {
             }
         }
@@ -907,11 +511,11 @@ public class YSMClientMapper {
         GeoModel mesh = buildPreparedMesh(sub.model, context, textureCount, scanner, false, cache, key, baked, cacheable);
         ModelLoadCheckpoint.check();
         Map<String, Animation> animations = new LinkedHashMap<>();
-        for (var file : sub.animationFiles.values()) animations.putAll(buildAnimations(file, mergeMultilineExpr));
+        for (var file : sub.animationFiles.values()) animations.putAll(ModelAnimationConverter.buildAnimations(file, mergeMultilineExpr, nativeEnabled()));
         Map<String, AnimationController> controllers = new LinkedHashMap<>();
         if (sub.animationControllerFiles != null) {
             for (var file : sub.animationControllerFiles) {
-                if (file.controllers != null) controllers.putAll(buildControllers(file.controllers, mergeMultilineExpr));
+                if (file.controllers != null) controllers.putAll(ModelAnimationConverter.buildControllers(file.controllers, mergeMultilineExpr));
             }
         }
         String[] matches = sub.matchIds != null && sub.matchIds.length > 0 ? sub.matchIds : new String[]{"unknown"};
@@ -929,41 +533,11 @@ public class YSMClientMapper {
     }
 
     public static List<IValue> parse(List<String> array, boolean mergeMultilineExpr) {
-        if (array.isEmpty()) return List.of();
-        List<IValue> values = new ArrayList<>();
-
-        if (!mergeMultilineExpr) {
-            for (String expr : array) values.add(parse(expr));
-            return values;
-        }
-
-        try {
-            StringBuilder parserText = new StringBuilder();
-
-            for (int i = 0; i < array.size(); i++) {
-                parserText.append(array.get(i));
-                if (i < array.size() - 1) {
-                    parserText.append("\n");
-                }
-            }
-
-            values.add(parse(parserText.toString()));
-        } catch (Throwable ex) {
-            values.add(FloatValue.ZERO);
-        }
-        return values;
+        return ModelAnimationConverter.parse(array, mergeMultilineExpr);
     }
 
     public static IValue parse(String str) {
-        try {
-            return parseMolang(str, false);
-        } catch (Throwable ex) {
-            return FloatValue.ZERO;
-        }
-    }
-
-    private static IValue parseMolang(String expression, boolean script) {
-        return ModelExpressionParser.parse(expression, script);
+        return ModelAnimationConverter.parse(str);
     }
 
     private static String[] buildPath(String targetBone, Map<String, String> parentMap) {
@@ -971,8 +545,10 @@ public class YSMClientMapper {
             return new String[0];
         }
         List<String> path = new ArrayList<>();
+        Set<String> visited = new HashSet<>();
         String current = targetBone;
         while (current != null && !current.isEmpty()) {
+            if (!visited.add(current)) throw new IllegalArgumentException("Cyclic bone hierarchy: " + current);
             path.add(current);
             current = parentMap.get(current);
         }

@@ -43,9 +43,16 @@ public class S2CSyncStarModelsPacket {
 
     @Environment(EnvType.CLIENT)
     public static void handleCapability(S2CSyncStarModelsPacket message) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) {
-            StarModelsCapability.get(minecraft.player).ifPresent(cap -> cap.setStarModels(message.starModels));
+        ClientHandler.handle(message);
+    }
+
+    @Environment(EnvType.CLIENT)
+    private static final class ClientHandler {
+        private static void handle(S2CSyncStarModelsPacket message) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null) {
+                StarModelsCapability.get(minecraft.player).ifPresent(cap -> cap.setStarModels(message.starModels));
+            }
         }
     }
 }

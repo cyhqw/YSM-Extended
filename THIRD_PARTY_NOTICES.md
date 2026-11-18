@@ -40,6 +40,14 @@ file-level notices are preserved. They must not be described as MIT-only code.
 | TwelveMonkeys ImageIO WebP and its core/metadata/common dependencies | `com.twelvemonkeys.imageio:imageio-webp:3.15.3` | BSD-3-Clause; `LICENSES/TwelveMonkeys-LICENSE.txt` |
 | AVIF ImageIO Native Reader | `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6` | LGPL-3.0; `LICENSES/AVIF-ImageIO-LGPL-3.0.txt` and `LICENSES/AVIF-ImageIO-GPL-3.0.txt` |
 | libavif / dav1d (inside the AVIF reader's native libraries) | libavif 1.2.1 / dav1d 1.5.1 | BSD-2-Clause; `LICENSES/libavif-LICENSE.txt` and `LICENSES/dav1d-LICENSE.txt` |
+| Rust model CPU JNI bridge | `jni:0.21.1` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
+| Rust geometry JSON reader | `serde_json:1.0.145` and locked dependencies | MIT or Apache-2.0; Ryu also offers BSL-1.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
+| Rust model decompression | `zstd:0.13.3`, `zstd-safe:7.4.1`, `zstd-sys:2.1.3+zstd.1.5.7` | MIT, BSD-3-Clause and BSD-2-Clause; statically linked Zstd 1.5.7 notices in `LICENSES/Rust-model-cpu-LICENSES.txt` |
+| Rust model cache digests | `sha2:0.10.9` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
+
+The Rust library is built from `native/` and packaged under `model-cpu/`.
+`native/Cargo.lock` records exact crate versions. The Rust license collection
+also includes notices for supporting build dependencies and Unicode data.
 
 TinyPinyin and Aho-Corasick are shaded into a private Java namespace to avoid
 collisions with other mods. The former GPL-licensed pinyin implementation and

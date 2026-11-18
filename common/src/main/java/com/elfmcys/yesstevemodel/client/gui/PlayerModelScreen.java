@@ -14,6 +14,7 @@ import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.button.*;
+import com.elfmcys.yesstevemodel.client.gui.ModelListQuery.Category;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
@@ -21,16 +22,13 @@ import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.mixin.client.ScreenAccessor;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
-import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.architectury.platform.Platform;
-import it.unimi.dsi.fastutil.Pair;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
@@ -51,27 +49,14 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import org.apache.commons.lang3.StringUtils;
-import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
 
 import java.util.*;
 
 public class PlayerModelScreen extends Screen implements IGuiWidget {
 
-    private static final String AUTHOR_SEARCH_PREFIX = "@";
-
-    private static final String TAG_SEARCH_PREFIX = "#";
-
     private final HashSet<String> hiddenModels;
 
-    private final Map<String, ModelPackData> modelPackMap;
-
-    private Map<String, ModelAssembly> filteredModels;
-
-    private Map<String, ModelPackData> filteredPacks;
-
-    private List<String> sortedModelKeys;
-
-    private List<String> sortedPackKeys;
+    private Map<String, ModelPackData> modelPackMap;
 
     public int guiLeft;
 
@@ -85,7 +70,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
 
     private Category category;
 
-    private static final PlayerPreviewEntity[] previewHolders = new PlayerPreviewEntity[10];
+    private static final PlayerPreviewEntity[] previewHolders = new PlayerPreviewEntity[ModelListQuery.PAGE_SIZE];
 
     private static final Object2IntMap<String> pageIndexMap = new Object2IntOpenHashMap();
 
@@ -100,8 +85,6 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     public PlayerModelScreen() {
         super(Component.literal("YSM Player Model GUI"));
         this.hiddenModels = Sets.newHashSet();
-        this.filteredModels = Maps.newHashMap();
-        this.filteredPacks = Maps.newHashMap();
         this.category = Category.ALL;
         if (NetworkHandler.isClientConnected()) {
             this.hiddenModels.addAll(ServerConfig.CLIENT_NOT_DISPLAY_MODELS.get());
@@ -132,216 +115,38 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         return new ModelInfoScreen(other, modelAssembly);
     }
 
-    private Map<String, ModelAssembly> buildFilteredModelMap() {
-        HashMap mapNewHashMap = Maps.newHashMap();
-        if (StringUtils.isBlank(currentPath)) {
-            mapNewHashMap.putAll(ClientModelManager.getCatalogDisplayModels());
+    private ModelListQuery.Page refreshModelList() {
+        ModelListQuery.PlayerAccess access = ModelListQuery.PlayerAccess.unavailable();
+        Map<String, ModelAssembly> models = Map.of();
+        String locale = ModelMetadataPresenter.DEFAULT_LOCALE;
+        if (this.minecraft != null && this.minecraft.player != null) {
+            LocalPlayer player = this.minecraft.player;
+            Set<String> authorized = AuthModelsCapability.get(player)
+                    .map(AuthModelsCapability::getAuthModels).orElse(Set.of());
+            Set<String> starred = this.category == Category.STAR
+                    ? StarModelsCapability.get(player).map(StarModelsCapability::getStarModels).orElse(Set.of())
+                    : Set.of();
+            access = new ModelListQuery.PlayerAccess(true, ClientOnlyMode.isActive(), authorized, starred);
+            models = ClientModelManager.getCatalogDisplayModels();
+            locale = this.minecraft.getLanguageManager().getSelected();
         }
-        ClientModelManager.getCatalogDisplayModels().forEach((str, modelAssembly) -> {
-            if (str.startsWith(currentPath)) {
-                mapNewHashMap.put(str, modelAssembly);
-            }
-            String str2 = FileTypeUtil.splitFileNameAndParentDir(str).right();
-            if (StringUtils.isNotBlank(str2)) {
-                ensurePackHierarchy(str2, this.modelPackMap);
-            }
-        });
-        return mapNewHashMap;
+        var filters = new ModelListQuery.Filters(currentPath, this.category,
+                this.searchBox == null ? StringPool.EMPTY : this.searchBox.getValue(), locale, this.hiddenModels);
+        var result = ModelListQuery.query(models, this.modelPackMap, filters, access);
+        this.modelPackMap = result.packCatalog();
+        var page = result.page(getCurrentPage());
+        this.maxPage = page.maxPage();
+        setCurrentPage(page.index());
+        return page;
     }
 
-    private static void ensurePackHierarchy(String str, Map<String, ModelPackData> map) {
-        if (StringUtils.isBlank(str) || !str.contains("/")) {
-            return;
-        }
-        String[] strArrSplit = str.split("/");
-        StringBuilder sb = new StringBuilder();
-        for (String str2 : strArrSplit) {
-            if (!str2.isEmpty()) {
-                sb.append(str2).append("/");
-                String string = sb.toString();
-                map.putIfAbsent(string, new ModelPackData(string, FileTypeUtil.getFinalPathSegment(string), StringPool.EMPTY, null, null));
-            }
-        }
-    }
-
-    private Map<String, ModelPackData> buildFilteredPackMap() {
-        HashMap<String, ModelPackData> mapNewHashMap = Maps.newHashMap();
-        ClientModelManager.getCatalogDisplayModels().keySet().forEach(str -> {
-            String parent = FileTypeUtil.splitFileNameAndParentDir(str).right();
-            if (StringUtils.isNotBlank(parent)) {
-                ensurePackHierarchy(parent, this.modelPackMap);
-            }
-        });
-        if (StringUtils.isBlank(currentPath)) {
-            return Maps.newHashMap(this.modelPackMap);
-        }
-        this.modelPackMap.forEach((str, c0616x1389bc7f) -> {
-            if (str.startsWith(currentPath)) {
-                mapNewHashMap.put(str, c0616x1389bc7f);
-            }
-        });
-        return mapNewHashMap;
-    }
-
-    private void refreshModelList() {
-        String lowerCase;
-        this.filteredModels = Maps.newHashMap();
-        this.filteredPacks = Maps.newHashMap();
-        if (this.minecraft == null || this.minecraft.player == null) {
-            return;
-        }
-        LocalPlayer localPlayer = this.minecraft.player;
-        if (this.category == Category.ALL) {
-            this.filteredModels = buildFilteredModelMap();
-            this.filteredPacks = buildFilteredPackMap();
-        }
-        if (this.category == Category.AUTH) {
-            Optional<AuthModelsCapability> authCap = AuthModelsCapability.get(localPlayer);
-            boolean allowAll = ClientOnlyMode.isActive();
-            for (Map.Entry<String, ModelAssembly> entry : ClientModelManager.getCatalogDisplayModels().entrySet()) {
-                boolean owned = authCap.map(cap -> cap.containsModel(entry.getKey())).orElse(false);
-                if (allowAll || owned || !entry.getValue().getTextureRegistry().isAuthModel()) {
-                    this.filteredModels.put(entry.getKey(), entry.getValue());
-                }
-            }
-        }
-        if (this.category == Category.STAR) {
-            StarModelsCapability.get(localPlayer).ifPresent(cap2 -> {
-                for (Map.Entry<String, ModelAssembly> entry : ClientModelManager.getCatalogDisplayModels().entrySet()) {
-                    if (cap2.containsModel(entry.getKey())) {
-                        this.filteredModels.put(entry.getKey(), entry.getValue());
-                    }
-                }
-            });
-        }
-        if (this.searchBox != null) {
-            lowerCase = this.searchBox.getValue().toLowerCase(Locale.ENGLISH);
-        } else {
-            lowerCase = StringPool.EMPTY;
-        }
-        if (StringUtils.isBlank(lowerCase)) {
-            this.filteredModels.entrySet().removeIf(entry -> {
-                Pair<String, String> pair = FileTypeUtil.splitFileNameAndParentDir(entry.getKey());
-                return this.hiddenModels.contains(pair.left()) || !pair.right().equals(currentPath);
-            });
-            this.filteredPacks.entrySet().removeIf(entry2 -> {
-                return !isDirectChild(currentPath, entry2.getKey());
-            });
-        } else {
-            String str = lowerCase;
-            this.filteredModels.entrySet().removeIf(entry3 -> {
-                return shouldFilterModel(entry3.getKey(), entry3.getValue(), str);
-            });
-            String str2 = lowerCase;
-            this.filteredPacks.entrySet().removeIf(entry4 -> {
-                return shouldFilterPack(FileTypeUtil.getFinalPathSegment(entry4.getKey()), entry4.getValue(), str2);
-            });
-        }
-        this.sortedModelKeys = Lists.newArrayList(this.filteredModels.keySet());
-        this.sortedModelKeys.sort((v0, v1) -> {
-            return v0.compareTo(v1);
-        });
-        this.sortedPackKeys = Lists.newArrayList(this.filteredPacks.keySet());
-        this.sortedPackKeys.sort((v0, v1) -> {
-            return v0.compareTo(v1);
-        });
-        this.maxPage = ((this.filteredModels.size() + this.filteredPacks.size()) - 1) / 10;
-    }
-
-    private boolean isDirectChild(String str, String str2) {
-        String strSubstring;
-        int iIndexOf;
-        if (str.equals(str2)) {
-            return false;
-        }
-        if (!StringUtils.isBlank(str)) {
-            return str2.startsWith(str) && (iIndexOf = (strSubstring = str2.substring(str.length())).indexOf(47)) == strSubstring.length() - 1 && strSubstring.lastIndexOf(47) == iIndexOf;
-        }
-        int iIndexOf2 = str2.indexOf(47);
-        return iIndexOf2 == str2.length() - 1 && str2.lastIndexOf(47) == iIndexOf2;
-    }
-
-    private boolean shouldFilterPack(String str, ModelPackData packData, String str2) {
-        if (StringUtils.isBlank(str2)) {
-            return false;
-        }
-        if (str2.startsWith(TAG_SEARCH_PREFIX)) {
-            str2 = str2.substring(TAG_SEARCH_PREFIX.length());
-        }
-        if (PinyinMatcher.contains(str, str2)) {
-            return false;
-        }
-        if (packData.getTranslations() != null) {
-            if (PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedString(packData, "name", packData.getName()), str2)) {
-                return false;
-            }
-            String str3 = packData.getDescription();
-            return str3 == null || !PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedString(packData, "description", str3), str2);
-        }
-        return true;
-    }
-
-    private boolean shouldFilterModel(String str, ModelAssembly modelAssembly, String str2) {
-        if (this.hiddenModels.contains(str)) {
-            return true;
-        }
-        if (StringUtils.isBlank(str2)) {
-            return false;
-        }
-        if (str2.startsWith(TAG_SEARCH_PREFIX)) {
-            return true;
-        }
-        if (str2.startsWith(AUTHOR_SEARCH_PREFIX)) {
-            String strSubstring = str2.substring(AUTHOR_SEARCH_PREFIX.length());
-            Metadata metadata2 = modelAssembly.getModelData().getExtraInfo();
-            if (metadata2 != null) {
-                return matchesAuthorSearch(modelAssembly, strSubstring, metadata2);
-            }
-            return true;
-        }
-        if (PinyinMatcher.contains(str, str2)) {
-            return false;
-        }
-        Metadata metadata3 = modelAssembly.getModelData().getExtraInfo();
-        if (metadata3 != null) {
-            if (PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "metadata.name", metadata3.getName()), str2) || PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "metadata.tips", metadata3.getTips()), str2)) {
-                return false;
-            }
-            return matchesAuthorSearch(modelAssembly, str2, metadata3);
-        }
-        return true;
-    }
-
-    public String getParentPath(String str) {
-        if (str == null || str.isEmpty()) {
-            return StringPool.EMPTY;
-        }
-        String strSubstring = str.endsWith("/") ? str.substring(0, str.length() - 1) : str;
-        int iLastIndexOf = strSubstring.lastIndexOf(47);
-        if (iLastIndexOf < 0) {
-            return StringPool.EMPTY;
-        }
-        return strSubstring.substring(0, iLastIndexOf + 1);
-    }
-
-    private boolean matchesAuthorSearch(ModelAssembly modelAssembly, String str, Metadata metadata2) {
-        int i = 0;
-        Iterator<AuthorInfo> it = metadata2.getAuthors().iterator();
-        while (it.hasNext()) {
-            if (PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "metadata.authors.%d.name".formatted(Integer.valueOf(i)), it.next().getName()), str)) {
-                return false;
-            }
-            i++;
-        }
-        return true;
+    public String getParentPath(String path) {
+        return ModelListQuery.parentPath(path);
     }
 
     public void init() {
         clearWidgets();
-        refreshModelList();
-        if (getCurrentPage() > this.maxPage) {
-            resetCurrentPage();
-        }
+        ModelListQuery.Page page = refreshModelList();
         this.guiLeft = (this.width - 420) / 2;
         this.guiTop = (this.height - 235) / 2;
         String value = StringPool.EMPTY;
@@ -432,38 +237,28 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         if (this.minecraft == null || this.minecraft.player == null) {
             return;
         }
-        Optional<AuthModelsCapability> capability = AuthModelsCapability.get(this.minecraft.player);
-        Set<String> visibleModels = new java.util.HashSet<>();
-        for (int i = 0; i < 10; i++) {
-            int slotIndex = i + (getCurrentPage() * 10);
+        Set<String> visibleModels = new HashSet<>();
+        for (int i = 0; i < page.entries().size(); i++) {
             int slotX = this.guiLeft + 143 + (55 * (i % 5));
             int slotY = this.guiTop + 28 + (93 * (i / 5));
-            if (slotIndex < this.sortedPackKeys.size()) {
-                String str = this.sortedPackKeys.get(slotIndex);
-                getPackData(str).ifPresent(value2 -> {
-                    addRenderableWidget(new PackIconButton(slotX, slotY, 52, 90, value2, button12 -> {
-                        currentPath = str;
-                        clearSearch();
-                        resetCurrentPage();
-                        init();
-                    }));
-                });
-            }
-            int size = slotIndex - this.sortedPackKeys.size();
-            if (0 <= size && size < this.sortedModelKeys.size()) {
-                String str2 = this.sortedModelKeys.get(size);
-                visibleModels.add(str2);
+            ModelListQuery.Entry entry = page.entries().get(i);
+            if (entry instanceof ModelListQuery.PackEntry pack) {
+                addRenderableWidget(new PackIconButton(slotX, slotY, 52, 90, pack.pack(), button12 -> {
+                    currentPath = pack.id();
+                    clearSearch();
+                    resetCurrentPage();
+                    init();
+                }));
+            } else if (entry instanceof ModelListQuery.ModelEntry model) {
+                visibleModels.add(model.id());
                 PlayerPreviewEntity previewEntity = previewHolders[i];
                 previewEntity.resetModel();
-                ModelAssembly modelAssembly2 = this.filteredModels.get(str2);
-                if (modelAssembly2 != null) {
-                    boolean isAuthLocked = !ClientOnlyMode.isActive() && modelAssembly2.getTextureRegistry().isAuthModel() && capability.map(cap -> !cap.getAuthModels().contains(str2)).orElse(true);
-                    if (!ClientModelManager.isModelPending(str2)) {
-                        previewEntity.initModelWithTexture(str2, modelAssembly2.getAnimationBundle().getDefaultTextureName());
-                        previewEntity.getAnimationStateMachine().setCurrentAnimation(modelAssembly2.getModelData().getModelProperties().getPreviewAnimation());
-                    }
-                    addRenderableWidget(createModelButton(slotX, slotY, isAuthLocked, previewEntity, modelAssembly2, str2));
+                ModelAssembly assembly = model.model();
+                if (!ClientModelManager.isModelPending(model.id())) {
+                    previewEntity.initModelWithTexture(model.id(), assembly.getAnimationBundle().getDefaultTextureName());
+                    previewEntity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
                 }
+                addRenderableWidget(createModelButton(slotX, slotY, model.authLocked(), previewEntity, assembly, model.id()));
             }
         }
         ClientModelManager.setPreviewRequests(this, visibleModels);
@@ -864,13 +659,4 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         init();
     }
 
-    private Optional<ModelPackData> getPackData(String str) {
-        return Optional.ofNullable(this.modelPackMap.get(str));
-    }
-
-    private enum Category {
-        ALL,
-        AUTH,
-        STAR
-    }
 }

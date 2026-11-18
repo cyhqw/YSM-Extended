@@ -34,7 +34,21 @@ tasks.withType(Test).configureEach {
     // Full Minecraft model fixtures and instrumented optional-renderer tests share the worker.
     maxHeapSize = '1536m'
 }
+tasks.named('test', Test) {
+    useJUnitPlatform { excludeTags 'legacy-compatibility' }
+}
+tasks.register('legacyCompatibilityTest', Test) {
+    group = 'verification'
+    description = 'Check format and wire compatibility against the independent OpenYSMExport reader.'
+    doNotTrackState('The independent reader and its fixtures are built outside this project.')
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    useJUnitPlatform { includeTags 'legacy-compatibility' }
+    shouldRunAfter tasks.named('test')
+}
 // The old native renderer depends on the 1.20.1 BufferBuilder ABI.
 sourceSets.main.resources.exclude 'natives/**'
 // The former GL compute implementation is not part of the backend-neutral renderer.
 sourceSets.main.resources.exclude 'assets/yes_steve_model/shaders/compute/java_skinning.csh'
+
+apply from: rootProject.file('native/build.gradle')

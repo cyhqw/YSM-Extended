@@ -33,6 +33,10 @@ public class JavaModelRenderer {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new PreparedModelMesh.Builder(packedOverlay, red, green, blue, alpha).build();
         }
+        if (model.nativeGeometry != null && com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available()) {
+            return RustMeshRenderer.prepare(localPose, model.nativeGeometry, boneParams, stateBuffer,
+                    renderPartMask, packedLight, packedOverlay, red, green, blue, alpha);
+        }
         long vertices = 0;
         for (GeoModel.BakedBone bone : model.bakedBones) {
             for (GeoModel.BakedCube cube : bone.cubes) vertices += cube.quads.size() * 4L;

@@ -42,6 +42,17 @@ public final class PreparedModelMesh {
         return vertexCount == 0;
     }
 
+    static PreparedModelMesh copyNative(java.nio.ByteBuffer source, int start, int capacity, int count,
+                                       int overlay, float r, float g, float b, float a) {
+        if (count < 0 || count > capacity || count % 4 != 0) throw new IllegalArgumentException("Invalid native vertex count");
+        float[] vertices = new float[Math.multiplyExact(count, 8)];
+        int[] lights = new int[count];
+        boolean[] cullable = new boolean[count / 4];
+        com.elfmcys.yesstevemodel.client.nativecpu.NativeModelBridge.copyMesh(
+                source, start, capacity, vertices, lights, cullable);
+        return new PreparedModelMesh(count == 0 ? List.of() : List.of(new Chunk(vertices, lights, cullable)), overlay, r, g, b, a);
+    }
+
     public int vertexCount() {
         return vertexCount;
     }

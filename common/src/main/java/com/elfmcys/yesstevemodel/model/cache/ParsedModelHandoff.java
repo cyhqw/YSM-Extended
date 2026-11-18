@@ -25,6 +25,11 @@ public final class ParsedModelHandoff {
     public synchronized void offer(String modelId, ModelCacheStore.Reference source, RawYsmModel raw, int serializedBytes) {
         if (!modelId.equals(requestedId)) return;
         cacheFile = source.file().toAbsolutePath().normalize();
+        if (raw.preprocessed != null) {
+            // Native outputs and their budget stay in the originating worker's handoff.
+            model = null;
+            return;
+        }
         model = (long) serializedBytes * 4 <= maxEstimatedBytes && cacheEquivalent(raw) ? normalizedView(raw) : null;
     }
 
@@ -98,6 +103,7 @@ public final class ParsedModelHandoff {
     private static RawYsmModel normalizedView(RawYsmModel raw) {
         RawYsmModel view = new RawYsmModel();
         view.modelId = raw.modelId;
+        view.javaCpuOnly = raw.javaCpuOnly;
         view.formatVersion = 32;
         view.metadata = raw.metadata;
         view.properties = normalizedProperties(raw.properties);

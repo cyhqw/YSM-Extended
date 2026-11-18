@@ -1,0 +1,11 @@
+[package]
+name = "ysm-model-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = { version = "=1.0.145", features = ["preserve_order", "arbitrary_precision"] }
+zstd = { version = "=0.13.3", default-features = false }
+sha2 = "=0.10.9"
+

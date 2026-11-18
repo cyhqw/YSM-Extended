@@ -3,6 +3,8 @@ package com.elfmcys.yesstevemodel.resource.pojo;
 import java.util.*;
 
 public class RawYsmModel {
+    public transient boolean javaCpuOnly;
+    public transient com.elfmcys.yesstevemodel.resource.PreprocessedModel preprocessed;
     public String modelId;
     public int formatVersion;
     public RawMetadata metadata = new RawMetadata();
@@ -39,6 +41,12 @@ public class RawYsmModel {
     }
 
     public static class RawGeometry {
+        public transient String legacyMetadata;
+        public transient int[] parentIndices;
+        public transient int[] partMasks;
+        public transient int[] calculationOrder;
+        public transient int[] boneCubeCounts;
+        public transient int[] cubeFaceCounts;
         public int modelType; // 1=main, 2=arm, 3=arrow
         public String identifier = "";
         public String sha256 = "";
@@ -66,6 +74,21 @@ public class RawYsmModel {
     }
 
     public static class RawCube {
+        /** Continuous normal + four xyz/uv vertices (23 floats per face), supplied by preprocessing. */
+        public transient float[] packedFaces;
+        public int faceCount() { return packedFaces == null ? faces.size() : packedFaces.length / 23; }
+        public void materializeFaces() {
+            if (packedFaces == null) return;
+            for (int offset = 0; offset < packedFaces.length; offset += 23) {
+                RawFace face = new RawFace(); System.arraycopy(packedFaces, offset, face.normal, 0, 3);
+                for (int v = 0; v < 4; v++) {
+                    System.arraycopy(packedFaces, offset + 3 + v * 5, face.positions[v], 0, 3);
+                    face.u[v] = packedFaces[offset + 6 + v * 5]; face.v[v] = packedFaces[offset + 7 + v * 5];
+                }
+                faces.add(face);
+            }
+            packedFaces = null;
+        }
         public List<RawFace> faces = new ArrayList<>();
         // 作用暫時不明確，且通常為0
         public int unkInt1, unkInt2, unkInt3;
@@ -79,6 +102,25 @@ public class RawYsmModel {
     }
 
     public static class RawAnimationFile {
+        public transient com.elfmcys.yesstevemodel.resource.PreprocessedAnimation preprocessed;
+        private transient java.util.function.Supplier<RawAnimationFile> rawSource;
+        public transient boolean rawFramesPending;
+
+        /** Runtime tables omit keyframes that their prepared intervals already represent. */
+        public synchronized void deferRaw(java.util.function.Supplier<RawAnimationFile> source) {
+            rawSource = Objects.requireNonNull(source);
+            rawFramesPending = true;
+        }
+
+        /** Java fallback and serializers restore original keyframes only when needed. */
+        public synchronized void ensureRaw() {
+            if (!rawFramesPending) return;
+            if (rawSource == null) throw new IllegalStateException("Runtime animation has no source keyframes");
+            RawAnimationFile source = Objects.requireNonNull(rawSource.get());
+            animations = source.animations;
+            rawSource = null;
+            rawFramesPending = false;
+        }
         // 1 - main -> animation-main
         // 2 - arm -> animation-arm
         // 3 - extra -> animation-extra
@@ -122,9 +164,24 @@ public class RawYsmModel {
     public static class RawKeyframe {
         public float timestamp;
         public int interpolationMode; // 0: linear, 1: catmullrom
-        public Object[] postData = new Object[3];
-        public Object[] preData = new Object[3];
+        public Object[] postData;
+        public Object[] preData;
         public boolean hasPreData;
+
+        public RawKeyframe() {
+            postData = new Object[3];
+            preData = new Object[3];
+        }
+
+        /** Takes the vectors already decoded by a reader without allocating replacements. */
+        public RawKeyframe(float timestamp, int interpolationMode, Object[] preData, Object[] postData,
+                           boolean hasPreData) {
+            this.timestamp = timestamp;
+            this.interpolationMode = interpolationMode;
+            this.preData = preData;
+            this.postData = postData;
+            this.hasPreData = hasPreData;
+        }
     }
 
     public static class RawTimelineEvent {

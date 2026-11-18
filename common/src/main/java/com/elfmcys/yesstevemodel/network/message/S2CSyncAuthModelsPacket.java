@@ -45,11 +45,18 @@ public class S2CSyncAuthModelsPacket {
 
     @Environment(EnvType.CLIENT)
     public static void handleCapability(S2CSyncAuthModelsPacket message) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) {
-            AuthModelsCapability.get(minecraft.player).ifPresent(cap -> {
-                cap.setAuthModels(message.authModels);
-            });
+        ClientHandler.handle(message);
+    }
+
+    @Environment(EnvType.CLIENT)
+    private static final class ClientHandler {
+        private static void handle(S2CSyncAuthModelsPacket message) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null) {
+                AuthModelsCapability.get(minecraft.player).ifPresent(cap -> {
+                    cap.setAuthModels(message.authModels);
+                });
+            }
         }
     }
 }

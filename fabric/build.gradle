@@ -32,9 +32,12 @@ dependencies {
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
     classpath += sourceSets.main.compileClasspath
 }
+loom.runs.configureEach { vmArgs '--enable-native-access=ALL-UNNAMED' }
 processResources {
+    dependsOn ':common:stageModelCpuNative'
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand version: project.version }
     from(project(':common').sourceSets.main.resources)

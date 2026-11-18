@@ -8,6 +8,7 @@ out/
 bin/
 gen/
 /target/
+/native/target/
 /dist/
 .gradle-user-home/
 .gradletasknamecache

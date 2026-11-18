@@ -12,11 +12,12 @@ import java.util.*;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/** Borrows the loader's resource filesystem; model workers must never close it. */
+/** Shares resource filesystems for the mod lifetime; model workers must never close them. */
 public final class BuiltinModelSource {
     private static final String PREFIX = "assets/yes_steve_model/builtin/";
     private static final Map<Path, ModelSourceScanner.SourceScan> PACKAGED_SCANS = new HashMap<>();
     private static final Set<Path> MIGRATED_DIRECTORIES = new HashSet<>();
+    private static final Map<Path, FileSystem> RESOURCE_ARCHIVES = new HashMap<>();
     private final Path root;
     private final Path blacklist;
     private final List<Pattern> rules;
@@ -30,8 +31,21 @@ public final class BuiltinModelSource {
     }
 
     public static Path resourceRoot() throws IOException {
-        Path root = Platform.getMod(YesSteveModel.MOD_ID).findResource("assets", YesSteveModel.MOD_ID, "builtin")
-                .orElseThrow(() -> new IOException("Builtin model resources are missing"));
+        var mod = Platform.getMod(YesSteveModel.MOD_ID);
+        Path root = mod.findResource("assets", YesSteveModel.MOD_ID, "builtin").orElse(null);
+        if (root == null) {
+            // NeoForge 26.2 exposes the physical JAR path, which Architectury's path.resolve cannot traverse.
+            Path archive = mod.getFilePaths().stream().filter(Files::isRegularFile).findFirst()
+                    .orElseThrow(() -> new IOException("Builtin model resources are missing")).toAbsolutePath().normalize();
+            synchronized (RESOURCE_ARCHIVES) {
+                FileSystem filesystem = RESOURCE_ARCHIVES.get(archive);
+                if (filesystem == null) {
+                    filesystem = FileSystems.newFileSystem(archive, Map.of());
+                    RESOURCE_ARCHIVES.put(archive, filesystem);
+                }
+                root = filesystem.getPath("/assets/" + YesSteveModel.MOD_ID + "/builtin");
+            }
+        }
         if (!Files.isDirectory(root)) throw new IOException("Invalid builtin resource root: " + root);
         return root.toAbsolutePath().normalize();
     }

@@ -11,6 +11,12 @@ public final class StandardZstdCodec {
     }
 
     public static byte[] compress(byte[] input, int offset, int length) {
+        java.util.Objects.checkFromIndexSize(offset, length, input.length);
+        var preprocessing = com.elfmcys.yesstevemodel.resource.ModelPreprocessing.CURRENT.get();
+        if (preprocessing != null && preprocessing.allowNative()) {
+            byte[] compressed = preprocessing.compressCacheBody(input, offset, length);
+            if (compressed != null) return compressed;
+        }
         return ZstdUtil.compressStandard(input, offset, length, 3);
     }
 

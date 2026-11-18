@@ -4,6 +4,8 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class GeneralConfig {
 
+    public static ModConfigSpec.ConfigValue<java.util.List<? extends String>> DISABLED_MODELS;
+
     public static ModConfigSpec.BooleanValue DISCLAIMER_SHOW;
 
     public static ModConfigSpec.BooleanValue PRINT_ANIMATION_ROULETTE_MSG;
@@ -31,6 +33,8 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue PARCOOL;
 
     public static ModConfigSpec.BooleanValue LAZY_MODEL_LOADING;
+
+    public static ModConfigSpec.ConfigValue<String> MODEL_CPU_BACKEND;
 
     public static ModConfigSpec.IntValue MODEL_DECOMPRESSION_LIMIT_MIB;
 
@@ -77,6 +81,20 @@ public class GeneralConfig {
         return ROULETTE_MODE.get() == RouletteMode.MODERN && ROULETTE_SETTINGS_MODE.get() == RouletteSettingsMode.MODERN;
     }
 
+    public static boolean canDisableModel(String id) {
+        return id != null && !id.isBlank() && !"default".equals(id);
+    }
+
+    /** Shared by the client and its integrated server; never contains the required default model. */
+    public static java.util.List<? extends String> disabledModels() {
+        return DISABLED_MODELS == null ? java.util.List.of()
+                : DISABLED_MODELS.get().stream().filter(GeneralConfig::canDisableModel).toList();
+    }
+
+    public static boolean isModelDisabled(String id) {
+        return canDisableModel(id) && DISABLED_MODELS != null && DISABLED_MODELS.get().contains(id);
+    }
+
     public static ModConfigSpec buildSpec() {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         defineGeneral(builder);
@@ -87,6 +105,10 @@ public class GeneralConfig {
 
     public static void defineGeneral(ModConfigSpec.Builder builder) {
         builder.push("general");
+        builder.comment("Model IDs disabled on this client and its integrated server, including builtin, custom and server models.",
+                "Disabled models use vanilla rendering and skip model loading. The required default model cannot be disabled.");
+        DISABLED_MODELS = builder.defineListAllowEmpty("DisabledModels", java.util.List.of(),
+                () -> "", value -> value instanceof String id && canDisableModel(id));
         builder.comment("Whether to display disclaimer GUI");
         DISCLAIMER_SHOW = builder.define("DisclaimerShow", true);
         builder.comment("Whether to print animation roulette play message");
@@ -106,6 +128,8 @@ public class GeneralConfig {
         builder.comment("If rendering errors occur, try turning on this.");
         USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
         LAZY_MODEL_LOADING = builder.define("LazyModelLoading", true);
+        builder.comment("Model CPU backend: auto prefers Rust on supported platforms; java uses the compatibility path.");
+        MODEL_CPU_BACKEND = builder.define("ModelCpuBackend", "auto", value -> "auto".equals(value) || "java".equals(value));
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one quarter of the JVM maximum heap.");
         MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 512, 1, 2047);
         builder.comment("Sample certified numeric rotation-only offscreen player poses at 10 Hz after two unseen frames.",

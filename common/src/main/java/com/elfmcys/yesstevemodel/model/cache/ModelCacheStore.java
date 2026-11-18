@@ -57,6 +57,7 @@ public final class ModelCacheStore {
         Reference resolved = resolve(source);
         if (!resolved.legacy()) {
             try { return decode(readBounded(resolved.file()), objectName(resolved)); }
+            catch (java.util.concurrent.CancellationException cancelled) { throw cancelled; }
             catch (Exception error) {
                 // A broken optional migration must not strand a still valid legacy source.
                 if (!source.legacy()) throw error;
@@ -72,6 +73,9 @@ public final class ModelCacheStore {
         try {
             Reference migrated = write(payload);
             writeAtomic(migration, objectName(migrated).getBytes(StandardCharsets.US_ASCII));
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            payload.close();
+            throw cancelled;
         } catch (IOException | RuntimeException error) {
             // Migration is optional; the successfully read legacy model remains usable.
         }
@@ -86,19 +90,23 @@ public final class ModelCacheStore {
     }
 
     public Reference write(YsmCrypt.CachePayload payload) throws IOException {
-        String name = contentId(payload);
+        var prepared = payload.preprocessed();
+        var encoded = prepared == null ? null : prepared.compressedCache();
+        long rawLength = encoded == null ? payload.data().length : encoded.rawLength();
+        DecompressionBudget.shared().checkModelSize(rawLength);
+        String name = encoded == null ? contentId(payload) : encoded.contentId();
         Reference target = object(name);
         if (Files.isRegularFile(target.file())) {
             try {
                 Header existing = verifyHeader(target);
                 if (existing.version() == VERSION && existing.format() == payload.formatVersion()
-                        && existing.rawLength() == payload.data().length) return target;
+                        && existing.rawLength() == rawLength) return target;
             } catch (Exception ignored) { }
         }
-        byte[] compressed = StandardZstdCodec.compress(payload.data());
+        byte[] compressed = encoded == null ? StandardZstdCodec.compress(payload.data()) : encoded.frame();
         ByteBuffer output = ByteBuffer.allocate(HEADER).order(ByteOrder.BIG_ENDIAN);
         output.putLong(MAGIC).putInt(VERSION).putInt(payload.formatVersion());
-        output.putLong(payload.data().length).putLong(compressed.length);
+        output.putLong(rawLength).putLong(compressed.length);
         MessageDigest checksum = sha256();
         checksum.update(output.array(), 0, HEADER - 32);
         output.put(checksum.digest(compressed));
@@ -218,6 +226,19 @@ public final class ModelCacheStore {
 
     private static YsmCrypt.CachePayload decode(byte[] bytes, String expectedContentId, boolean waitForBudget) throws IOException {
         Header header = validate(bytes);
+        var preprocessing = com.elfmcys.yesstevemodel.resource.ModelPreprocessing.CURRENT.get();
+        if (waitForBudget && preprocessing != null && preprocessing.allowNative()) {
+            var body = new com.elfmcys.yesstevemodel.resource.CompressedModelInput(bytes, HEADER, header.compressedLength(),
+                    com.elfmcys.yesstevemodel.resource.CompressedModelInput.Compression.ZSTD, header.format(), false,
+                    com.elfmcys.yesstevemodel.resource.CompressedModelInput.Footer.CACHE, header.rawLength());
+            var prepared = preprocessing.model(body, header.format() != 32);
+            if (prepared != null) {
+                if (!expectedContentId.equals(prepared.sourceContentId())) {
+                    throw new IOException("Internal cache content identity mismatch");
+                }
+                return new YsmCrypt.CachePayload(prepared);
+            }
+        }
         ModelPayload decoded = waitForBudget
                 ? StandardZstdCodec.decompress(bytes, HEADER, header.compressedLength(), header.rawLength())
                 : StandardZstdCodec.decompressIfBudgetAvailable(bytes, HEADER, header.compressedLength(), header.rawLength());

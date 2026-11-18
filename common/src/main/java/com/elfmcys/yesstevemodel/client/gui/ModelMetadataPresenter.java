@@ -29,10 +29,13 @@ public class ModelMetadataPresenter {
     public static final String DEFAULT_LOCALE = "en_us";
 
     public static String getLocalizedString(ModelPackData modelPackData, String key, @Nullable String defaultValue) {
+        return getLocalizedStringForLocale(modelPackData, Minecraft.getInstance().getLanguageManager().getSelected(), key, defaultValue);
+    }
+
+    public static String getLocalizedStringForLocale(ModelPackData modelPackData, String selectedLocale, String key, @Nullable String defaultValue) {
         if (defaultValue == null) {
             defaultValue = StringPool.EMPTY;
         }
-        String selectedLocale = Minecraft.getInstance().getLanguageManager().getSelected();
         Map<String, Map<String, String>> translations = modelPackData.getTranslations();
 
         if (translations == null || translations.isEmpty()) {

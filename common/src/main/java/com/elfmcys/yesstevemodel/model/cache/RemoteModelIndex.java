@@ -8,8 +8,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -25,8 +27,13 @@ public final class RemoteModelIndex {
         public String object;
         public int format;
         public ModelMetadataSnapshot metadata;
+        public List<String> modelIds;
         public Entry(String object, int format, ModelMetadataSnapshot metadata) {
             this.object = object; this.format = format; this.metadata = metadata;
+        }
+        public Entry(String object, int format, ModelMetadataSnapshot metadata, List<String> modelIds) {
+            this(object, format, metadata);
+            this.modelIds = List.copyOf(modelIds);
         }
     }
     private static final class Catalog {
@@ -48,9 +55,31 @@ public final class RemoteModelIndex {
     public void put(UUID hash, int format, Entry entry) { catalog.models.put(hash + ":" + format, entry); }
     public void remove(UUID hash, int format) { catalog.models.remove(hash + ":" + format); }
     public void retain(Map<UUID, Integer> currentModels) {
+        retain(currentModels, Set.of());
+    }
+    public void rememberModelIds(UUID hash, int format, List<String> ids) {
+        rememberModelIds(hash, format, ids, Set.of());
+    }
+    public List<String> rememberModelIds(UUID hash, int format, List<String> ids, Set<String> disabledIds) {
+        Entry entry = get(hash, format);
+        Set<String> remembered = new LinkedHashSet<>(ids);
+        // The integrated server hides disabled aliases; their cache association must survive later catalogs.
+        if (entry != null && entry.modelIds != null)
+            for (String id : entry.modelIds) if (disabledIds.contains(id)) remembered.add(id);
+        List<String> result = List.copyOf(remembered);
+        if (entry != null) entry.modelIds = result;
+        return result;
+    }
+    public void retain(Map<UUID, Integer> currentModels, Set<String> disabledIds) {
         Set<String> keys = currentModels.entrySet().stream()
                 .map(entry -> entry.getKey() + ":" + entry.getValue()).collect(Collectors.toSet());
-        catalog.models.keySet().retainAll(keys);
+        catalog.models.entrySet().removeIf(entry -> {
+            if (keys.contains(entry.getKey())) return false;
+            List<String> ids = entry.getValue().modelIds;
+            // Older indexes cannot identify a now-hidden model. Preserve them while IDs are disabled.
+            if (ids == null || ids.isEmpty()) return disabledIds.isEmpty();
+            return ids.stream().noneMatch(disabledIds::contains);
+        });
     }
     public void save() throws IOException { ModelCacheStore.writeAtomic(file, GSON.toJson(catalog).getBytes(StandardCharsets.UTF_8)); }
 

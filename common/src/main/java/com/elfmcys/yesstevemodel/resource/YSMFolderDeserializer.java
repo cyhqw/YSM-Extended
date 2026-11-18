@@ -5,10 +5,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import org.joml.Matrix3f;
-import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -16,10 +12,7 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -37,6 +30,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
     private final RawYsmModel model;
 
     private final Map<String, byte[]> inMemoryFiles;
+    private Map<String, byte[]> nativeReadCache;
+    private Map<byte[], ImageMeta> nativeImageMetadata;
 
     public YSMFolderDeserializer(Path sourcePath) throws IOException {
         if (!Files.exists(sourcePath)) {
@@ -62,24 +57,26 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     private byte[] readResource(String relativePath) {
         if (relativePath == null || relativePath.isEmpty()) return null;
+        com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint.check();
         try {
             if (relativePath.startsWith("/")) {
                 relativePath = relativePath.substring(1);
             }
             String normalizedPath = relativePath.replace('\\', '/');
-            byte[] data = null;
+            byte[] data = nativeReadCache == null ? null : nativeReadCache.get(normalizedPath);
 
-            if (inMemoryFiles == null) {
+            if (data == null && inMemoryFiles == null) {
                 Path target = rootPath.resolve(relativePath);
                 if (Files.exists(target) && Files.isRegularFile(target)) {
                     data = Files.readAllBytes(target);
                 }
-            } else {
+            } else if (data == null) {
                 data = inMemoryFiles.get(normalizedPath);
             }
 
-            if (data != null && !readFilesMd5Map.containsKey(normalizedPath)) {
-                readFilesMd5Map.put(normalizedPath, md5Hex(data));
+            if (data != null) {
+                if (nativeReadCache != null) nativeReadCache.putIfAbsent(normalizedPath, data);
+                if (!readFilesMd5Map.containsKey(normalizedPath)) readFilesMd5Map.put(normalizedPath, md5Hex(data));
             }
             return data;
 
@@ -90,10 +87,29 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     public RawYsmModel deserialize() {
+        try {
+            return deserializeModel();
+        } finally {
+            nativeReadCache = null;
+            nativeImageMetadata = null;
+        }
+    }
+
+    private RawYsmModel deserializeModel() {
         byte[] ysmJsonBytes = readResource("ysm.json");
+        var preprocessing = ModelPreprocessing.CURRENT.get();
+        if (preprocessing != null && preprocessing.allowNative()) {
+            // Retain these reads through a Java fallback, then release the temporary maps.
+            nativeReadCache = new HashMap<>();
+            nativeImageMetadata = new IdentityHashMap<>();
+            var prepared = preprocessing.resources(resourceAccess(), ysmJsonBytes);
+            if (prepared != null) {
+                finalFolderHash = prepared.catalog().properties.sha256;
+                return prepared.catalog();
+            }
+        }
         if (ysmJsonBytes != null) {  // https://ysm.cfpa.team/wiki/struct/#%E6%96%87%E4%BB%B6%E7%9B%AE%E5%BD%95%E7%BB%93%E6%9E%84
-            String jsonStr = new String(ysmJsonBytes, StandardCharsets.UTF_8);
-            JsonObject ysmJson = JsonParser.parseString(jsonStr).getAsJsonObject();
+            JsonObject ysmJson = parseJson(ysmJsonBytes);
             parseYsmJson(ysmJson);
         } else parseLegacyFormat();
 
@@ -103,7 +119,44 @@ public class YSMFolderDeserializer implements AutoCloseable {
         model.properties.sha256 = finalFolderHash;
 
         model.footer.version = 65535;
+        if (preprocessing != null) model.javaCpuOnly = !preprocessing.allowNative();
         return model;
+    }
+
+    private ModelPreprocessing.Resources resourceAccess() {
+        List<String> names;
+        if (inMemoryFiles != null) names = new ArrayList<>(inMemoryFiles.keySet());
+        else {
+            try (Stream<Path> files = Files.walk(rootPath)) {
+                names = files.filter(Files::isRegularFile).map(path -> rootPath.relativize(path).toString().replace('\\', '/')).toList();
+            } catch (IOException error) {
+                throw new java.io.UncheckedIOException("Failed to enumerate model resources", error);
+            }
+        }
+        List<String> resourceNames = names;
+        return new ModelPreprocessing.Resources() {
+            @Override public List<String> names() { return resourceNames; }
+            @Override public byte[] read(String path) { return readResource(path); }
+            @Override public byte[] global(String path) {
+                // Legacy memory archives historically hash only explicitly referenced resources.
+                return inMemoryFiles == null ? readResource(path) : inMemoryFiles.get(path);
+            }
+            @Override public int[] imageMetadata(byte[] data, String path) {
+                ImageMeta metadata = parseImageMeta(data, path);
+                return new int[]{metadata.width(), metadata.height(), metadata.format()};
+            }
+            @Override public String finishHash() {
+                if (inMemoryFiles == null) {
+                    byte[] buffer = new byte[8192];
+                    for (String path : resourceNames) {
+                        com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint.check();
+                        if (!readFilesMd5Map.containsKey(path)) hashUnreferencedFile(path, rootPath.resolve(path), buffer);
+                    }
+                }
+                finalFolderHash = calculateFinalFolderHash();
+                return finalFolderHash;
+            }
+        };
     }
 
     @Override
@@ -345,9 +398,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
             for (Map.Entry<String, JsonElement> entry : animObj.entrySet()) {
                 byte[] animData = readResource(entry.getValue().getAsString());
                 if (animData != null) {
-                    RawYsmModel.RawAnimationFile raf = parseAnimations(animData);
-                    raf.fileHash = sha256Hex(animData);
-                    raf.animType = getAnimTypeFromKey(entry.getKey());
+                    RawYsmModel.RawAnimationFile raf = parseAnimations(animData, getAnimTypeFromKey(entry.getKey()));
                     model.mainEntity.animationFiles.put(entry.getKey(), raf);
                 }
             }
@@ -361,7 +412,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
                     RawYsmModel.RawAnimationControllerFile acFile = new RawYsmModel.RawAnimationControllerFile();
                     acFile.name = extractFileName(acPath);
                     acFile.hash = acHash;
-                    parseAnimationControllers(acData, acFile.controllers);
+                    acFile.controllers = FolderAnimationParser.parseControllers(parseJson(acData));
                     model.mainEntity.animationControllerFiles.add(acFile);
                 }
             }
@@ -479,9 +530,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         if (item.has("animation")) {
             byte[] animData = readResource(item.get("animation").getAsString());
             if (animData != null) {
-                RawYsmModel.RawAnimationFile raf = parseAnimations(animData);
-                raf.fileHash = sha256Hex(animData);
-                raf.animType = getAnimTypeFromKey("extra");
+                RawYsmModel.RawAnimationFile raf = parseAnimations(animData, getAnimTypeFromKey("extra"));
                 sub.animationFiles.put("sub_anim", raf);
             }
         }
@@ -494,7 +543,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
                 RawYsmModel.RawAnimationControllerFile acFile = new RawYsmModel.RawAnimationControllerFile();
                 acFile.name = extractFileName(acPath);
                 acFile.hash = acHash;
-                parseAnimationControllers(acData, acFile.controllers);
+                acFile.controllers = FolderAnimationParser.parseControllers(parseJson(acData));
                 sub.animationControllerFiles.add(acFile);
             }
         }
@@ -502,427 +551,36 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     private RawYsmModel.RawGeometry parseGeometry(byte[] data, int modelType) {
-        String json = new String(data, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        JsonArray geometries = root.has("minecraft:geometry") ? root.getAsJsonArray("minecraft:geometry") : null;
-        if (geometries == null || geometries.isEmpty()) return new RawYsmModel.RawGeometry();
-
-        JsonObject geoObj = geometries.get(0).getAsJsonObject();
-        RawYsmModel.RawGeometry geo = new RawYsmModel.RawGeometry();
-        geo.sha256 = sha256Hex(data);
-
-        geo.modelType = modelType;
-        geo.unkFloat1 = 0.7f;
-        geo.unkFloat2 = 0.7f;
-
-        if (geoObj.has("description")) {
-            JsonObject desc = geoObj.getAsJsonObject("description");
-            geo.identifier = getStr(desc, "identifier", "");
-            geo.textureWidth = (float) getDouble(desc, "texture_width", 64.0);
-            geo.textureHeight = (float) getDouble(desc, "texture_height", 64.0);
-            geo.visibleBoundsWidth = (float) getDouble(desc, "visible_bounds_width", 0);
-            geo.visibleBoundsHeight = (float) getDouble(desc, "visible_bounds_height", 0);
-            if (desc.has("visible_bounds_offset") && desc.get("visible_bounds_offset").isJsonArray()) {
-                JsonArray offsetArr = desc.getAsJsonArray("visible_bounds_offset");
-                geo.visibleBoundsOffset = new float[offsetArr.size()];
-                for (int i = 0; i < offsetArr.size(); i++) geo.visibleBoundsOffset[i] = offsetArr.get(i).getAsFloat();
-            } else {
-                geo.visibleBoundsOffset = new float[0];
-            }
-
-            if (modelType == 1 && desc.has("ysm_extra_info")) { // legacy
-                parseLegacyMetadata(desc.getAsJsonObject("ysm_extra_info"), false);
+        var preprocessing = ModelPreprocessing.CURRENT.get();
+        if (preprocessing != null) {
+            var geometry = preprocessing.geometry(data, modelType, sha256Hex(data));
+            if (geometry != null) {
+                if (geometry.legacyMetadata != null && !geometry.legacyMetadata.isEmpty()) {
+                    parseLegacyMetadata(JsonParser.parseString(geometry.legacyMetadata).getAsJsonObject(), false);
+                }
+                return geometry;
             }
         }
-
-        if (geoObj.has("bones") && geoObj.get("bones").isJsonArray()) {
-            for (JsonElement boneElem : geoObj.getAsJsonArray("bones")) {
-                if (!boneElem.isJsonObject()) continue;
-                JsonObject bObj = boneElem.getAsJsonObject();
-                RawYsmModel.RawBone bone = new RawYsmModel.RawBone();
-                bone.name = getStr(bObj, "name", "");
-                bone.parentName = getStr(bObj, "parent", "");
-
-                if (bObj.has("pivot")) {
-                    JsonArray pivot = bObj.getAsJsonArray("pivot");
-                    bone.pivot = new float[]{-pivot.get(0).getAsFloat(), pivot.get(1).getAsFloat(), pivot.get(2).getAsFloat()};
-                }
-                if (bObj.has("rotation")) {
-                    JsonArray rot = bObj.getAsJsonArray("rotation");
-                    bone.rotation = new float[]{(float) -Math.toRadians(rot.get(0).getAsFloat()), (float) -Math.toRadians(rot.get(1).getAsFloat()), (float) Math.toRadians(rot.get(2).getAsFloat())};
-                }
-
-                float boneInflate = (float) getDouble(bObj, "inflate", 0.0);
-                boolean boneMirror = getBool(bObj, "mirror", false);
-
-                if (bObj.has("cubes") && bObj.get("cubes").isJsonArray()) {
-                    for (JsonElement cElem : bObj.getAsJsonArray("cubes")) {
-                        if (!cElem.isJsonObject()) continue;
-                        JsonObject cObj = cElem.getAsJsonObject();
-                        RawYsmModel.RawCube cube = new RawYsmModel.RawCube();
-
-                        float inflate = cObj.has("inflate") ? cObj.get("inflate").getAsFloat() : boneInflate;
-                        boolean mirror = cObj.has("mirror") ? cObj.get("mirror").getAsBoolean() : boneMirror;
-
-                        float[] origin = getFloatArray(cObj, "origin", 3);
-                        float[] size = getFloatArray(cObj, "size", 3);
-
-                        float cx = -origin[0] - size[0] - inflate;
-                        float cy = origin[1] - inflate;
-                        float cz = origin[2] - inflate;
-                        float cw = size[0] + inflate * 2;
-                        float ch = size[1] + inflate * 2;
-                        float cd = size[2] + inflate * 2;
-
-                        Matrix4f cubeBakeMat = new Matrix4f();
-                        if (cObj.has("rotation") || cObj.has("pivot")) {
-                            float[] cpvt = getFloatArray(cObj, "pivot", 3);
-                            float[] crot = getFloatArray(cObj, "rotation", 3);
-                            cubeBakeMat.translate(-cpvt[0] / 16f, cpvt[1] / 16f, cpvt[2] / 16f);
-                            cubeBakeMat.rotateZ((float) Math.toRadians(crot[2]));
-                            cubeBakeMat.rotateY((float) -Math.toRadians(crot[1]));
-                            cubeBakeMat.rotateX((float) -Math.toRadians(crot[0]));
-                            cubeBakeMat.translate(cpvt[0] / 16f, -cpvt[1] / 16f, -cpvt[2] / 16f);
-                        }
-                        Matrix3f cubeNormalMat = new Matrix3f();
-                        cubeBakeMat.normal(cubeNormalMat);
-
-                        if (cObj.has("uv")) {
-                            JsonElement uvElem = cObj.get("uv");
-                            if (uvElem.isJsonObject()) {
-                                JsonObject uvObj = uvElem.getAsJsonObject();
-                                bakeFaceToRaw(cube, uvObj, "north", "north", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, -1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "south", "south", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, 1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "east", mirror ? "west" : "east", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "west", mirror ? "east" : "west", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(-1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "up", "up", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 1, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "down", "down", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, -1, 0), cubeBakeMat, cubeNormalMat);
-                            } else if (uvElem.isJsonArray()) {
-                                JsonArray uvArr = uvElem.getAsJsonArray();
-                                float uvX = uvArr.get(0).getAsFloat();
-                                float uvY = uvArr.get(1).getAsFloat();
-                                float dx = (float) Math.floor(size[0]);
-                                float dy = (float) Math.floor(size[1]);
-                                float dz = (float) Math.floor(size[2]);
-
-                                JsonObject fakeUvObj = new JsonObject();
-                                fakeUvObj.add("north", createFaceUVNode(uvX + dz, uvY + dz, dx, dy));
-                                fakeUvObj.add("south", createFaceUVNode(uvX + dz + dx + dz, uvY + dz, dx, dy));
-                                fakeUvObj.add("east", createFaceUVNode(uvX, uvY + dz, dz, dy));
-                                fakeUvObj.add("west", createFaceUVNode(uvX + dz + dx, uvY + dz, dz, dy));
-                                fakeUvObj.add("up", createFaceUVNode(uvX + dz, uvY, dx, dz));
-                                fakeUvObj.add("down", createFaceUVNode(uvX + dz + dx, uvY + dz, dx, -dz));
-
-                                bakeFaceToRaw(cube, fakeUvObj, "north", "north", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, -1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "south", "south", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, 1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "east", mirror ? "west" : "east", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "west", mirror ? "east" : "west", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(-1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "up", "up", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 1, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "down", "down", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, -1, 0), cubeBakeMat, cubeNormalMat);
-                            }
-                        }
-                        bone.cubes.add(cube);
-                    }
-                }
-                geo.bones.add(bone);
-            }
-        }
-        return geo;
+        var parsed = FolderGeometryParser.parse(parseJson(data), modelType, sha256Hex(data));
+        parseLegacyMetadata(parsed.legacyMetadata(), false);
+        return parsed.geometry();
     }
 
-    private void bakeFaceToRaw(RawYsmModel.RawCube cube, JsonObject uvObj, String faceType, String uvFaceName, boolean mirror, float x, float y, float z, float w, float h, float d, float tw, float th, Vector3f rawNormal, Matrix4f cubeBakeMat, Matrix3f cubeNormalMat) {
-        if (!uvObj.has(uvFaceName)) return;
-        JsonObject faceData = uvObj.getAsJsonObject(uvFaceName);
-        float[] uv = getFloatArray(faceData, "uv", 2);
-        float[] uvSize = getFloatArray(faceData, "uv_size", 2);
-
-        float u0 = uv[0] / tw;
-        float v0 = uv[1] / th;
-        float u1 = (uv[0] + uvSize[0]) / tw;
-        float v1 = (uv[1] + uvSize[1]) / th;
-
-        if (!mirror) {
-            float temp = u0; u0 = u1; u1 = temp;
+    private RawYsmModel.RawAnimationFile parseAnimations(byte[] data, int type) {
+        String hash = sha256Hex(data);
+        var preprocessing = ModelPreprocessing.CURRENT.get();
+        if (preprocessing != null && preprocessing.allowNative()) {
+            var prepared = preprocessing.animations(data, type, hash);
+            if (prepared != null) return prepared;
         }
-
-        RawYsmModel.RawFace face = new RawYsmModel.RawFace();
-        Vector3f bakedNormal = new Vector3f(rawNormal).mul(cubeNormalMat).normalize();
-        face.normal = new float[]{bakedNormal.x, bakedNormal.y, bakedNormal.z};
-
-        float x1 = x / 16f, x2 = (x + w) / 16f;
-        float y1 = y / 16f, y2 = (y + h) / 16f;
-        float z1 = z / 16f, z2 = (z + d) / 16f;
-
-        Vector3f p1 = new Vector3f(x1, y1, z1);
-        Vector3f p2 = new Vector3f(x1, y1, z2);
-        Vector3f p3 = new Vector3f(x1, y2, z1);
-        Vector3f p4 = new Vector3f(x1, y2, z2);
-        Vector3f p5 = new Vector3f(x2, y1, z1);
-        Vector3f p6 = new Vector3f(x2, y1, z2);
-        Vector3f p7 = new Vector3f(x2, y2, z1);
-        Vector3f p8 = new Vector3f(x2, y2, z2);
-
-        Vector3f[] positions = switch (faceType) {
-            case "west" -> new Vector3f[]{p4, p3, p1, p2};
-            case "east" -> new Vector3f[]{p7, p8, p6, p5};
-            case "north" -> new Vector3f[]{p3, p7, p5, p1};
-            case "south" -> new Vector3f[]{p8, p4, p2, p6};
-            case "up" -> new Vector3f[]{p4, p8, p7, p3};
-            case "down" -> new Vector3f[]{p1, p5, p6, p2};
-            default -> null;
-        };
-
-        Vector4f tempPos = new Vector4f();
-        for (int i = 0; i < 4; i++) {
-            tempPos.set(positions[i].x(), positions[i].y(), positions[i].z(), 1.0f).mul(cubeBakeMat);
-            face.positions[i] = new float[]{tempPos.x(), tempPos.y(), tempPos.z()};
-        }
-
-        face.u = new float[]{u0, u1, u1, u0};
-        face.v = new float[]{v0, v0, v1, v1};
-        cube.faces.add(face);
+        var file = FolderAnimationParser.parseAnimations(parseJson(data));
+        file.animType = type;
+        file.fileHash = hash;
+        return file;
     }
 
-    private JsonObject createFaceUVNode(float u, float v, float w, float h) {
-        JsonObject node = new JsonObject();
-        JsonArray uv = new JsonArray(); uv.add(u); uv.add(v);
-        JsonArray size = new JsonArray(); size.add(w); size.add(h);
-        node.add("uv", uv);
-        node.add("uv_size", size);
-        return node;
-    }
-
-    private RawYsmModel.RawAnimationFile parseAnimations(byte[] data) {
-        String json = new String(data, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-        RawYsmModel.RawAnimationFile raf = new RawYsmModel.RawAnimationFile();
-
-        if (root.has("animations")) {
-            JsonObject anims = root.getAsJsonObject("animations");
-            for (Map.Entry<String, JsonElement> entry : anims.entrySet()) {
-                if (!entry.getValue().isJsonObject()) continue;
-                JsonObject aObj = entry.getValue().getAsJsonObject();
-                RawYsmModel.RawAnimation anim = new RawYsmModel.RawAnimation();
-                anim.name = entry.getKey();
-                anim.length = (float) getDouble(aObj, "animation_length", Float.POSITIVE_INFINITY);
-
-                if (aObj.has("loop")) {
-                    String loopStr = aObj.get("loop").getAsString();
-                    if ("true".equals(loopStr)) anim.loopMode = 1;
-                    else if ("hold_on_last_frame".equals(loopStr)) anim.loopMode = 3;
-                    else anim.loopMode = 0;
-                } else {
-                    anim.loopMode = 2;
-                }
-
-                if (aObj.has("blend_weight")) {
-                    JsonElement bw = aObj.get("blend_weight");
-                    if (bw.isJsonPrimitive() && bw.getAsJsonPrimitive().isNumber()) {
-                        anim.blendWeight = bw.getAsFloat();
-                    } else {
-                        anim.blendWeight = bw.getAsString();
-                    }
-                }
-
-                if (aObj.has("bones") && aObj.get("bones").isJsonObject()) {
-                    JsonObject bonesObj = aObj.getAsJsonObject("bones");
-                    for (Map.Entry<String, JsonElement> bEntry : bonesObj.entrySet()) {
-                        if (!bEntry.getValue().isJsonObject()) continue;
-                        JsonObject bObj = bEntry.getValue().getAsJsonObject();
-                        RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
-                        ba.boneName = bEntry.getKey();
-
-                        parseChannelToKeyframes(bObj, "rotation", ba.rotation);
-                        parseChannelToKeyframes(bObj, "position", ba.position);
-                        parseChannelToKeyframes(bObj, "scale", ba.scale);
-
-                        anim.boneAnimations.add(ba);
-                    }
-                }
-
-                if (aObj.has("timeline") && aObj.get("timeline").isJsonObject()) {
-                    JsonObject tlObj = aObj.getAsJsonObject("timeline");
-                    for (Map.Entry<String, JsonElement> tlEntry : tlObj.entrySet()) {
-                        RawYsmModel.RawTimelineEvent tle = new RawYsmModel.RawTimelineEvent();
-                        tle.timestamp = Float.parseFloat(tlEntry.getKey());
-                        JsonElement val = tlEntry.getValue();
-                        Iterable<JsonElement> arr = val.isJsonArray() ? val.getAsJsonArray() : Collections.singletonList(val);
-                        for (JsonElement e : arr) tle.events.add(e.getAsString());
-                        anim.timelineEvents.add(tle);
-                    }
-                }
-
-                if (aObj.has("sound_effects") && aObj.get("sound_effects").isJsonObject()) {
-                    JsonObject sfxObj = aObj.getAsJsonObject("sound_effects");
-                    for (Map.Entry<String, JsonElement> sfxEntry : sfxObj.entrySet()) {
-                        RawYsmModel.RawSoundEffect sfx = new RawYsmModel.RawSoundEffect();
-                        sfx.timestamp = Float.parseFloat(sfxEntry.getKey());
-                        sfx.effectName = getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
-                        anim.soundEffects.add(sfx);
-                    }
-                }
-
-                raf.animations.put(anim.name, anim);
-            }
-        }
-        return raf;
-    }
-
-    private void parseChannelToKeyframes(JsonObject bObj, String channel, List<RawYsmModel.RawKeyframe> targetList) {
-        if (!bObj.has(channel)) return;
-        JsonElement cElem = bObj.get(channel);
-
-        if (!cElem.isJsonObject()) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = 0.0f;
-            kf.interpolationMode = 0; // linear
-            kf.hasPreData = false;
-            kf.postData = jsonElementToMolangArray(cElem);
-            targetList.add(kf);
-            return;
-        }
-
-        JsonObject kfsObj = cElem.getAsJsonObject();
-        List<Map.Entry<String, JsonElement>> sorted = new ArrayList<>(kfsObj.entrySet());
-        sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
-
-        for (Map.Entry<String, JsonElement> entry : sorted) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = Float.parseFloat(entry.getKey());
-            kf.interpolationMode = 0;
-
-            JsonElement valElem = entry.getValue();
-            if (valElem.isJsonObject()) {
-                JsonObject obj = valElem.getAsJsonObject();
-                if (obj.has("lerp_mode")) {
-                    String lm = obj.get("lerp_mode").getAsString();
-                    if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
-                    else if ("step".equals(lm)) kf.interpolationMode = 1;
-                } else
-                    kf.interpolationMode = 1;
-
-                if (obj.has("pre") && obj.has("post")) {
-                    kf.hasPreData = true;
-                    kf.preData = jsonElementToMolangArray(obj.get("pre"));
-                    kf.postData = jsonElementToMolangArray(obj.get("post"));
-                } else {
-                    kf.hasPreData = false;
-                    kf.postData = jsonElementToMolangArray(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
-                }
-            } else {
-                kf.hasPreData = false;
-                kf.postData = jsonElementToMolangArray(valElem);
-            }
-            targetList.add(kf);
-        }
-    }
-
-    private Object[] jsonElementToMolangArray(JsonElement elem) {
-        Object[] arr = new Object[]{0f, 0f, 0f};
-        if (elem == null || elem.isJsonNull()) return arr;
-
-        if (elem.isJsonArray()) {
-            JsonArray jArr = elem.getAsJsonArray();
-            for (int i = 0; i < Math.min(3, jArr.size()); i++) {
-                JsonElement e = jArr.get(i);
-                if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) arr[i] = e.getAsFloat();
-                else arr[i] = e.getAsString();
-            }
-        } else {
-            Object val;
-            if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber()) val = elem.getAsFloat();
-            else val = elem.getAsString();
-            arr[0] = val; arr[1] = val; arr[2] = val;
-        }
-        return arr;
-    }
-
-    private void parseAnimationControllers(byte[] data, Map<String, RawYsmModel.RawAnimationController> targetMap) {
-        String json = new String(data, StandardCharsets.UTF_8);
-        JsonObject root = JsonParser.parseString(json).getAsJsonObject();
-
-        if (!root.has("animation_controllers")) return;
-        JsonObject acs = root.getAsJsonObject("animation_controllers");
-
-        for (Map.Entry<String, JsonElement> acEntry : acs.entrySet()) {
-            if (!acEntry.getValue().isJsonObject()) continue;
-            JsonObject acObj = acEntry.getValue().getAsJsonObject();
-
-            RawYsmModel.RawAnimationController ac = new RawYsmModel.RawAnimationController();
-            ac.animationName = acEntry.getKey();
-            ac.initialState = getStr(acObj, "initial_state", "default");
-
-            if (acObj.has("states") && acObj.get("states").isJsonObject()) {
-                JsonObject statesObj = acObj.getAsJsonObject("states");
-                for (Map.Entry<String, JsonElement> sEntry : statesObj.entrySet()) {
-                    if (!sEntry.getValue().isJsonObject()) continue;
-                    JsonObject sObj = sEntry.getValue().getAsJsonObject();
-
-                    RawYsmModel.RawControllerState state = new RawYsmModel.RawControllerState();
-                    state.name = sEntry.getKey();
-
-                    if (sObj.has("animations") && sObj.get("animations").isJsonArray()) {
-                        for (JsonElement ae : sObj.getAsJsonArray("animations")) {
-                            if (ae.isJsonPrimitive()) {
-                                state.animations.add(new AbstractMap.SimpleEntry<>(ae.getAsString(), ""));
-                            } else if (ae.isJsonObject()) {
-                                for (Map.Entry<String, JsonElement> objEntry : ae.getAsJsonObject().entrySet()) {
-                                    state.animations.add(new AbstractMap.SimpleEntry<>(objEntry.getKey(), objEntry.getValue().getAsString()));
-                                }
-                            }
-                        }
-                    }
-
-                    if (sObj.has("transitions") && sObj.get("transitions").isJsonArray()) {
-                        for (JsonElement te : sObj.getAsJsonArray("transitions")) {
-                            if (te.isJsonObject()) {
-                                for (Map.Entry<String, JsonElement> objEntry : te.getAsJsonObject().entrySet()) {
-                                    state.transitions.add(new AbstractMap.SimpleEntry<>(objEntry.getKey(), objEntry.getValue().getAsString()));
-                                }
-                            }
-                        }
-                    }
-
-                    if (sObj.has("on_entry") && sObj.get("on_entry").isJsonArray()) {
-                        for (JsonElement oe : sObj.getAsJsonArray("on_entry")) state.onEntry.add(oe.getAsString());
-                    }
-
-                    if (sObj.has("on_exit") && sObj.get("on_exit").isJsonArray()) {
-                        for (JsonElement oe : sObj.getAsJsonArray("on_exit")) state.onExit.add(oe.getAsString());
-                    }
-
-                    if (sObj.has("sound_effects") && sObj.get("sound_effects").isJsonArray()) {
-                        for (JsonElement se : sObj.getAsJsonArray("sound_effects")) {
-                            if (se.isJsonObject()) state.soundEffects.add(getStr(se.getAsJsonObject(), "effect", ""));
-                            else if (se.isJsonPrimitive()) state.soundEffects.add(se.getAsString());
-                        }
-                    }
-
-                    // 规范键名是单数 blend_transition（数字 = 过渡秒数，对象 = 分段线性曲线）。
-                    // YSMParser 之类的解包工具会按 POJO 字段名把曲线导出成复数 blend_transitions，
-                    // 这里一并认下来，否则从解包目录加载时整条混合曲线会被静默丢掉。
-                    JsonElement btElem = sObj.has("blend_transition")
-                            ? sObj.get("blend_transition")
-                            : sObj.get("blend_transitions");
-                    if (btElem != null) {
-                        if (btElem.isJsonPrimitive() && btElem.getAsJsonPrimitive().isNumber()) {
-                            state.blendTransitionValue = btElem.getAsFloat();
-                        } else if (btElem.isJsonObject()) {
-                            for (Map.Entry<String, JsonElement> btEntry : btElem.getAsJsonObject().entrySet()) {
-                                state.blendTransitions.put(Float.parseFloat(btEntry.getKey()), btEntry.getValue().getAsFloat());
-                            }
-                        }
-                    }
-
-                    if (sObj.has("blend_via_shortest_path")) {
-                        state.blendViaShortestPath = sObj.get("blend_via_shortest_path").getAsBoolean();
-                    }
-
-                    ac.states.add(state);
-                }
-            }
-            targetMap.put(ac.animationName, ac);
-        }
+    private static JsonObject parseJson(byte[] data) {
+        return JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
     private void parseGlobalResources() {
@@ -980,8 +638,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
             String locale = relativePath.substring("lang/".length(), relativePath.length() - 5);
             try {
                 String hash = sha256Hex(data);
-                String langJsonStr = new String(data, StandardCharsets.UTF_8);
-                JsonObject langJson = JsonParser.parseString(langJsonStr).getAsJsonObject();
+                JsonObject langJson = parseJson(data);
                 Map<String, String> langMap = new LinkedHashMap<>();
                 for (Map.Entry<String, JsonElement> langEntry : langJson.entrySet()) {
                     if (langEntry.getValue().isJsonPrimitive()) {
@@ -1002,7 +659,17 @@ public class YSMFolderDeserializer implements AutoCloseable {
     private record ImageMeta(int width, int height, int format) {}
 
 
-    private static ImageMeta parseImageMeta(byte[] data, String path) {
+    private ImageMeta parseImageMeta(byte[] data, String path) {
+        if (nativeImageMetadata != null) {
+            ImageMeta cached = nativeImageMetadata.get(data);
+            if (cached != null) return cached;
+        }
+        ImageMeta metadata = inspectImageMeta(data, path);
+        if (nativeImageMetadata != null) nativeImageMetadata.put(data, metadata);
+        return metadata;
+    }
+
+    private static ImageMeta inspectImageMeta(byte[] data, String path) {
         if (data == null || data.length < 8) {
             throw new RuntimeException("Invalid image data. File too small: " + path);
         }
@@ -1103,15 +770,6 @@ public class YSMFolderDeserializer implements AutoCloseable {
         return obj.has(key) ? obj.get(key).getAsDouble() : def;
     }
 
-    private static float[] getFloatArray(JsonObject obj, String key, int size) {
-        float[] result = new float[size];
-        if (obj.has(key)) {
-            JsonArray arr = obj.getAsJsonArray(key);
-            for (int i = 0; i < Math.min(arr.size(), size); i++) result[i] = arr.get(i).getAsFloat();
-        }
-        return result;
-    }
-
     private static String extractFileName(String fullPath) {
         String name = fullPath;
         int lastSlash = name.lastIndexOf('/');
@@ -1194,7 +852,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         byte[] infoData = readResource("info.json");
         if (infoData != null) {
             try {
-                JsonObject infoObj = JsonParser.parseString(new String(infoData, StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject infoObj = parseJson(infoData);
                 parseLegacyMetadata(infoObj, true);
             } catch (Exception e) {
                 System.err.println("Failed to parse info.json");
@@ -1230,11 +888,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
         for (String fileName : animFiles) {
             byte[] animData = readResource(fileName);
             if (animData != null) {
-                RawYsmModel.RawAnimationFile raf = parseAnimations(animData);
-                raf.fileHash = sha256Hex(animData);
-
                 String animKey = fileName.substring(0, fileName.length() - ".animation.json".length());
-                raf.animType = getAnimTypeFromKey(animKey);
+                RawYsmModel.RawAnimationFile raf = parseAnimations(animData, getAnimTypeFromKey(animKey));
                 model.mainEntity.animationFiles.put(animKey, raf);
             }
         }
@@ -1261,9 +916,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
             byte[] arrowAnimData = readResource("arrow.animation.json");
             if (arrowAnimData != null) {
-                RawYsmModel.RawAnimationFile raf = parseAnimations(arrowAnimData);
-                raf.fileHash = sha256Hex(arrowAnimData);
-                raf.animType = getAnimTypeFromKey("arrow");
+                RawYsmModel.RawAnimationFile raf = parseAnimations(arrowAnimData, getAnimTypeFromKey("arrow"));
                 arrowSub.animationFiles.put("sub_anim", raf);
             }
 

@@ -53,13 +53,21 @@ public class S2CSetModelAndTexturePacket {
 
     @Environment(EnvType.CLIENT)
     public static void applyOnClient(Entity entity, S2CSetModelAndTexturePacket other) {
-        boolean keepLocalModel = ClientOnlyMode.isForced() && entity == Minecraft.getInstance().player;
-        PlayerCapability.get(entity).ifPresent(cap -> {
-            if (!keepLocalModel) {
-                cap.initModelWithTexture(other.modelId, other.textureId);
-                cap.setForceDisabled(other.disabled);
-            }
-            S2CSyncPlayerStatePacket.handleCapability(entity, other.entityModelSync);
-        });
+        ClientHandler.apply(entity, other);
+    }
+
+    /** Keep client class verification separate from the codec used by dedicated servers. */
+    @Environment(EnvType.CLIENT)
+    private static final class ClientHandler {
+        private static void apply(Entity entity, S2CSetModelAndTexturePacket other) {
+            boolean keepLocalModel = ClientOnlyMode.isForced() && entity == Minecraft.getInstance().player;
+            PlayerCapability.get(entity).ifPresent(cap -> {
+                if (!keepLocalModel) {
+                    cap.initModelWithTexture(other.modelId, other.textureId);
+                    cap.setForceDisabled(other.disabled);
+                }
+                S2CSyncPlayerStatePacket.handleCapability(entity, other.entityModelSync);
+            });
+        }
     }
 }

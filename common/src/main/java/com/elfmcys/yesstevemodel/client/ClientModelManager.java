@@ -2,6 +2,9 @@ package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.ClientModelRequests.PendingModel;
+import com.elfmcys.yesstevemodel.client.ClientModelRequests.Request;
+import com.elfmcys.yesstevemodel.client.ClientModelRequests.Source;
 import com.elfmcys.yesstevemodel.client.gui.IGuiWidget;
 import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
 import com.elfmcys.yesstevemodel.client.model.*;
@@ -9,46 +12,34 @@ import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.model.*;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository.CachedModelSource;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
-import com.elfmcys.yesstevemodel.model.cache.CachedModelReader;
-import com.elfmcys.yesstevemodel.model.ModelLoadResult;
-import com.elfmcys.yesstevemodel.model.format.ServerModelData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
 import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
-import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import com.elfmcys.yesstevemodel.util.YSMThreadPool;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import com.mojang.blaze3d.systems.RenderSystem;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.tuple.Pair;
 import org.apache.logging.log4j.message.StringFormattedMessage;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.security.YsmCrypt;
-import com.elfmcys.yesstevemodel.security.YsmCrypt.CachePayload;
 
 import java.nio.ByteBuffer;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -57,10 +48,7 @@ import java.util.function.BiConsumer;
 @Environment(EnvType.CLIENT)
 public class ClientModelManager {
 
-    private static final int MODEL_PARSE_WORKERS = modelParseParallelism();
-    private static final PriorityModelLoader modelLoader = new PriorityModelLoader(MODEL_PARSE_WORKERS);
     private static volatile Map<String, ModelCatalogEntry> catalogEntries = Map.of();
-    private static final Map<String, ModelRequest> requests = new ConcurrentHashMap<>();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
     private static final Map<String, Long> usedModels = new HashMap<>();
     private static volatile String confirmedModelId;
@@ -68,24 +56,6 @@ public class ClientModelManager {
     private static String switchingModelId;
     private static String switchingTexture;
 
-    private static final class ModelRequest {
-        final String id;
-        final LazyModelSource source;
-        final int generation = modelLoadGeneration.get();
-        final long session = currentSession();
-        final long started = System.nanoTime();
-        volatile ModelLoadPriority priority;
-        volatile PriorityModelLoader.Job job;
-        volatile CachedModelSource resolved;
-        ModelRequest(String id, LazyModelSource source, ModelLoadPriority priority) {
-            this.id = id; this.source = source; this.priority = priority;
-        }
-        boolean validSource() {
-            return generation == modelLoadGeneration.get() && session == currentSession() && lazyModelSources.get(id) == source;
-        }
-        boolean current() { return validSource() && requests.get(id) == this; }
-    }
-    private static final AtomicInteger modelLoadGeneration = new AtomicInteger();
     private static final AtomicLong clientSession = new AtomicLong();
     private static final AtomicReference<CatalogLoad> activeCatalogLoad = new AtomicReference<>();
     private static final AtomicBoolean catalogPrewarmStarted = new AtomicBoolean();
@@ -102,27 +72,21 @@ public class ClientModelManager {
     private static volatile CompletableFuture<ModelAssembly> defaultModelPreparation;
     private static IResourceLocatable defaultTexture;
 
-    private static volatile Map<String, ModelAssembly> modelAssemblyMap = Object2ReferenceMaps.emptyMap();
-    private static volatile Map<String, ModelPackData> modelPackMap = new Object2ReferenceOpenHashMap<>();
-    private static final int MAX_LOADED_LOCAL_MODELS = 64;
-    private static final Map<String, LazyModelSource> lazyModelSources = new ConcurrentHashMap<>();
-    private static final Map<String, String> validatedRevisions = new HashMap<>();
-    private static final Set<String> localOnlyModelIds = ConcurrentHashMap.newKeySet();
-    private static final Map<String, String> failedLazyModels = new ConcurrentHashMap<>();
-    private static final LinkedHashMap<String, Boolean> loadedLocalModelAccess = new LinkedHashMap<>(64, 0.75f, true);
-    private static final Object loadedLocalModelAccessLock = new Object();
+    private static final ClientModelResidency residency = new ClientModelResidency();
+    private static final ClientModelRequests loads = new ClientModelRequests(clientSession, residency, catalogExecutor,
+            ClientModelManager::defaultPreparation, new ClientModelRequests.Listener() {
+                @Override public void queued(String id) { setCatalogState(id, ModelCatalogEntry.State.QUEUED); }
+                @Override public void resolved(String id, Source source, CachedModelSource resolved) {
+                    putCatalogEntry(new ModelCatalogEntry(id, source.local(), resolved.model().getLoadedModelData(),
+                            false, ModelCatalogEntry.State.LOADING));
+                    forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+                }
+                @Override public void failed(String id, Source source) { onModelLoadFailed(id, source); }
+            });
     private static Boolean lastLazyModelLoading;
-    private static final RetainedModelCache retainedModels = new RetainedModelCache(3,
-            Math.min(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16), ClientModelManager::releaseModelAssembly);
     private static long selectedModelStarted;
     private static String selectedModelAwaitingReady;
 
-    private static final ConcurrentLinkedQueue<PendingModel> pendingModelQueue = new ConcurrentLinkedQueue<>();
-    record PendingModel(ModelAssembly assembly, String modelId, int generation, @Nullable LazyModelSource source,
-                        @Nullable ModelRequest request) {
-        PendingModel(ModelAssembly assembly, String modelId, int generation) { this(assembly, modelId, generation, null, null); }
-        PendingModel(ModelAssembly assembly, String modelId, int generation, LazyModelSource source) { this(assembly, modelId, generation, source, null); }
-    }
     record CatalogLoad(long session, long started, @Nullable Consumer<LocalReloadResult> completion) {}
     private static final WeakHashMap<IGuiWidget, Object> guiWidgets = new WeakHashMap<>();
     private static final SyncStatus syncState = new SyncStatus();
@@ -131,12 +95,6 @@ public class ClientModelManager {
 
     public enum SyncState {
         WAITING, LOADING, IDLE, PREPARING, SYNCING
-    }
-
-    private static int modelParseParallelism() {
-        Runtime runtime = Runtime.getRuntime();
-        long available = runtime.maxMemory() - runtime.totalMemory() + runtime.freeMemory();
-        return Math.max(1, Math.min(Math.min(4, runtime.availableProcessors()), (int) (available / (768L * 1024 * 1024))));
     }
 
     /** Starts CPU preparation before the client is ready to allocate GPU resources. */
@@ -170,9 +128,13 @@ public class ClientModelManager {
     private static ModelAssembly prepareDefaultModel() throws Exception {
         long started = System.nanoTime();
         Path defaultPath = com.elfmcys.yesstevemodel.model.cache.BuiltinModelSource.resourceRoot().resolve("default");
-        try (YSMFolderDeserializer deserializer = new YSMFolderDeserializer(defaultPath)) {
+        try (var nativeLoading = com.elfmcys.yesstevemodel.client.nativecpu.NativeModelLoader.open(false);
+             YSMFolderDeserializer deserializer = new YSMFolderDeserializer(defaultPath)) {
             RawYsmModel raw = deserializer.deserialize();
-            ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, "default", raw.properties.sha256);
+            nativeLoading.prepare(raw);
+            ClientModelInfo parsed = raw.preprocessed == null
+                    ? YSMClientMapper.buildParsedBundle(raw, "default", raw.properties.sha256)
+                    : YSMClientMapper.buildPreprocessedBundle(raw.preprocessed, "default", raw.properties.sha256, null);
             long assembling = System.nanoTime();
             ModelAssembly assembly;
             try {
@@ -181,7 +143,7 @@ public class ClientModelManager {
                 parsed.discardPreparedImages();
                 throw error;
             }
-            assembly.setEstimatedRetainedBytes(estimateRetainedBytes(raw, 0));
+            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw, 0));
             prepareBaseTexture(assembly, "default");
             YesSteveModel.LOGGER.info("[YSM Load] default: prepare={}ms, assembly={}ms", elapsedMillis(started), elapsedMillis(assembling));
             return assembly;
@@ -203,7 +165,7 @@ public class ClientModelManager {
         localModelContext = assembly;
         putCatalogEntry(new ModelCatalogEntry("default", new ModelCatalogEntry.BuiltinSource("default"),
                 assembly.getModelData(), false, ModelCatalogEntry.State.READY));
-        pendingModelQueue.add(new PendingModel(assembly, "default", modelLoadGeneration.get()));
+        loads.enqueue(new PendingModel(assembly, "default", loads.generation()));
         Minecraft.getInstance().execute(() -> {
             defaultTexture = UploadManager.getOrCreateLocatable(assembly.getAnimationBundle().getDefaultTexture(), true);
         });
@@ -211,14 +173,12 @@ public class ClientModelManager {
 
     private static void installDiscoveredEntry(ModelCatalogEntry entry) {
         if ("default".equals(entry.id())) return;
-        LazyModelSource old = lazyModelSources.get(entry.id());
+        Source old = loads.source(entry.id());
         if (old != null && Objects.equals(old.local(), entry.source())) return;
-        cancelRequest(entry.id());
         var local = (LocalModelRepository.DiscoveredSource) entry.source();
-        LazyModelSource source = new LazyModelSource(null, entry.metadata(), false, false,
+        Source source = new Source(null, entry.metadata(), false, false,
                 local.file() + ":" + local.archiveEntry() + ":" + local.generation(), local);
-        lazyModelSources.put(entry.id(), source);
-        localOnlyModelIds.add(entry.id());
+        loads.replaceSource(entry.id(), source);
         putCatalogEntry(entry);
     }
 
@@ -252,16 +212,14 @@ public class ClientModelManager {
     }
 
     static void installLocalModelSource(String modelId, CachedModelSource cached) {
-        LazyModelSource existing = lazyModelSources.get(modelId);
+        Source existing = loads.source(modelId);
         if (existing != null && existing.revision().equals(cached.revision())) return;
-        cancelRequest(modelId);
-        LazyModelSource source = new LazyModelSource(cached.source(), cached.model().getLoadedModelData(),
+        Source source = new Source(cached.source(), cached.model().getLoadedModelData(),
                 cached.model().isAuth(), false, cached.revision(), null);
-        lazyModelSources.put(modelId, source);
-        localOnlyModelIds.add(modelId);
+        loads.replaceSource(modelId, source);
         putCatalogEntry(new ModelCatalogEntry(modelId, source, source.modelInfo(), source.isAuth(), ModelCatalogEntry.State.DISCOVERED));
-        ModelAssembly reused = retainedModels.take(modelId, source.revision());
-        if (reused != null) pendingModelQueue.add(new PendingModel(reused, modelId, modelLoadGeneration.get(), source));
+        ModelAssembly reused = residency.takeRetained(modelId, source.revision());
+        if (reused != null) loads.enqueue(new PendingModel(reused, modelId, loads.generation(), source));
     }
 
     private static long elapsedMillis(long started) { return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started); }
@@ -299,7 +257,7 @@ public class ClientModelManager {
     }
 
     private static void requestParsedModel(@Nullable String modelId) {
-        if (modelId == null) {
+        if (modelId == null || ClientModelBlacklist.isDisabled(modelId)) {
             clearParsedModelRequest();
         } else {
             LocalModelRepository.requestParsedModel(modelId);
@@ -346,7 +304,7 @@ public class ClientModelManager {
                     runPendingModelCallback();
                     applyClientOnlySelection();
                     if (!isLazyModelLoadingEnabled()) requestAllLazyModels();
-                    forEachGuiWidget(widget -> { widget.onModelsUpdated(modelAssemblyMap); widget.onSyncComplete(); });
+                    forEachGuiWidget(widget -> { widget.onModelsUpdated(residency.models()); widget.onSyncComplete(); });
                     finishLocalReload(request, true, null);
                 });
             } catch (Exception e) {
@@ -379,12 +337,16 @@ public class ClientModelManager {
         if (player == null) return;
         PlayerCapability.get(player).ifPresent(cap -> {
             String selected = ClientOnlySelection.getModelId();
-            requests.values().stream().filter(request -> request.priority == ModelLoadPriority.CURRENT
-                    && !request.id.equals(selected) && !request.id.equals(switchingModelId))
-                    .map(request -> request.id).toList().forEach(ClientModelManager::cancelRequest);
+            if (ClientModelBlacklist.isDisabled(selected)) {
+                cap.setModelId(selected);
+                return;
+            }
+            loads.requestedAt(ModelLoadPriority.CURRENT).stream()
+                    .filter(id -> !id.equals(selected) && !id.equals(switchingModelId))
+                    .forEach(ClientModelManager::cancelRequest);
             requestModel(selected, ModelLoadPriority.CURRENT);
             if (isModelPending(selected)) return;
-            applySelection(cap, selected, ClientOnlySelection.getTextureId(), modelAssemblyMap,
+            applySelection(cap, selected, ClientOnlySelection.getTextureId(), residency.models(),
                     ClientOnlySelection::save);
             if (selectedModelAwaitingReady != null && selectedModelAwaitingReady.equals(cap.getModelId()) && cap.isModelReady()) {
                 YesSteveModel.LOGGER.info("[YSM Load] Selected model ready: {}, {}ms after world entry",
@@ -395,21 +357,15 @@ public class ClientModelManager {
     }
 
     private static void removeModelsMissingFromCatalog(Set<String> ids) {
-        retainedModels.retainIds(ids);
-        Object2ReferenceOpenHashMap<String, ModelAssembly> map = new Object2ReferenceOpenHashMap<>(modelAssemblyMap);
-        for (String id : new ArrayList<>(lazyModelSources.keySet())) {
+        residency.retainIds(ids);
+        for (String id : loads.sourceIds()) {
             if (ids.contains(id)) continue;
-            cancelRequest(id);
-            lazyModelSources.remove(id);
+            loads.removeSource(id);
             Map<String, ModelCatalogEntry> next = new LinkedHashMap<>(catalogEntries);
             next.remove(id);
             catalogEntries = Collections.unmodifiableMap(next);
-            localOnlyModelIds.remove(id);
-            synchronized (loadedLocalModelAccessLock) { loadedLocalModelAccess.remove(id); }
-            ModelAssembly removed = map.remove(id);
-            if (removed != null) releaseModelAssembly(removed);
+            residency.remove(id);
         }
-        modelAssemblyMap = map;
     }
 
     /** Applies a loaded selection once, including a newly rebuilt assembly with the same ID. */
@@ -431,72 +387,15 @@ public class ClientModelManager {
         return false;
     }
 
-    static long estimateRetainedBytes(RawYsmModel raw, int payloadBytes) {
-        long bytes = Math.max(8L * 1024 * 1024, (long) payloadBytes * 8);
-        if (payloadBytes == 0) {
-            bytes += estimateGeometryBytes(raw.mainEntity.mainModel) + estimateGeometryBytes(raw.mainEntity.armModel);
-            bytes += estimateAnimationBytes(raw.mainEntity.animationFiles.values());
-            for (var sub : raw.projectiles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sub : raw.vehicles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sound : raw.soundFiles.values()) bytes += sound.data.length * 2L;
-        }
-        bytes += estimateTextureBytes(raw.mainEntity.textures.values());
-        for (var sub : raw.projectiles) bytes += estimateTextureBytes(sub.textures.values());
-        for (var sub : raw.vehicles) bytes += estimateTextureBytes(sub.textures.values());
-        return bytes;
-    }
-
-    private static long estimateGeometryBytes(@Nullable RawYsmModel.RawGeometry geometry) {
-        if (geometry == null) return 0;
-        long bytes = geometry.bones.size() * 256L;
-        for (var bone : geometry.bones) {
-            bytes += bone.cubes.size() * 64L;
-            for (var cube : bone.cubes) bytes += cube.faces.size() * 256L;
-        }
-        return bytes;
-    }
-
-    private static long estimateAnimationBytes(Collection<RawYsmModel.RawAnimationFile> files) {
-        long bytes = 0;
-        for (var file : files) {
-            for (var animation : file.animations.values()) {
-                bytes += animation.boneAnimations.size() * 128L;
-                for (var bone : animation.boneAnimations) {
-                    bytes += 256L * ((long) bone.rotation.size() + bone.position.size() + bone.scale.size());
-                }
-            }
-        }
-        return bytes;
-    }
-
-    private static long estimateTextureBytes(Collection<RawYsmModel.RawTexture> textures) {
-        long bytes = 0;
-        for (var texture : textures) {
-            bytes += 8L * Math.max(0, texture.width) * Math.max(0, texture.height);
-            for (var sub : texture.subTextures) bytes += 8L * Math.max(0, sub.width) * Math.max(0, sub.height);
-        }
-        return bytes;
-    }
-
-    private static OrderedStringMap<String, OuterFileTexture> toOrderedTextureMap(Map<String, OuterFileTexture> textures) {
-        if (textures == null || textures.isEmpty()) {
-            return new OrderedStringMap<>(new String[0], new OuterFileTexture[0]);
-        }
-        return new OrderedStringMap<>(
-                textures.keySet().toArray(new String[0]),
-                textures.values().toArray(new OuterFileTexture[0])
-        );
-    }
-
     private static void resetClientState() {
         resetClientState(false);
     }
 
     private static void resetClientState(boolean retainResources) {
         String preferred = preferredModelId();
-        modelLoadGeneration.incrementAndGet();
-        requests.values().forEach(request -> { if (request.job != null) request.job.cancel(); });
-        requests.clear();
+        // Invalidate jobs before transferring or releasing resources from the old catalog.
+        loads.reset(localModelContext);
+        residency.reset(retainResources, preferred, localModelContext);
         previewOwners.clear();
         usedModels.clear();
         catalogEntries = Map.of();
@@ -505,67 +404,9 @@ public class ClientModelManager {
         switchingModelId = null;
         selectedModelAwaitingReady = null;
 
-        if (!retainResources) retainedModels.clear();
-        Map<String, ModelAssembly> oldModels = modelAssemblyMap;
-        // In access order, so the most recently used entries survive the cache's admission budget.
-        Set<ModelAssembly> retained = Collections.newSetFromMap(new IdentityHashMap<>());
-        if (retainResources) {
-            synchronized (loadedLocalModelAccessLock) {
-                List<String> retentionOrder = new ArrayList<>(loadedLocalModelAccess.keySet());
-                // Previewing a page must not evict the equipped model from the reconnect cache.
-                if (retentionOrder.remove(preferred)) retentionOrder.add(preferred);
-                for (String id : retentionOrder) {
-                    ModelAssembly model = oldModels.get(id);
-                    LazyModelSource source = lazyModelSources.get(id);
-                    if (model != null && source != null) {
-                        retained.add(model); // The cache owns disposal, including rejected/evicted entries.
-                        retainedModels.put(id, validatedRevisions.getOrDefault(id, source.revision()), model, model.getEstimatedRetainedBytes());
-                    }
-                }
-            }
-        }
-        lazyModelSources.clear();
-        validatedRevisions.clear();
-        failedLazyModels.clear();
-        localOnlyModelIds.clear();
-        synchronized (loadedLocalModelAccessLock) {
-            loadedLocalModelAccess.clear();
-        }
-
-
-        Object2ReferenceOpenHashMap<String, ModelAssembly> defaults = new Object2ReferenceOpenHashMap<>();
-        ModelAssembly defaultModel = oldModels.get("default");
-        if (defaultModel == null) defaultModel = localModelContext;
-        if (defaultModel != null) defaults.put("default", defaultModel);
-        modelAssemblyMap = defaults;
+        ModelAssembly defaultModel = residency.get("default");
         if (defaultModel != null) putCatalogEntry(new ModelCatalogEntry("default", new ModelCatalogEntry.BuiltinSource("default"),
                 defaultModel.getModelData(), false, ModelCatalogEntry.State.READY));
-        ArrayList<ModelAssembly> discardedModels = new ArrayList<>();
-        for (Map.Entry<String, ModelAssembly> entry : oldModels.entrySet()) {
-            if (!"default".equals(entry.getKey()) && !retained.contains(entry.getValue())) discardedModels.add(entry.getValue());
-        }
-        if (!discardedModels.isEmpty()) {
-            Minecraft.getInstance().execute(() -> discardedModels.forEach(ClientModelManager::releaseModelAssembly));
-        }
-
-        Map<String, ModelPackData> oldPreviews = modelPackMap;
-        if (oldPreviews != null && !oldPreviews.isEmpty()) {
-            for (ModelPackData preview : oldPreviews.values()) {
-                if (preview.getTexture() != null) {
-                    Identifier loc = FileTypeUtil.getPackIconLocation(preview.getPath());
-                    Minecraft.getInstance().execute(() -> {
-                        UploadManager.releaseNamedTexture(loc);
-                    });
-                }
-            }
-        }
-
-        modelPackMap = new Object2ReferenceOpenHashMap<>();
-        PendingModel discarded;
-        while ((discarded = pendingModelQueue.poll()) != null) {
-            if (discarded.assembly() != localModelContext) releaseModelAssembly(discarded.assembly());
-        }
-
         forEachGuiWidget(l -> {
             try {
                 l.onSyncBegin();
@@ -581,15 +422,15 @@ public class ClientModelManager {
     }
 
     public static Map<String, ModelAssembly> getModelAssemblyMap() {
-        return modelAssemblyMap;
+        return residency.models();
     }
 
     public static Map<String, ModelPackData> getModelPackMap() {
-        return modelPackMap;
+        return residency.packs();
     }
 
     public static Optional<ModelAssembly> getModelContext(String id) {
-        return Optional.ofNullable(modelAssemblyMap.get(id));
+        return Optional.ofNullable(residency.models().get(id));
     }
 
     public static Map<String, ModelCatalogEntry> getCatalogEntries() { return catalogEntries; }
@@ -598,11 +439,12 @@ public class ClientModelManager {
     public static Map<String, ModelAssembly> getCatalogDisplayModels() {
         Map<String, ModelAssembly> result = new LinkedHashMap<>();
         catalogEntries.forEach((id, entry) -> {
-            ModelAssembly assembly = modelAssemblyMap.get(id);
+            if (ClientModelBlacklist.isDisabled(id)) return;
+            ModelAssembly assembly = residency.models().get(id);
             result.put(id, assembly != null ? assembly : new CatalogDisplayModel(entry));
         });
-        ModelAssembly fallback = modelAssemblyMap.get("default");
-        if (fallback != null) result.put("default", fallback);
+        ModelAssembly fallback = residency.models().get("default");
+        if (fallback != null && !ClientModelBlacklist.isDisabled("default")) result.put("default", fallback);
         return result;
     }
 
@@ -620,7 +462,7 @@ public class ClientModelManager {
         model = localModelContext;
         if (model != null) return model;
 
-        Map<String, ModelAssembly> reg = modelAssemblyMap;
+        Map<String, ModelAssembly> reg = residency.models();
         if (reg != null && !reg.isEmpty()) {
             model = reg.get("default");
             if (model == null) {
@@ -682,7 +524,7 @@ public class ClientModelManager {
         return allowUpload;
     }
 
-    public static void clearRetainedModels() { retainedModels.clear(); }
+    public static void clearRetainedModels() { residency.clearRetained(); }
 
     public static boolean isOysmServer() {
         return isOysmServer;
@@ -757,23 +599,21 @@ public class ClientModelManager {
         if (!isRemoteSession(session)) return;
         for (RemoteInstallation model : models) enqueueRemoteModel(model);
         flushPendingModels();
-        forEachGuiWidget(widget -> widget.onModelsUpdated(modelAssemblyMap));
+        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         syncState.syncedModels = Math.min(syncState.syncedModels + models.size(), syncState.totalModels);
         forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
     }
 
     private static void enqueueRemoteModel(RemoteInstallation model) {
         String modelId = model.id();
-        if ("default".equals(modelId)) return;
-        LazyModelSource source = new LazyModelSource(model.cache(), model.info(), model.authorized(), true,
+        if ("default".equals(modelId) || ClientModelBlacklist.isDisabled(modelId)) return;
+        Source source = new Source(model.cache(), model.info(), model.authorized(), true,
                 model.revision() + ':' + model.authorized(), null);
-        cancelRequest(modelId);
-        lazyModelSources.put(modelId, source);
-        localOnlyModelIds.remove(modelId);
+        loads.replaceSource(modelId, source);
         putCatalogEntry(new ModelCatalogEntry(modelId, source, source.modelInfo(), source.isAuth(), ModelCatalogEntry.State.DISCOVERED));
-        ModelAssembly reused = retainedModels.take(modelId, source.revision());
+        ModelAssembly reused = residency.takeRetained(modelId, source.revision());
         if (reused != null) {
-            pendingModelQueue.add(new PendingModel(reused, modelId, modelLoadGeneration.get(), source));
+            loads.enqueue(new PendingModel(reused, modelId, loads.generation(), source));
             YesSteveModel.LOGGER.info("[YSM Load] Reused complete model resources: {}", modelId);
             return;
         }
@@ -785,6 +625,12 @@ public class ClientModelManager {
 
     static void remoteDefaultAvailable(long session) {
         if (isRemoteSession(session)) recordRemoteModelProgress();
+    }
+
+    static void remoteModelsSkipped(long session, int count) {
+        if (!isRemoteSession(session)) return;
+        syncState.syncedModels = Math.min(syncState.syncedModels + count, syncState.totalModels);
+        forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
     }
 
     private static void recordRemoteModelProgress() {
@@ -846,36 +692,11 @@ public class ClientModelManager {
     }
 
     private static void onModelPacksReceived(ModelPackData[] packDataArr) {
-        Object2ReferenceOpenHashMap<String, ModelPackData> newPackMap = new Object2ReferenceOpenHashMap<>();
-        for (ModelPackData packData : packDataArr) {
-            if (StringUtils.isBlank(packData.getName())) {
-                packData = new ModelPackData(packData.getPath(), FileTypeUtil.getFinalPathSegment(packData.getPath()), packData.getDescription(), packData.getTexture(), packData.getTranslations());
-            }
-            newPackMap.put(packData.getPath(), packData);
-            if (packData.getTexture() != null) packData.getTexture().prepareAsync();
-        }
-
+        Map<String, ModelPackData> prepared = ClientModelResidency.preparePacks(packDataArr);
         long session = currentSession();
         Minecraft.getInstance().execute(() -> {
-            if (currentSession() != session) {
-                newPackMap.values().forEach(pack -> {
-                    if (pack.getTexture() != null) pack.getTexture().discardPreparedImage();
-                });
-                return;
-            }
-            for (ModelPackData previous : modelPackMap.values()) {
-                ModelPackData replacement = newPackMap.get(previous.getPath());
-                if (previous.getTexture() != null && (replacement == null || replacement.getTexture() == null)) {
-                    UploadManager.releaseNamedTexture(FileTypeUtil.getPackIconLocation(previous.getPath()));
-                }
-            }
-            modelPackMap = newPackMap;
-            for (ModelPackData pack : newPackMap.values()) {
-                if (pack.getTexture() != null) {
-                    // The selector's readiness check and the 4 ms upload budget share this queue.
-                    UploadManager.enqueueNamedTexture(FileTypeUtil.getPackIconLocation(pack.getPath()), pack.getTexture());
-                }
-            }
+            if (currentSession() != session) ClientModelResidency.discardPreparedPacks(prepared);
+            else residency.installPacks(prepared);
         });
     }
 
@@ -888,15 +709,10 @@ public class ClientModelManager {
     }
 
     public static void processModelData(@Nullable ClientModelInfo parsedBundle, String modelId, boolean isPrimary, boolean isAuth) {
-        processModelData(parsedBundle, modelId, isPrimary, isAuth, modelLoadGeneration.get());
+        processModelData(parsedBundle, modelId, isPrimary, isAuth, loads.generation());
     }
 
     private static void processModelData(@Nullable ClientModelInfo parsedBundle, String modelId, boolean isPrimary, boolean isAuth, int generation) {
-        processModelData(parsedBundle, modelId, isPrimary, isAuth, generation, null, Long.MAX_VALUE);
-    }
-
-    private static void processModelData(@Nullable ClientModelInfo parsedBundle, String modelId, boolean isPrimary,
-                                         boolean isAuth, int generation, @Nullable LazyModelSource source, long estimatedBytes) {
         if (parsedBundle != null) {
             try {
                 long assembling = System.nanoTime();
@@ -908,13 +724,13 @@ public class ClientModelManager {
                     throw error;
                 }
                 YesSteveModel.LOGGER.info("[YSM Load] {}: assembly={}ms", modelId, elapsedMillis(assembling));
-                runtimeModel.setEstimatedRetainedBytes(estimatedBytes);
-                if (generation != modelLoadGeneration.get() || (source != null && lazyModelSources.get(modelId) != source)) {
-                    Minecraft.getInstance().execute(() -> releaseModelAssembly(runtimeModel));
+                runtimeModel.setEstimatedRetainedBytes(Long.MAX_VALUE);
+                if (!loads.isCurrent(modelId, null, generation)) {
+                    Minecraft.getInstance().execute(() -> residency.release(runtimeModel));
                     return;
                 }
                 prepareBaseTexture(runtimeModel, modelId);
-                pendingModelQueue.add(new PendingModel(runtimeModel, modelId, generation, source));
+                loads.enqueue(new PendingModel(runtimeModel, modelId, generation));
                 if (isPrimary) {
                     localModelContext = runtimeModel;
 
@@ -925,14 +741,13 @@ public class ClientModelManager {
                 }
             } catch (Exception e) {
                 if (isPrimary) throw e;
-                if (source != null) reportLazyModelFailure(modelId, source, generation);
                 YesSteveModel.LOGGER.error(
                         new StringFormattedMessage("Failed to process {}", modelId), e);
                 return;
             }
         }
         Minecraft.getInstance().execute(() -> {
-            if (generation == modelLoadGeneration.get() && ClientOnlyMode.isActive() && syncState.currentState == SyncState.SYNCING) {
+            if (generation == loads.generation() && ClientOnlyMode.isActive() && syncState.currentState == SyncState.SYNCING) {
                 syncState.syncedModels = Math.min(syncState.syncedModels + 1, syncState.totalModels);
                 int loaded = syncState.syncedModels;
                 if (loaded >= syncState.totalModels) {
@@ -946,191 +761,65 @@ public class ClientModelManager {
     }
 
     private static void prepareBaseTexture(ModelAssembly assembly, String modelId) {
-        PlayerModelBundle player = assembly.getAnimationBundle();
-        AbstractTexture texture = player.getDefaultTexture();
-        if (!"default".equals(modelId) && modelId.equals(preferredModelId())) {
-            String selectedTexture = preferredTexture(modelId);
-            if (selectedTexture != null && player.getTextures().containsKey(selectedTexture)) {
-                texture = player.getTextures().get(selectedTexture);
-            }
-        }
-        if (texture instanceof OuterFileTexture outer) outer.prepareAsync();
-    }
-
-    private static void onSyncError(@Nullable Object obj) {
-        Minecraft.getInstance().execute(() -> {
-            syncState.setState(SyncState.IDLE);
-            forEachGuiWidget(guiWidget -> {
-                guiWidget.onSyncMessage(obj == null ? null : (Component) obj);
-            });
-            if (obj instanceof Component component) {
-                if (Minecraft.getInstance().player != null) {
-                    Minecraft.getInstance().player.sendSystemMessage(component);
-                }
-                YesSteveModel.LOGGER.error(component.getString(256));
-            }
-        });
+        ClientModelResidency.prepareBaseTexture(assembly,
+                !"default".equals(modelId) && modelId.equals(preferredModelId()) ? preferredTexture(modelId) : null);
     }
 
     public static void flushPendingModels() {
-        if (pendingModelQueue.isEmpty()) return;
-        Object2ReferenceOpenHashMap<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(modelAssemblyMap);
+        if (loads.pendingCount() == 0) return;
+        ClientModelResidency.Installation installation = residency.beginInstallation();
         long started = System.nanoTime();
         int installed = 0;
         while (installed < 4 && (installed == 0 || System.nanoTime() - started < 2_000_000L)) {
-            PendingModel pending = pendingModelQueue.stream().min(Comparator.comparingInt(value ->
-                    value.modelId().equals(preferredModelId()) || value.modelId().equals(switchingModelId) ? 0
-                            : value.request() == null ? 1 : value.request().priority.ordinal())).orElse(null);
+            PendingModel pending = loads.poll(preferredModelId(), switchingModelId);
             if (pending == null) break;
-            pendingModelQueue.remove(pending);
-            if (pending.generation() != modelLoadGeneration.get()
-                    || pending.source() != null && lazyModelSources.get(pending.modelId()) != pending.source()
-                    || pending.request() != null && !pending.request().current()) {
-                releaseModelAssembly(pending.assembly());
+            if (!loads.isCurrent(pending)) {
+                loads.complete(pending);
+                residency.release(pending.assembly());
                 continue;
             }
-            ModelAssembly replaced = next.put(pending.modelId(), pending.assembly());
-            if (replaced != null && replaced != pending.assembly()) releaseModelAssembly(replaced);
-            ModelRequest request = pending.request();
+            installation.install(pending.modelId(), pending.assembly(), loads.revision(pending));
+            loads.complete(pending);
+            Request request = pending.request();
             if (request != null) {
-                requests.remove(pending.modelId(), request);
                 var info = pending.assembly().getModelData();
                 putCatalogEntry(new ModelCatalogEntry(pending.modelId(), pending.source(), info,
                         pending.source().isAuth(), ModelCatalogEntry.State.READY));
-                AbstractTexture texture = pending.assembly().getAnimationBundle().getDefaultTexture();
-                String selected = preferredTexture(pending.modelId());
-                if (selected != null && pending.assembly().getAnimationBundle().getTextures().containsKey(selected))
-                    texture = pending.assembly().getAnimationBundle().getTextures().get(selected);
-                UploadManager.prioritize(texture, request.priority.ordinal());
+                ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), request.priority.ordinal());
                 YesSteveModel.LOGGER.info("[YSM Load] {}: complete assembly installed after {}ms", pending.modelId(), elapsedMillis(request.started));
             } else {
                 setCatalogState(pending.modelId(), ModelCatalogEntry.State.READY);
                 if (inUse(pending.modelId())) {
-                    var bundle = pending.assembly().getAnimationBundle();
-                    String selected = preferredTexture(pending.modelId());
-                    AbstractTexture texture = selected != null && bundle.getTextures().containsKey(selected)
-                            ? bundle.getTextures().get(selected) : bundle.getDefaultTexture();
-                    UploadManager.prioritize(texture, pending.modelId().equals(preferredModelId())
+                    ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), pending.modelId().equals(preferredModelId())
                             ? ModelLoadPriority.CURRENT.ordinal() : ModelLoadPriority.WORLD.ordinal());
                 }
             }
-            if (lazyModelSources.containsKey(pending.modelId())) touchLoadedLocalModel(pending.modelId());
             installed++;
         }
-        trimLoadedLocalModels(next);
-        modelAssemblyMap = next;
-        forEachGuiWidget(widget -> widget.onModelsUpdated(next));
+        for (String id : installation.finish(isLazyModelLoadingEnabled(), inUseModelIds(), loads.requestedIds())) {
+            setCatalogState(id, ModelCatalogEntry.State.DISCOVERED);
+        }
+        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         finishRequestedSwitch();
     }
 
     public static void requestModel(String modelId, ModelLoadPriority priority) {
-        if (modelId == null || "default".equals(modelId)) return;
-        LazyModelSource source = lazyModelSources.get(modelId);
-        if (source == null || source.revision().equals(failedLazyModels.get(modelId))) return;
-        ModelAssembly loaded = modelAssemblyMap.get(modelId);
+        if (modelId == null || "default".equals(modelId) || ClientModelBlacklist.isDisabled(modelId)) return;
+        Source source = loads.source(modelId);
+        if (source == null || loads.failed(modelId, source)) return;
+        ModelAssembly loaded = residency.get(modelId);
         if (loaded != null) {
             if (priority.ordinal() <= ModelLoadPriority.WORLD.ordinal()) {
-                touchLoadedLocalModel(modelId);
-                var textures = loaded.getAnimationBundle().getTextures();
-                String selected = preferredTexture(modelId);
-                AbstractTexture texture = selected != null && textures.containsKey(selected)
-                        ? textures.get(selected) : loaded.getAnimationBundle().getDefaultTexture();
-                UploadManager.prioritize(texture, priority.ordinal());
+                residency.touch(modelId);
+                ClientModelResidency.prioritize(loaded, preferredTexture(modelId), priority.ordinal());
             }
             return;
         }
-        ModelRequest existing = requests.get(modelId);
-        if (existing != null) {
-            if (priority.ordinal() < existing.priority.ordinal()) {
-                existing.priority = priority;
-                if (existing.job != null) existing.job.promote(priority);
-            }
-            return;
-        }
-        ModelRequest request = new ModelRequest(modelId, source, priority);
-        requests.put(modelId, request);
-        setCatalogState(modelId, ModelCatalogEntry.State.QUEUED);
-        request.job = modelLoader.submit(priority, () -> loadRequestedModel(request));
-    }
-
-    private static void loadRequestedModel(ModelRequest request) {
-        String id = request.id;
-        if (!request.current()) return;
-        try {
-            ModelLoadCheckpoint.check();
-            long reading = System.nanoTime();
-            if (request.resolved == null && request.source.local() != null) {
-                var resolved = LocalModelRepository.resolveSource(request.source.local());
-                request.resolved = resolved.cached();
-                YesSteveModel.LOGGER.info("[YSM Load] {}: sourceResolve={}ms", id, elapsedMillis(reading));
-                executeCatalogTask(() -> {
-                    try { if (request.validSource()) LocalModelRepository.publishResolved(resolved); }
-                    catch (Exception error) { YesSteveModel.LOGGER.warn("[YSM] Could not persist metadata for {}", id, error); }
-                });
-                Minecraft.getInstance().execute(() -> {
-                    if (!request.current()) return;
-                    putCatalogEntry(new ModelCatalogEntry(id, request.source.local(), resolved.cached().model().getLoadedModelData(),
-                            false, ModelCatalogEntry.State.LOADING));
-                    forEachGuiWidget(widget -> widget.onModelsUpdated(modelAssemblyMap));
-                });
-            }
-            ModelLoadCheckpoint.check();
-            if (request.resolved != null) {
-                CompletableFuture<Boolean> reused = new CompletableFuture<>();
-                Minecraft.getInstance().execute(() -> {
-                    if (!request.current()) { reused.complete(true); return; }
-                    validatedRevisions.put(id, request.resolved.revision());
-                    ModelAssembly retained = request.source.local().forceValidation() ? null : retainedModels.take(id, request.resolved.revision());
-                    if (retained != null) {
-                        pendingModelQueue.add(new PendingModel(retained, id, request.generation, request.source, request));
-                        YesSteveModel.LOGGER.info("[YSM Load] Reused complete model resources: {}", id);
-                    }
-                    reused.complete(retained != null);
-                });
-                if (reused.join()) return;
-            }
-            ModelLoadCheckpoint.check();
-            var cache = request.resolved != null ? request.resolved.source() : request.source.cache();
-            long cacheStarted = System.nanoTime();
-            RawYsmModel handoff = request.source.alwaysLazy() ? null : LocalModelRepository.takeParsedModel(id, cache);
-            try (CachePayload payload = handoff == null ? LocalModelRepository.CACHE_STORE.read(cache) : null) {
-                ModelLoadCheckpoint.check();
-                long readDone = System.nanoTime();
-                RawYsmModel raw = handoff != null ? handoff : CachedModelReader.read(payload);
-                long parsedAt = System.nanoTime();
-                defaultPreparation().join();
-                ModelLoadCheckpoint.check();
-                String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
-                ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, preferredTexture(id));
-                long assembling = System.nanoTime();
-                ModelAssembly assembly;
-                try {
-                    ModelLoadCheckpoint.check();
-                    assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth());
-                } catch (Exception | Error error) { parsed.discardPreparedImages(); throw error; }
-                YesSteveModel.LOGGER.info("[YSM Load] {}: cacheRead={}ms, deserialize={}ms, cpuBuild={}ms, assembly={}ms", id,
-                        TimeUnit.NANOSECONDS.toMillis(readDone - cacheStarted), TimeUnit.NANOSECONDS.toMillis(parsedAt - readDone),
-                        TimeUnit.NANOSECONDS.toMillis(assembling - parsedAt), elapsedMillis(assembling));
-                assembly.setEstimatedRetainedBytes(estimateRetainedBytes(raw, payload == null ? 0 : payload.data().length));
-                if (!request.current()) { parsed.discardPreparedImages(); return; }
-                prepareBaseTexture(assembly, id);
-                pendingModelQueue.add(new PendingModel(assembly, id, request.generation, request.source, request));
-                YesSteveModel.LOGGER.info("[YSM Load] {}: queue={}ms, resolve/read/build={}ms", id,
-                        TimeUnit.NANOSECONDS.toMillis(reading - request.started), elapsedMillis(reading));
-            }
-        } catch (CancellationException yield) { throw yield; }
-        catch (Exception error) {
-            reportLazyModelFailure(id, request.source, request.generation);
-            YesSteveModel.LOGGER.error("[YSM] Failed to load model {}", id, error);
-            Minecraft.getInstance().execute(() -> {
-                if (request.current()) { setCatalogState(id, ModelCatalogEntry.State.FAILED); requests.remove(id, request); }
-            });
-        }
+        loads.request(modelId, priority, preferredTexture(modelId));
     }
 
     private static void cancelRequest(String id) {
-        ModelRequest request = requests.remove(id);
-        if (request != null && request.job != null) request.job.cancel();
+        loads.cancel(id);
         setCatalogState(id, ModelCatalogEntry.State.DISCOVERED);
     }
 
@@ -1159,8 +848,7 @@ public class ClientModelManager {
 
     public static void expireUnusedRequests() {
         usedModels.entrySet().removeIf(entry -> System.nanoTime() - entry.getValue() > TimeUnit.SECONDS.toNanos(2));
-        requests.values().stream().filter(request -> request.priority == ModelLoadPriority.WORLD || request.priority == ModelLoadPriority.PREVIEW)
-                .map(request -> request.id).toList().forEach(ClientModelManager::cancelUnusedRequest);
+        loads.requestedAt(ModelLoadPriority.WORLD, ModelLoadPriority.PREVIEW).forEach(ClientModelManager::cancelUnusedRequest);
     }
 
     public static void setPreviewRequests(Object owner, Set<String> ids) {
@@ -1181,6 +869,7 @@ public class ClientModelManager {
 
     /** Selecting a placeholder keeps authorization and server confirmation on the normal path. */
     public static void selectModel(String id, @Nullable String texture) {
+        if (ClientModelBlacklist.isDisabled(id)) return;
         String old = switchingModelId;
         switchingModelId = id;
         switchingTexture = texture;
@@ -1192,7 +881,11 @@ public class ClientModelManager {
 
     private static void finishRequestedSwitch() {
         if (switchingModelId == null) return;
-        ModelAssembly assembly = modelAssemblyMap.get(switchingModelId);
+        if (ClientModelBlacklist.isDisabled(switchingModelId)) {
+            switchingModelId = null;
+            return;
+        }
+        ModelAssembly assembly = residency.models().get(switchingModelId);
         if (assembly == null) return;
         String id = switchingModelId;
         var textures = assembly.getAnimationBundle().getTextures();
@@ -1204,25 +897,46 @@ public class ClientModelManager {
         } else NetworkHandler.sendToServer(new com.elfmcys.yesstevemodel.network.message.C2SRequestSwitchModelPacket(id, texture));
     }
 
-    private static void reportLazyModelFailure(String modelId, LazyModelSource source, int generation) {
-        if (Thread.currentThread().isInterrupted() || generation != modelLoadGeneration.get()
-                || lazyModelSources.get(modelId) != source) return;
-        if (source.revision().equals(failedLazyModels.put(modelId, source.revision()))) return;
-        long session = currentSession();
-        if (source.alwaysLazy()) RemoteModelSync.invalidateModel(session, modelId);
-        Minecraft.getInstance().execute(() -> {
-            if (generation != modelLoadGeneration.get() || lazyModelSources.get(modelId) != source) return;
-            Component message = Component.literal(source.alwaysLazy()
-                    ? "服务器模型加载失败：" + modelId + "。将在下次模型同步时重试，请查看日志。"
-                    : "本地模型加载失败：" + modelId + "。请重新加载本地模型以重建缓存，并查看日志。");
-            forEachGuiWidget(widget -> widget.onSyncMessage(message));
-            if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendSystemMessage(message);
+    private static void onModelLoadFailed(String modelId, Source source) {
+        setCatalogState(modelId, ModelCatalogEntry.State.FAILED);
+        Component message = Component.literal(source.alwaysLazy()
+                ? "服务器模型加载失败：" + modelId + "。将在下次模型同步时重试，请查看日志。"
+                : "本地模型加载失败：" + modelId + "。请重新加载本地模型以重建缓存，并查看日志。");
+        forEachGuiWidget(widget -> widget.onSyncMessage(message));
+        if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendSystemMessage(message);
+    }
+
+    public static void onModelsDisabled(Collection<String> modelIds) {
+        boolean changed = false;
+        for (String id : modelIds) {
+            if (!ClientModelBlacklist.isDisabled(id)) continue;
+            changed = true;
+            loads.cancel(id);
+            setCatalogState(id, ModelCatalogEntry.State.DISCOVERED);
+        }
+        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+        if (!changed) return;
+        RemoteModelSync.onModelsDisabled();
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        if (server == null) return;
+        server.execute(() -> {
+            if (dev.architectury.utils.GameInstance.getServer() != server) return;
+            ServerModelManager.loadModels(result -> {
+                if (result.isSuccess()) return;
+                YesSteveModel.LOGGER.error("[YSM] Integrated server model reload failed after saving disabled models");
+                Minecraft.getInstance().execute(() -> {
+                    if (Minecraft.getInstance().getSingleplayerServer() != server) return;
+                    Component message = Component.translatable("gui.yes_steve_model.config.model_blacklist.reload_failed");
+                    if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendSystemMessage(message);
+                    forEachGuiWidget(widget -> widget.onSyncMessage(message));
+                });
+            }, null);
         });
     }
 
     private static void requestAllLazyModels() {
-        for (Map.Entry<String, LazyModelSource> entry : new ArrayList<>(lazyModelSources.entrySet())) {
-            requestModel(entry.getKey(), ModelLoadPriority.BACKGROUND);
+        for (String id : loads.sourceIds()) {
+            if (!ClientModelBlacklist.isDisabled(id)) requestModel(id, ModelLoadPriority.BACKGROUND);
         }
     }
 
@@ -1236,60 +950,30 @@ public class ClientModelManager {
         if (!firstCall && lastLazyModelLoading == enabled) return;
         lastLazyModelLoading = enabled;
         if (!firstCall) {
-            if (enabled) requests.values().stream().filter(request -> request.priority == ModelLoadPriority.BACKGROUND)
-                    .map(request -> request.id).toList().forEach(ClientModelManager::cancelRequest);
+            if (enabled) loads.requestedAt(ModelLoadPriority.BACKGROUND).forEach(ClientModelManager::cancelRequest);
         }
         if (!enabled) {
             requestAllLazyModels();
             return;
         }
-        Object2ReferenceOpenHashMap<String, ModelAssembly> map = new Object2ReferenceOpenHashMap<>(modelAssemblyMap);
-        trimLoadedLocalModels(map);
-        modelAssemblyMap = map;
-        forEachGuiWidget(guiWidget -> guiWidget.onModelsUpdated(map));
+        trimLoadedLocalModels();
+        forEachGuiWidget(guiWidget -> guiWidget.onModelsUpdated(residency.models()));
     }
 
-    private static void touchLoadedLocalModel(String modelId) {
-        synchronized (loadedLocalModelAccessLock) {
-            loadedLocalModelAccess.put(modelId, Boolean.TRUE);
+    private static void trimLoadedLocalModels() {
+        for (String id : residency.trim(isLazyModelLoadingEnabled(), inUseModelIds(), loads.requestedIds())) {
+            setCatalogState(id, ModelCatalogEntry.State.DISCOVERED);
         }
     }
 
-    private static void trimLoadedLocalModels(Object2ReferenceOpenHashMap<String, ModelAssembly> map) {
-        boolean localLazyLoading = isLazyModelLoadingEnabled();
-        ArrayList<ModelAssembly> removed = new ArrayList<>();
-        synchronized (loadedLocalModelAccessLock) {
-            Iterator<String> iterator = loadedLocalModelAccess.keySet().iterator();
-            while (loadedLocalModelAccess.size() > MAX_LOADED_LOCAL_MODELS && iterator.hasNext()) {
-                String modelId = iterator.next();
-                ModelAssembly assembly = map.get(modelId);
-                LazyModelSource source = lazyModelSources.get(modelId);
-                if (source == null || assembly == null || requests.containsKey(modelId)) {
-                    iterator.remove();
-                    continue;
-                }
-                if (!source.alwaysLazy() && !localLazyLoading) continue;
-                if (inUse(modelId)) continue;
-                map.remove(modelId);
-                setCatalogState(modelId, ModelCatalogEntry.State.DISCOVERED);
-                iterator.remove();
-                removed.add(assembly);
-            }
-        }
-        for (ModelAssembly assembly : removed) {
-            releaseModelAssembly(assembly);
-        }
+    private static Set<String> inUseModelIds() {
+        Set<String> protectedIds = new HashSet<>();
+        String preferred = preferredModelId();
+        if (preferred != null) protectedIds.add(preferred);
+        if (switchingModelId != null) protectedIds.add(switchingModelId);
+        for (String id : usedModels.keySet()) if (inUse(id)) protectedIds.add(id);
+        return protectedIds;
     }
-
-    private static void releaseModelAssembly(ModelAssembly assembly) {
-        for (AbstractTexture texture : assembly.getTextures()) {
-            if (texture instanceof OuterFileTexture outer) outer.discardPreparedImage();
-            UploadManager.removeTexture(texture);
-        }
-    }
-
-    private record LazyModelSource(ModelCacheStore.Reference cache, ServerModelInfo modelInfo, boolean isAuth,
-                                   boolean alwaysLazy, String revision, LocalModelRepository.DiscoveredSource local) implements ModelCatalogEntry.Source {}
 
     private static final class CatalogDisplayModel extends ModelAssembly {
         CatalogDisplayModel(ModelCatalogEntry entry) { this(entry, displayInfo(entry)); }
@@ -1309,11 +993,12 @@ public class ClientModelManager {
     }
 
     public static int getPendingModelCount() {
-        return pendingModelQueue.size();
+        return loads.pendingCount();
     }
 
     public static boolean isModelPending(String modelId) {
-        return catalogEntries.containsKey(modelId) && !modelAssemblyMap.containsKey(modelId);
+        return !ClientModelBlacklist.isDisabled(modelId)
+                && catalogEntries.containsKey(modelId) && !residency.models().containsKey(modelId);
     }
 
     public static class SyncStatus {

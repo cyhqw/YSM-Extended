@@ -22,7 +22,8 @@ public final class ClientSetupEvent {
         registerKeyMappings();
         ClientLifecycleEvent.CLIENT_STOPPING.register(client -> ClientModelManager.clearRetainedModels());
         AnimationRegister.registerAnimationState();
-        ClientModelManager.prewarmDefaultModel();
+        // Client setup runs after configuration is loaded, before the GPU installation at client started.
+        ClientLifecycleEvent.CLIENT_SETUP.register(client -> ClientModelManager.prewarmDefaultModel());
         ClientLifecycleEvent.CLIENT_STARTED.register(client -> {
             checkRenderInitialization();
             com.elfmcys.yesstevemodel.compat.bettercombat.BetterCombatClientBridge.initialize();

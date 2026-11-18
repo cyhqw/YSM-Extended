@@ -80,6 +80,8 @@ public class GeoModel {
 
     public List<BakedBone> bakedBones;
 
+    public com.elfmcys.yesstevemodel.client.nativecpu.NativeGeometry nativeGeometry;
+
     public static class BakedBone {
         public String name;
         public boolean glow;

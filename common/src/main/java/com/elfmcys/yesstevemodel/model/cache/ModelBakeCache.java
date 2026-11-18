@@ -36,22 +36,37 @@ public final class ModelBakeCache {
         public final boolean[] translucent;
 
         public Geometry(RawYsmModel.RawGeometry raw, int textureCount) {
-            boneCubes = new int[raw.bones.size()];
+            this(boneCounts(raw), faceCounts(raw), textureCount);
+        }
+
+        /** Native input uses the existing on-disk layout without rebuilding face objects. */
+        public Geometry(int[] boneCubeCounts, int[] cubeFaceCounts, int textureCount) {
+            boneCubes = boneCubeCounts.clone();
+            cubeFaces = cubeFaceCounts.clone();
             parents = new int[boneCubes.length];
             partMasks = new int[boneCubes.length];
             int cubes = 0, faceCount = 0;
-            for (int i = 0; i < boneCubes.length; i++) {
-                var bone = raw.bones.get(i);
-                boneCubes[i] = bone.cubes.size();
-                cubes += bone.cubes.size();
-                for (var cube : bone.cubes) faceCount += cube.faces.size();
+            for (int count : boneCubes) {
+                if (count < 0) throw new IllegalArgumentException("Negative cube count");
+                cubes = Math.addExact(cubes, count);
             }
-            cubeFaces = new int[cubes];
-            int index = 0;
-            for (var bone : raw.bones) for (var cube : bone.cubes) cubeFaces[index++] = cube.faces.size();
+            if (cubes != cubeFaces.length) throw new IllegalArgumentException("Invalid cube layout");
+            for (int count : cubeFaces) {
+                if (count < 0) throw new IllegalArgumentException("Negative face count");
+                faceCount = Math.addExact(faceCount, count);
+            }
             faces = new byte[faceCount];
             culled = new byte[cubes];
             translucent = new boolean[Math.max(1, textureCount)];
+        }
+
+        private static int[] boneCounts(RawYsmModel.RawGeometry raw) {
+            return raw.boneCubeCounts != null ? raw.boneCubeCounts : raw.bones.stream().mapToInt(bone -> bone.cubes.size()).toArray();
+        }
+
+        private static int[] faceCounts(RawYsmModel.RawGeometry raw) {
+            return raw.cubeFaceCounts != null ? raw.cubeFaceCounts
+                    : raw.bones.stream().flatMap(bone -> bone.cubes.stream()).mapToInt(RawYsmModel.RawCube::faceCount).toArray();
         }
 
         private Geometry(DataInputStream input) throws IOException {
@@ -67,6 +82,9 @@ public final class ModelBakeCache {
         }
 
         public boolean matches(RawYsmModel.RawGeometry raw, int textures) {
+            if (raw != null && raw.boneCubeCounts != null && raw.cubeFaceCounts != null) {
+                return matches(raw.boneCubeCounts, raw.cubeFaceCounts, textures);
+            }
             if (raw == null || boneCubes.length != raw.bones.size() || parents.length != boneCubes.length
                     || partMasks.length != boneCubes.length || translucent.length != Math.max(1, textures)
                     || culled.length != cubeFaces.length) return false;
@@ -76,11 +94,23 @@ public final class ModelBakeCache {
                 var bone = raw.bones.get(i);
                 if (bone.cubes.size() != boneCubes[i]) return false;
                 for (var cube : bone.cubes) {
-                    if (cubeIndex >= cubeFaces.length || cube.faces.size() != cubeFaces[cubeIndex++]) return false;
-                    faceCount += cube.faces.size();
+                    if (cubeIndex >= cubeFaces.length || cube.faceCount() != cubeFaces[cubeIndex++]) return false;
+                    faceCount += cube.faceCount();
                 }
             }
             return cubeIndex == cubeFaces.length && faceCount == faces.length;
+        }
+
+        public boolean matches(int[] boneCubeCounts, int[] cubeFaceCounts, int textures) {
+            if (!Arrays.equals(boneCubes, boneCubeCounts) || !Arrays.equals(cubeFaces, cubeFaceCounts)
+                    || parents.length != boneCubes.length || partMasks.length != boneCubes.length
+                    || translucent.length != Math.max(1, textures) || culled.length != cubeFaces.length) return false;
+            for (int i = 0; i < parents.length; i++) {
+                if (parents[i] < -1 || parents[i] >= parents.length || partMasks[i] < 0 || partMasks[i] > 3) return false;
+            }
+            long count = 0;
+            for (int value : cubeFaces) count += value;
+            return count == faces.length;
         }
 
         private void write(DataOutputStream output) throws IOException {

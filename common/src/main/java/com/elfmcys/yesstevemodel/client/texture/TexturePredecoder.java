@@ -123,7 +123,10 @@ final class TexturePredecoder {
                 request = null;
             }
             Image prepared = previous == null ? null : previous.takeOrRead();
-            return prepared != null ? prepared : new Image(decoder.read(data), 0);
+            if (prepared != null) return prepared;
+            long started = System.nanoTime();
+            NativeImage decoded = decoder.read(data);
+            return new Image(decoded, 0, System.nanoTime() - started);
         }
 
         /** Successful admission transfers the caller's existing pixels, not another decode. */
@@ -148,12 +151,18 @@ final class TexturePredecoder {
 
     static final class Image implements AutoCloseable {
         final NativeImage image;
+        final long decodeNanos;
         private long reservation;
         private boolean closed;
 
         Image(NativeImage image, long reservation) {
+            this(image, reservation, 0);
+        }
+
+        Image(NativeImage image, long reservation, long decodeNanos) {
             this.image = image;
             this.reservation = reservation;
+            this.decodeNanos = decodeNanos;
         }
 
         private boolean reserve() {
@@ -187,6 +196,7 @@ final class TexturePredecoder {
         private boolean started, finished, cancelled, ownsReservation = true;
         private NativeImage ready;
         private IOException failure;
+        private long decodeNanos;
 
         Request(byte[] data, long bytes, Decoder decoder) {
             this.data = data;
@@ -202,6 +212,7 @@ final class TexturePredecoder {
             }
             NativeImage decoded = null;
             IOException error = null;
+            long startedAt = System.nanoTime();
             try {
                 decoded = decoder.read(data);
                 if ((long) decoded.getWidth() * decoded.getHeight() * 4 != bytes) {
@@ -211,6 +222,7 @@ final class TexturePredecoder {
                 error = exception instanceof IOException io ? io : new IOException("Texture decode failed", exception);
             } finally {
                 synchronized (this) {
+                    decodeNanos = System.nanoTime() - startedAt;
                     finished = true;
                     failure = error;
                     if (cancelled || error != null || decoded == null) {
@@ -250,7 +262,7 @@ final class TexturePredecoder {
         private Image takeCompleted() throws IOException {
             if (failure != null) throw failure;
             if (ready != null) {
-                Image result = new Image(ready, bytes);
+                Image result = new Image(ready, bytes, decodeNanos);
                 ready = null;
                 ownsReservation = false; // Upload now owns both the pixels and their reservation.
                 cancelled = true;

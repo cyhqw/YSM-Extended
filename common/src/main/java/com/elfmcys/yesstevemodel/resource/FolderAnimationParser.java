@@ -1,0 +1,254 @@
+package com.elfmcys.yesstevemodel.resource;
+
+import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import java.util.AbstractMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+final class FolderAnimationParser {
+    private FolderAnimationParser() {}
+
+    static RawYsmModel.RawAnimationFile parseAnimations(JsonObject root) {
+        RawYsmModel.RawAnimationFile raf = new RawYsmModel.RawAnimationFile();
+
+        if (root.has("animations")) {
+            JsonObject anims = root.getAsJsonObject("animations");
+            for (Map.Entry<String, JsonElement> entry : anims.entrySet()) {
+                if (!entry.getValue().isJsonObject()) continue;
+                JsonObject aObj = entry.getValue().getAsJsonObject();
+                RawYsmModel.RawAnimation anim = new RawYsmModel.RawAnimation();
+                anim.name = entry.getKey();
+                anim.length = (float) getDouble(aObj, "animation_length", Float.POSITIVE_INFINITY);
+
+                if (aObj.has("loop")) {
+                    String loopStr = aObj.get("loop").getAsString();
+                    if ("true".equals(loopStr)) anim.loopMode = 1;
+                    else if ("hold_on_last_frame".equals(loopStr)) anim.loopMode = 3;
+                    else anim.loopMode = 0;
+                } else {
+                    anim.loopMode = 2;
+                }
+
+                if (aObj.has("blend_weight")) {
+                    JsonElement bw = aObj.get("blend_weight");
+                    if (bw.isJsonPrimitive() && bw.getAsJsonPrimitive().isNumber()) {
+                        anim.blendWeight = bw.getAsFloat();
+                    } else {
+                        anim.blendWeight = bw.getAsString();
+                    }
+                }
+
+                if (aObj.has("bones") && aObj.get("bones").isJsonObject()) {
+                    JsonObject bonesObj = aObj.getAsJsonObject("bones");
+                    for (Map.Entry<String, JsonElement> bEntry : bonesObj.entrySet()) {
+                        if (!bEntry.getValue().isJsonObject()) continue;
+                        JsonObject bObj = bEntry.getValue().getAsJsonObject();
+                        RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
+                        ba.boneName = bEntry.getKey();
+
+                        parseChannelToKeyframes(bObj, "rotation", ba.rotation);
+                        parseChannelToKeyframes(bObj, "position", ba.position);
+                        parseChannelToKeyframes(bObj, "scale", ba.scale);
+
+                        anim.boneAnimations.add(ba);
+                    }
+                }
+
+                if (aObj.has("timeline") && aObj.get("timeline").isJsonObject()) {
+                    JsonObject tlObj = aObj.getAsJsonObject("timeline");
+                    for (Map.Entry<String, JsonElement> tlEntry : tlObj.entrySet()) {
+                        RawYsmModel.RawTimelineEvent tle = new RawYsmModel.RawTimelineEvent();
+                        tle.timestamp = Float.parseFloat(tlEntry.getKey());
+                        JsonElement val = tlEntry.getValue();
+                        Iterable<JsonElement> arr = val.isJsonArray() ? val.getAsJsonArray() : Collections.singletonList(val);
+                        for (JsonElement e : arr) tle.events.add(e.getAsString());
+                        anim.timelineEvents.add(tle);
+                    }
+                }
+
+                if (aObj.has("sound_effects") && aObj.get("sound_effects").isJsonObject()) {
+                    JsonObject sfxObj = aObj.getAsJsonObject("sound_effects");
+                    for (Map.Entry<String, JsonElement> sfxEntry : sfxObj.entrySet()) {
+                        RawYsmModel.RawSoundEffect sfx = new RawYsmModel.RawSoundEffect();
+                        sfx.timestamp = Float.parseFloat(sfxEntry.getKey());
+                        sfx.effectName = getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
+                        anim.soundEffects.add(sfx);
+                    }
+                }
+
+                raf.animations.put(anim.name, anim);
+            }
+        }
+        return raf;
+    }
+
+    private static void parseChannelToKeyframes(JsonObject bObj, String channel, List<RawYsmModel.RawKeyframe> targetList) {
+        if (!bObj.has(channel)) return;
+        JsonElement cElem = bObj.get(channel);
+
+        if (!cElem.isJsonObject()) {
+            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
+            kf.timestamp = 0.0f;
+            kf.interpolationMode = 0; // linear
+            kf.hasPreData = false;
+            kf.postData = jsonElementToMolangArray(cElem);
+            targetList.add(kf);
+            return;
+        }
+
+        JsonObject kfsObj = cElem.getAsJsonObject();
+        List<Map.Entry<String, JsonElement>> sorted = new ArrayList<>(kfsObj.entrySet());
+        sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
+
+        for (Map.Entry<String, JsonElement> entry : sorted) {
+            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
+            kf.timestamp = Float.parseFloat(entry.getKey());
+            kf.interpolationMode = 0;
+
+            JsonElement valElem = entry.getValue();
+            if (valElem.isJsonObject()) {
+                JsonObject obj = valElem.getAsJsonObject();
+                if (obj.has("lerp_mode")) {
+                    String lm = obj.get("lerp_mode").getAsString();
+                    if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
+                    else if ("step".equals(lm)) kf.interpolationMode = 1;
+                } else
+                    kf.interpolationMode = 1;
+
+                if (obj.has("pre") && obj.has("post")) {
+                    kf.hasPreData = true;
+                    kf.preData = jsonElementToMolangArray(obj.get("pre"));
+                    kf.postData = jsonElementToMolangArray(obj.get("post"));
+                } else {
+                    kf.hasPreData = false;
+                    kf.postData = jsonElementToMolangArray(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
+                }
+            } else {
+                kf.hasPreData = false;
+                kf.postData = jsonElementToMolangArray(valElem);
+            }
+            targetList.add(kf);
+        }
+    }
+
+    private static Object[] jsonElementToMolangArray(JsonElement elem) {
+        Object[] arr = new Object[]{0f, 0f, 0f};
+        if (elem == null || elem.isJsonNull()) return arr;
+
+        if (elem.isJsonArray()) {
+            JsonArray jArr = elem.getAsJsonArray();
+            for (int i = 0; i < Math.min(3, jArr.size()); i++) {
+                JsonElement e = jArr.get(i);
+                if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) arr[i] = e.getAsFloat();
+                else arr[i] = e.getAsString();
+            }
+        } else {
+            Object val;
+            if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber()) val = elem.getAsFloat();
+            else val = elem.getAsString();
+            arr[0] = val; arr[1] = val; arr[2] = val;
+        }
+        return arr;
+    }
+
+    static Map<String, RawYsmModel.RawAnimationController> parseControllers(JsonObject root) {
+        Map<String, RawYsmModel.RawAnimationController> targetMap = new LinkedHashMap<>();
+        if (!root.has("animation_controllers")) return targetMap;
+        JsonObject acs = root.getAsJsonObject("animation_controllers");
+
+        for (Map.Entry<String, JsonElement> acEntry : acs.entrySet()) {
+            if (!acEntry.getValue().isJsonObject()) continue;
+            JsonObject acObj = acEntry.getValue().getAsJsonObject();
+
+            RawYsmModel.RawAnimationController ac = new RawYsmModel.RawAnimationController();
+            ac.animationName = acEntry.getKey();
+            ac.initialState = getStr(acObj, "initial_state", "default");
+
+            if (acObj.has("states") && acObj.get("states").isJsonObject()) {
+                JsonObject statesObj = acObj.getAsJsonObject("states");
+                for (Map.Entry<String, JsonElement> sEntry : statesObj.entrySet()) {
+                    if (!sEntry.getValue().isJsonObject()) continue;
+                    JsonObject sObj = sEntry.getValue().getAsJsonObject();
+
+                    RawYsmModel.RawControllerState state = new RawYsmModel.RawControllerState();
+                    state.name = sEntry.getKey();
+
+                    if (sObj.has("animations") && sObj.get("animations").isJsonArray()) {
+                        for (JsonElement ae : sObj.getAsJsonArray("animations")) {
+                            if (ae.isJsonPrimitive()) {
+                                state.animations.add(new AbstractMap.SimpleEntry<>(ae.getAsString(), ""));
+                            } else if (ae.isJsonObject()) {
+                                for (Map.Entry<String, JsonElement> objEntry : ae.getAsJsonObject().entrySet()) {
+                                    state.animations.add(new AbstractMap.SimpleEntry<>(objEntry.getKey(), objEntry.getValue().getAsString()));
+                                }
+                            }
+                        }
+                    }
+
+                    if (sObj.has("transitions") && sObj.get("transitions").isJsonArray()) {
+                        for (JsonElement te : sObj.getAsJsonArray("transitions")) {
+                            if (te.isJsonObject()) {
+                                for (Map.Entry<String, JsonElement> objEntry : te.getAsJsonObject().entrySet()) {
+                                    state.transitions.add(new AbstractMap.SimpleEntry<>(objEntry.getKey(), objEntry.getValue().getAsString()));
+                                }
+                            }
+                        }
+                    }
+
+                    if (sObj.has("on_entry") && sObj.get("on_entry").isJsonArray()) {
+                        for (JsonElement oe : sObj.getAsJsonArray("on_entry")) state.onEntry.add(oe.getAsString());
+                    }
+
+                    if (sObj.has("on_exit") && sObj.get("on_exit").isJsonArray()) {
+                        for (JsonElement oe : sObj.getAsJsonArray("on_exit")) state.onExit.add(oe.getAsString());
+                    }
+
+                    if (sObj.has("sound_effects") && sObj.get("sound_effects").isJsonArray()) {
+                        for (JsonElement se : sObj.getAsJsonArray("sound_effects")) {
+                            if (se.isJsonObject()) state.soundEffects.add(getStr(se.getAsJsonObject(), "effect", ""));
+                            else if (se.isJsonPrimitive()) state.soundEffects.add(se.getAsString());
+                        }
+                    }
+
+                    // Unpacked models may use the POJO name blend_transitions for the same curve.
+                    JsonElement btElem = sObj.has("blend_transition")
+                            ? sObj.get("blend_transition")
+                            : sObj.get("blend_transitions");
+                    if (btElem != null) {
+                        if (btElem.isJsonPrimitive() && btElem.getAsJsonPrimitive().isNumber()) {
+                            state.blendTransitionValue = btElem.getAsFloat();
+                        } else if (btElem.isJsonObject()) {
+                            for (Map.Entry<String, JsonElement> btEntry : btElem.getAsJsonObject().entrySet()) {
+                                state.blendTransitions.put(Float.parseFloat(btEntry.getKey()), btEntry.getValue().getAsFloat());
+                            }
+                        }
+                    }
+
+                    if (sObj.has("blend_via_shortest_path")) {
+                        state.blendViaShortestPath = sObj.get("blend_via_shortest_path").getAsBoolean();
+                    }
+
+                    ac.states.add(state);
+                }
+            }
+            targetMap.put(ac.animationName, ac);
+        }
+        return targetMap;
+    }
+
+    private static String getStr(JsonObject obj, String key, String def) {
+        return obj.has(key) ? obj.get(key).getAsString() : def;
+    }
+
+    private static double getDouble(JsonObject obj, String key, double def) {
+        return obj.has(key) ? obj.get(key).getAsDouble() : def;
+    }
+}

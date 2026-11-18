@@ -43,6 +43,7 @@ if (!taczApiCoordinate) {
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
     // Unit fixtures use vanilla registries; patched registries require a running NeoForge loader.
     classpath = project(':common').sourceSets.main.compileClasspath + classpath + sourceSets.main.compileClasspath
     // TaCZ's API signatures also reference its nested Lua/model libraries, which a unit JVM does not discover.
@@ -52,7 +53,9 @@ tasks.withType(Test).configureEach {
         })
     }
 }
+loom.runs.configureEach { vmArgs '--enable-native-access=ALL-UNNAMED' }
 processResources {
+    dependsOn ':common:stageModelCpuNative'
     inputs.property 'version', project.version
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
     from(project(':common').sourceSets.main.resources)
