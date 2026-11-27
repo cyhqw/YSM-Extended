@@ -43,7 +43,6 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.gpu.Pie;
 
 import java.util.List;
 import java.util.Objects;
@@ -190,13 +189,7 @@ public class ModelButton extends Button {
 
             guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.foregroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
-        List listSplit = font.split(getMessage(), 45);
-        if (listSplit.size() > 1) {
-            guiGraphics.centeredText(font, (FormattedCharSequence) listSplit.get(0), x + (this.width / 2), (y + this.height) - 19, 0xFFF3EFE0);
-            guiGraphics.centeredText(font, (FormattedCharSequence) listSplit.get(1), x + (this.width / 2), (y + this.height) - 10, 0xFFF3EFE0);
-        } else {
-            guiGraphics.centeredText(font, getMessage(), x + (this.width / 2), (y + this.height) - 15, 0xFFF3EFE0);
-        }
+        drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, 0xFFF3EFE0);
         if (!this.isStarred && isHoveredOrFocused()) {
             guiGraphics.fillGradient(x, y + 1, x + 1, (y + this.height) - 1, -790560, -790560);
             guiGraphics.fillGradient(x, y, x + this.width, y + 1, -790560, -790560);
@@ -215,19 +208,39 @@ public class ModelButton extends Button {
         }
     }
 
+    public static void drawDisplayName(GuiGraphicsExtractor guiGraphics, Font font, Component displayName,
+                                       int x, int y, int width, int height, int color) {
+        List<FormattedCharSequence> lines = font.split(displayName, Math.max(1, width - 7));
+        if (lines.size() > 1) {
+            guiGraphics.centeredText(font, lines.get(0), x + width / 2, y + height - 19, color);
+            guiGraphics.centeredText(font, lines.get(1), x + width / 2, y + height - 10, color);
+        } else {
+            guiGraphics.centeredText(font, displayName, x + width / 2, y + height - 15, color);
+        }
+    }
+
     public static void drawLoading(GuiGraphicsExtractor guiGraphics, float centerX, float centerY, float radius) {
-        float thickness = Math.max(1.5f, radius * 0.28f);
-        float inner = radius - thickness;
-        float time = (System.nanoTime() % 10_000_000_000L) / 1.0E9f;
+        Font font = Minecraft.getInstance().font;
+        Component label = Component.literal("YSME");
+        int labelWidth = font.width(label);
+        int labelX = Math.round(centerX - labelWidth / 2.0f);
+        int labelY = Math.round(centerY - font.lineHeight / 2.0f);
 
-        Pie.draw(guiGraphics, centerX, centerY, inner, radius, 0.0f, Pie.tau, 0x33FFFFFF);
-
-        float sweepPhase = (time % 2.0f) / 2.0f;
-        float eased = 0.5f - 0.5f * Mth.cos(sweepPhase * Pie.tau);
-        float sweep = Mth.lerp(eased, 0.12f, 0.78f) * Pie.tau;
-        float start = ((time % 1.4f) / 1.4f) * Pie.tau + sweepPhase * Pie.tau;
-
-        Pie.draw(guiGraphics, centerX, centerY, inner, radius, start, start + sweep, 0xFFF3D08A);
+        float time = (System.nanoTime() % 1_600_000_000L) / 1.6E9f;
+        float sweepCenter = time * (labelWidth + 10.0f) - 5.0f;
+        int cursorX = labelX;
+        String letters = "YSME";
+        for (int index = 0; index < letters.length(); index++) {
+            String letter = letters.substring(index, index + 1);
+            Component styledLetter = Component.literal(letter);
+            int letterWidth = font.width(styledLetter);
+            float distance = Math.abs(cursorX + letterWidth / 2.0f - labelX - sweepCenter);
+            float reflection = Math.max(0.0f, 1.0f - distance / 3.5f);
+            int alpha = Mth.lerpInt(reflection, 0xB0, 0xFF);
+            int color = (alpha << 24) | 0xFFFFFF;
+            guiGraphics.text(font, styledLetter, cursorX, labelY, color, false);
+            cursorX += letterWidth;
+        }
     }
 
     public void renderTooltip(GuiGraphicsExtractor guiGraphics, Screen screen, int mouseX, int mouseY) {

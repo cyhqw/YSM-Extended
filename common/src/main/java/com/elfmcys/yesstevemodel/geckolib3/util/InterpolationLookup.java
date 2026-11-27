@@ -2,95 +2,128 @@ package com.elfmcys.yesstevemodel.geckolib3.util;
 
 import java.util.List;
 
+/** Per-controller cursor over an immutable, shareable table of interval ends. */
 public class InterpolationLookup<T> {
-
-    private final List<T> keyframes;
-
-    private final float startTime;
-
-    private final float endTime;
-
-    private final FrameTimeProvider<T> timeProvider;
-
-    private int currentIndex = 0;
-
-    private float f3;
-
-    private float f4;
+    private static final int FORWARD_SCAN_LIMIT = 4;
+    private final Timeline<T> timeline;
+    private int currentIndex;
+    private float currentStart;
+    private float currentEnd;
 
     @FunctionalInterface
     public interface FrameTimeProvider<T> {
-        float apply(T t);
+        float apply(T frame);
     }
 
-    public InterpolationLookup(List<T> list, float f, FrameTimeProvider<T> frameTimeProvider) {
-        this.keyframes = list;
-        this.startTime = f;
-        this.endTime = frameTimeProvider.apply(list.get(list.size() - 1));
-        this.timeProvider = frameTimeProvider;
-        this.f3 = f;
-        this.f4 = this.timeProvider.apply(list.get(0));
-        if (f > this.f4 || f > this.endTime || this.f4 > this.endTime) {
-            throw new IllegalArgumentException();
+    public static final class Timeline<T> {
+        private final List<T> keyframes;
+        private final float startTime;
+        private final float[] ends;
+        private final boolean ordered;
+
+        public Timeline(List<T> keyframes, float startTime, FrameTimeProvider<T> provider) {
+            if (keyframes.isEmpty() || Float.isNaN(startTime)) {
+                throw new IllegalArgumentException("An interpolation timeline needs a valid start and keyframes");
+            }
+            this.keyframes = List.copyOf(keyframes);
+            this.startTime = startTime;
+            this.ends = new float[keyframes.size()];
+            float previous = startTime;
+            boolean ordered = true;
+            for (int i = 0; i < ends.length; i++) {
+                float end = provider.apply(this.keyframes.get(i));
+                if (Float.isNaN(end)) throw new IllegalArgumentException("Invalid keyframe interval end");
+                if (end < previous) ordered = false;
+                ends[i] = end;
+                previous = end;
+            }
+            this.ordered = ordered;
+        }
+
+        public InterpolationLookup<T> newCursor() {
+            return new InterpolationLookup<>(this);
         }
     }
 
-    public T getAtTime(float f) {
-        if (this.keyframes.size() == 1) {
-            return this.keyframes.get(0);
+    public InterpolationLookup(List<T> keyframes, float startTime, FrameTimeProvider<T> provider) {
+        this(new Timeline<>(keyframes, startTime, provider));
+    }
+
+    public InterpolationLookup(Timeline<T> timeline) {
+        this.timeline = timeline;
+        float first = timeline.ends[0], last = getEndTime();
+        if (timeline.startTime > first || timeline.startTime > last || first > last) {
+            throw new IllegalArgumentException("Invalid interpolation bounds");
         }
-        if (f < this.f3) {
-            T t = this.keyframes.get(0);
-            if (this.currentIndex == 0) {
-                return t;
+        select(0);
+    }
+
+    public T getAtTime(float time) {
+        if (Float.isNaN(time)) throw new IllegalArgumentException("Invalid interpolation time");
+        if (timeline.ends.length == 1) return timeline.keyframes.getFirst();
+        if (time < currentStart) {
+            // Preserve reset-to-first behavior at and before the first interval's end.
+            select(0);
+            if (time < currentEnd || time == currentStart || currentEnd == getEndTime()) {
+                return timeline.keyframes.getFirst();
             }
-            this.currentIndex = 0;
-            this.f3 = this.startTime;
-            this.f4 = this.timeProvider.apply(t);
-            if (f >= this.f4) {
-                return getAtTime(f);
-            }
-            return t;
+            return findForward(time);
         }
-        if (f == this.f3 || f < this.f4 || this.f4 == this.endTime) {
-            return this.keyframes.get(this.currentIndex);
+        // Exact lower endpoints belong to the current interval, including zero-length intervals.
+        if (time == currentStart || time < currentEnd || currentEnd == getEndTime()) {
+            return timeline.keyframes.get(currentIndex);
         }
-        if (f >= this.endTime) {
-            T t2 = this.keyframes.get(this.keyframes.size() - 1);
-            float fApply = this.timeProvider.apply(this.keyframes.get(this.keyframes.size() - 2));
-            float fApply2 = this.timeProvider.apply(t2);
-            if (fApply > fApply2) {
-                throw new IllegalArgumentException();
+        return findForward(time);
+    }
+
+    private T findForward(float time) {
+        if (time >= getEndTime()) {
+            int last = timeline.ends.length - 1;
+            if (timeline.ends[last - 1] > timeline.ends[last]) {
+                throw new IllegalArgumentException("Descending keyframe interval ends");
             }
-            this.currentIndex = this.keyframes.size() - 1;
-            this.f3 = fApply;
-            this.f4 = fApply2;
-            return t2;
+            return select(last);
         }
-        float f2 = this.f4;
-        int i = this.currentIndex + 1;
-        while (true) {
-            T t3 = this.keyframes.get(i);
-            float fApply3 = this.timeProvider.apply(t3);
-            if (f2 > fApply3) {
-                throw new IllegalArgumentException();
-            }
-            if (f < fApply3) {
-                this.currentIndex = i;
-                this.f3 = f2;
-                this.f4 = fApply3;
-                return t3;
-            }
-            f2 = fApply3;
-            i++;
+        if (!timeline.ordered) return findUnordered(time);
+        int first = currentIndex + 1;
+        int scanEnd = Math.min(timeline.ends.length, first + FORWARD_SCAN_LIMIT);
+        for (int i = first; i < scanEnd; i++) {
+            if (time < timeline.ends[i]) return select(i);
         }
+        // Upper bound: equality skips repeated ends just as the original forward scan did.
+        int low = scanEnd, high = timeline.ends.length - 1;
+        while (low < high) {
+            int middle = low + (high - low) / 2;
+            if (time < timeline.ends[middle]) high = middle;
+            else low = middle + 1;
+        }
+        return select(low);
+    }
+
+    /** Binary-origin data keeps its authored order and the legacy checks at the crossed interval. */
+    private T findUnordered(float time) {
+        float previous = currentEnd;
+        for (int i = currentIndex + 1; i < timeline.ends.length; i++) {
+            float end = timeline.ends[i];
+            if (previous > end) throw new IllegalArgumentException("Descending keyframe interval ends");
+            if (time < end) return select(i);
+            previous = end;
+        }
+        throw new IllegalArgumentException("No interpolation interval");
+    }
+
+    private T select(int index) {
+        currentIndex = index;
+        currentStart = index == 0 ? timeline.startTime : timeline.ends[index - 1];
+        currentEnd = timeline.ends[index];
+        return timeline.keyframes.get(index);
     }
 
     public float getStartTime() {
-        return this.startTime;
+        return timeline.startTime;
     }
 
     public float getEndTime() {
-        return this.endTime;
+        return timeline.ends[timeline.ends.length - 1];
     }
 }

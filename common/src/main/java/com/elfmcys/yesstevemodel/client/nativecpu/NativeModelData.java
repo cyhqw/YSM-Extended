@@ -52,9 +52,13 @@ final class NativeModelData {
             byte[][] assets = new byte[count(reader)][];
             for (int i = 0; i < assets.length; i++) assets[i] = reader.readByteArray();
             RawYsmModel.RawGeometry[] geometries = new RawYsmModel.RawGeometry[count(reader)];
-            for (int i = 0; i < geometries.length; i++) geometries[i] = geometry(reader.readByteArray(), 0, "");
+            for (int i = 0; i < geometries.length; i++) {
+                try (var table = tableView(reader)) { geometries[i] = geometry(table, 0, ""); }
+            }
             RawYsmModel.RawAnimationFile[] animations = new RawYsmModel.RawAnimationFile[count(reader)];
-            for (int i = 0; i < animations.length; i++) animations[i] = NativeAnimationParser.decode(reader.readByteArray());
+            for (int i = 0; i < animations.length; i++) {
+                try (var table = tableView(reader)) { animations[i] = NativeAnimationParser.decode(table); }
+            }
             end(reader);
             var tables = new Tables(assets, geometries, animations);
             RawYsmModel runtime = tables.model(descriptor);
@@ -168,57 +172,70 @@ final class NativeModelData {
 
     static RawYsmModel.RawGeometry geometry(byte[] bytes, int type, String hash) {
         try (YSMByteBuf reader = new YSMByteBuf(Unpooled.wrappedBuffer(bytes))) {
-            var geometry = new RawYsmModel.RawGeometry();
-            boolean present = reader.readDword() != 0;
-            if (present) { geometry.modelType = type; geometry.sha256 = hash; }
-            geometry.identifier = reader.readString();
-            geometry.textureHeight = reader.readFloat(); geometry.textureWidth = reader.readFloat();
-            geometry.visibleBoundsHeight = reader.readFloat(); geometry.visibleBoundsWidth = reader.readFloat();
-            geometry.unkFloat1 = reader.readFloat(); geometry.unkFloat2 = reader.readFloat();
-            int bounds = reader.readVarInt();
-            if (bounds >= 0) {
-                if (bounds > reader.getRawBuf().readableBytes() / Float.BYTES) throw new IllegalArgumentException("Invalid bounds count");
-                geometry.visibleBoundsOffset = new float[bounds];
-                for (int i = 0; i < bounds; i++) geometry.visibleBoundsOffset[i] = reader.readFloat();
-            }
-            geometry.footerPad1 = reader.readVarInt(); geometry.footerPad2 = reader.readVarInt(); geometry.footerPad3 = reader.readVarInt();
-            int bones = count(reader);
-            geometry.boneCubeCounts = new int[bones];
-            var cubeFaces = new it.unimi.dsi.fastutil.ints.IntArrayList();
-            for (int i = 0; i < bones; i++) {
-                var bone = new RawYsmModel.RawBone(); bone.name = reader.readString(); bone.parentName = reader.readString();
-                for (int k = 0; k < 3; k++) bone.pivot[k] = reader.readFloat();
-                for (int k = 0; k < 3; k++) bone.rotation[k] = reader.readFloat();
-                bone.unkPad1 = reader.readVarInt(); bone.unkPad2 = reader.readVarInt(); bone.unkPad3 = reader.readVarInt();
-                bone.unkPad4 = reader.readVarInt(); bone.unkPad5 = reader.readVarInt();
-                int cubes = count(reader);
-                geometry.boneCubeCounts[i] = cubes;
-                for (int j = 0; j < cubes; j++) {
-                    var cube = new RawYsmModel.RawCube();
-                    cube.unkInt1 = reader.readVarInt(); cube.unkInt2 = reader.readVarInt(); cube.unkInt3 = reader.readVarInt();
-                    int faces = count(reader);
-                    cubeFaces.add(faces);
-                    int floats = Math.multiplyExact(faces, 23);
-                    if (floats > reader.getRawBuf().readableBytes() / Float.BYTES) throw new IllegalArgumentException("Invalid face count");
-                    cube.packedFaces = new float[floats];
-                    for (int k = 0; k < floats; k++) cube.packedFaces[k] = reader.readFloat();
-                    bone.cubes.add(cube);
-                }
-                geometry.bones.add(bone);
-            }
-            geometry.cubeFaceCounts = cubeFaces.toIntArray();
-            geometry.legacyMetadata = reader.readString();
-            geometry.parentIndices = new int[bones];
-            geometry.partMasks = new int[bones];
-            geometry.calculationOrder = new int[bones];
-            for (int i = 0; i < bones; i++) {
-                geometry.parentIndices[i] = (int) reader.readDword();
-                geometry.partMasks[i] = (int) reader.readDword();
-            }
-            for (int i = 0; i < bones; i++) geometry.calculationOrder[i] = (int) reader.readDword();
-            end(reader);
-            return geometry;
+            return geometry(reader, type, hash);
         }
+    }
+
+    private static RawYsmModel.RawGeometry geometry(YSMByteBuf reader, int type, String hash) {
+        var geometry = new RawYsmModel.RawGeometry();
+        boolean present = reader.readDword() != 0;
+        if (present) { geometry.modelType = type; geometry.sha256 = hash; }
+        geometry.identifier = reader.readString();
+        geometry.textureHeight = reader.readFloat(); geometry.textureWidth = reader.readFloat();
+        geometry.visibleBoundsHeight = reader.readFloat(); geometry.visibleBoundsWidth = reader.readFloat();
+        geometry.unkFloat1 = reader.readFloat(); geometry.unkFloat2 = reader.readFloat();
+        int bounds = reader.readVarInt();
+        if (bounds >= 0) {
+            if (bounds > reader.getRawBuf().readableBytes() / Float.BYTES) throw new IllegalArgumentException("Invalid bounds count");
+            geometry.visibleBoundsOffset = new float[bounds];
+            for (int i = 0; i < bounds; i++) geometry.visibleBoundsOffset[i] = reader.readFloat();
+        }
+        geometry.footerPad1 = reader.readVarInt(); geometry.footerPad2 = reader.readVarInt(); geometry.footerPad3 = reader.readVarInt();
+        int bones = count(reader);
+        geometry.boneCubeCounts = new int[bones];
+        var cubeFaces = new it.unimi.dsi.fastutil.ints.IntArrayList();
+        for (int i = 0; i < bones; i++) {
+            var bone = new RawYsmModel.RawBone(); bone.name = reader.readString(); bone.parentName = reader.readString();
+            for (int k = 0; k < 3; k++) bone.pivot[k] = reader.readFloat();
+            for (int k = 0; k < 3; k++) bone.rotation[k] = reader.readFloat();
+            bone.unkPad1 = reader.readVarInt(); bone.unkPad2 = reader.readVarInt(); bone.unkPad3 = reader.readVarInt();
+            bone.unkPad4 = reader.readVarInt(); bone.unkPad5 = reader.readVarInt();
+            int cubes = count(reader);
+            geometry.boneCubeCounts[i] = cubes;
+            for (int j = 0; j < cubes; j++) {
+                var cube = new RawYsmModel.RawCube();
+                cube.unkInt1 = reader.readVarInt(); cube.unkInt2 = reader.readVarInt(); cube.unkInt3 = reader.readVarInt();
+                int faces = count(reader);
+                cubeFaces.add(faces);
+                int floats = Math.multiplyExact(faces, 23);
+                if (floats > reader.getRawBuf().readableBytes() / Float.BYTES) throw new IllegalArgumentException("Invalid face count");
+                cube.packedFaces = new float[floats];
+                for (int k = 0; k < floats; k++) cube.packedFaces[k] = reader.readFloat();
+                bone.cubes.add(cube);
+            }
+            geometry.bones.add(bone);
+        }
+        geometry.cubeFaceCounts = cubeFaces.toIntArray();
+        geometry.legacyMetadata = reader.readString();
+        geometry.parentIndices = new int[bones];
+        geometry.partMasks = new int[bones];
+        geometry.calculationOrder = new int[bones];
+        for (int i = 0; i < bones; i++) {
+            geometry.parentIndices[i] = (int) reader.readDword();
+            geometry.partMasks[i] = (int) reader.readDword();
+        }
+        for (int i = 0; i < bones; i++) geometry.calculationOrder[i] = (int) reader.readDword();
+        end(reader);
+        return geometry;
+    }
+
+    /** A retained slice bounds each decoder and releases on both success and failure. */
+    private static YSMByteBuf tableView(YSMByteBuf reader) {
+        int length = reader.readVarInt();
+        if (length < 0 || length > reader.getRawBuf().readableBytes()) {
+            throw new IllegalArgumentException("Invalid native table length");
+        }
+        return new YSMByteBuf(reader.getRawBuf().readRetainedSlice(length));
     }
 
     private static int count(YSMByteBuf reader) {
@@ -249,7 +266,9 @@ final class NativeModelData {
             images(raw.metadata.extraAvatars, metadata.get("extraAvatars"));
             images(raw.properties.backgroundImages, descriptor.getAsJsonObject("properties").get("backgroundImages"));
             dataFiles(raw.soundFiles, descriptor.getAsJsonObject("soundFiles"));
-            dataFiles(raw.functionFiles, descriptor.getAsJsonObject("functionFiles"));
+            JsonObject functions = descriptor.getAsJsonObject("functionFiles");
+            raw.functionFiles.replaceAll((name, file) ->
+                    new RawYsmModel.RawTextFile(file.hash, asset(functions.getAsJsonObject(name))));
             return raw;
         }
 

@@ -1,10 +1,11 @@
 //! Animation import and static interval preparation. Expressions remain unevaluated strings.
 use crate::{
-    wire::{Reader, Writer},
     Result,
+    wire::{Reader, Writer},
 };
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
+use std::hash::{Hash, Hasher};
 
 pub const RAW_MAGIC: i32 = 0x31524159;
 pub const PREPARED_MAGIC: i32 = 0x31504159;
@@ -528,47 +529,25 @@ pub fn normalize_for_cache(file: &mut AnimationFile) {
     }
 }
 
-#[derive(Hash, Eq, PartialEq)]
+#[derive(Eq, PartialEq)]
 struct VectorKey {
     numbers: [u32; 3],
     expressions: [i32; 3],
     rotation: bool,
 }
-struct Segment {
-    kind: i32,
-    start: f32,
-    duration: f32,
-    points: [i32; 5],
-}
-struct PreparedTrack {
-    name: String,
-    length: f32,
-    bones: Vec<[Vec<Segment>; 3]>,
-    timeline: Vec<f32>,
-    sounds: Vec<f32>,
-}
-struct Preparation {
-    strings: Vec<String>,
-    string_indices: HashMap<String, i32>,
-    vectors: Vec<VectorKey>,
-    vector_indices: HashMap<VectorKey, i32>,
-}
-impl Preparation {
-    fn vector(&mut self, values: &[Scalar; 3], rotation: bool) -> i32 {
+impl VectorKey {
+    fn new<'a>(
+        values: &'a [Scalar; 3],
+        rotation: bool,
+        mut string_index: impl FnMut(&'a str) -> i32,
+    ) -> Self {
         let mut numbers = [0u32; 3];
         let mut expressions = [-1; 3];
-        for axis in 0..3 {
+        for (axis, scalar) in values.iter().enumerate() {
             let mut number = 0.;
-            match &values[axis] {
+            match scalar {
                 Scalar::Number(value) => number = *value,
-                Scalar::Expression(text) => {
-                    expressions[axis] =
-                        *self.string_indices.entry(text.clone()).or_insert_with(|| {
-                            let index = self.strings.len() as i32;
-                            self.strings.push(text.clone());
-                            index
-                        });
-                }
+                Scalar::Expression(text) => expressions[axis] = string_index(text),
                 Scalar::Empty => (),
             }
             if rotation {
@@ -584,75 +563,104 @@ impl Preparation {
                 number.to_bits()
             };
         }
-        let key = VectorKey {
+        Self {
             numbers,
             expressions,
             rotation,
-        };
-        if let Some(index) = self.vector_indices.get(&key) {
-            return *index;
         }
-        let index = self.vectors.len() as i32;
-        self.vectors.push(VectorKey {
-            numbers,
-            expressions,
-            rotation,
-        });
-        self.vector_indices.insert(key, index);
-        index
     }
-    fn channel(&mut self, frames: &[Keyframe], rotation: bool) -> Vec<Segment> {
-        let mut points = Vec::with_capacity(frames.len());
-        for frame in frames {
-            let pre = self.vector(
-                if frame.has_pre {
-                    &frame.pre
-                } else {
-                    &frame.post
-                },
-                rotation,
-            );
-            let post = if frame.has_pre {
-                self.vector(&frame.post, rotation)
-            } else {
-                pre
-            };
-            points.push((pre, post));
+}
+impl Hash for VectorKey {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Fixed-width fields need no slice-length prefixes. Keep HashMap's
+        // randomized hasher while supplying the complete key in one write.
+        let mut bytes = [0u8; 25];
+        for i in 0..3 {
+            bytes[i * 4..i * 4 + 4].copy_from_slice(&self.numbers[i].to_le_bytes());
+            bytes[12 + i * 4..16 + i * 4].copy_from_slice(&self.expressions[i].to_le_bytes());
         }
-        let mut segments = Vec::with_capacity(frames.len());
-        for (index, frame) in frames.iter().enumerate() {
-            if index == 0 {
-                segments.push(Segment {
-                    kind: 0,
-                    start: 0.,
-                    duration: frame.timestamp * 20.,
-                    points: [
-                        points[0].0,
-                        points[0].0,
-                        points[0].0,
-                        points[0].0,
-                        points[0].1,
-                    ],
-                });
-                continue;
-            }
-            let start = frames[index - 1].timestamp * 20.;
+        bytes[24] = self.rotation as u8;
+        state.write(&bytes);
+    }
+}
+
+struct Preparation<'a> {
+    strings: Vec<&'a str>,
+    string_indices: HashMap<&'a str, i32>,
+    vectors: Vec<VectorKey>,
+    vector_indices: HashMap<VectorKey, i32>,
+}
+impl<'a> Preparation<'a> {
+    fn collect_vector(&mut self, values: &'a [Scalar; 3], rotation: bool) {
+        let key = VectorKey::new(values, rotation, |text| {
+            *self.string_indices.entry(text).or_insert_with(|| {
+                let index = self.strings.len() as i32;
+                self.strings.push(text);
+                index
+            })
+        });
+        if let Entry::Vacant(entry) = self.vector_indices.entry(key) {
+            let index = self.vectors.len() as i32;
+            self.vectors.push(VectorKey {
+                numbers: entry.key().numbers,
+                expressions: entry.key().expressions,
+                rotation,
+            });
+            entry.insert(index);
+        }
+    }
+
+    fn write_channel(
+        &self,
+        writer: &mut Writer,
+        frames: &[Keyframe],
+        rotation: bool,
+    ) -> Result<()> {
+        writer.var(frames.len() as i32)?;
+        let vector_index = |values: &[Scalar; 3]| {
+            let key = VectorKey::new(values, rotation, |text| self.string_indices[text]);
+            self.vector_indices[&key]
+        };
+        let mut points = frames
+            .iter()
+            .map(|frame| {
+                let (pre, post) = if frame.has_pre {
+                    (vector_index(&frame.pre), vector_index(&frame.post))
+                } else {
+                    let post = vector_index(&frame.post);
+                    (post, post)
+                };
+                (frame, pre, post)
+            })
+            .peekable();
+        let Some((mut previous, first_pre, first_post)) = points.next() else {
+            return Ok(());
+        };
+        writer.var(0)?;
+        writer.float(0.)?;
+        writer.float(previous.timestamp * 20.)?;
+        for point in [first_pre, first_pre, first_pre, first_pre, first_post] {
+            writer.var(point)?;
+        }
+        let mut left = first_post;
+        let mut begin = first_post;
+        while let Some((frame, pre, post)) = points.next() {
+            let start = previous.timestamp * 20.;
             let duration = frame.timestamp * 20. - start;
             // Step is intentionally linear in the existing Java mapper; do not invent step sampling.
-            let catmull =
-                frame.interpolation_mode == 2 || frames[index - 1].interpolation_mode == 2;
-            let left = points[index.saturating_sub(2)].1;
-            let begin = points[index - 1].1;
-            let end = points[index].0;
-            let right = points[(index + 1).min(points.len() - 1)].0;
-            segments.push(Segment {
-                kind: if catmull { 2 } else { 1 },
-                start,
-                duration,
-                points: [left, begin, end, right, points[index].1],
-            });
+            let catmull = frame.interpolation_mode == 2 || previous.interpolation_mode == 2;
+            let right = points.peek().map_or(pre, |&(_, next_pre, _)| next_pre);
+            writer.var(if catmull { 2 } else { 1 })?;
+            writer.float(start)?;
+            writer.float(duration)?;
+            for point in [left, begin, pre, right, post] {
+                writer.var(point)?;
+            }
+            left = begin;
+            begin = post;
+            previous = frame;
         }
-        segments
+        Ok(())
     }
 }
 
@@ -664,34 +672,26 @@ pub fn write_prepared(writer: &mut Writer, file: &AnimationFile) -> Result<()> {
         vectors: Vec::new(),
         vector_indices: HashMap::new(),
     };
-    let mut tracks = Vec::with_capacity(file.animations.len());
+    const MIN_DESCRIPTOR_BYTES: usize = 1 + 2 * size_of::<f32>() + 5;
+    let mut remaining = writer.remaining();
     for animation in &file.animations {
-        let bones = animation
-            .bone_animations
-            .iter()
-            .map(|bone| {
-                [
-                    preparation.channel(&bone.rotation, true),
-                    preparation.channel(&bone.position, false),
-                    preparation.channel(&bone.scale, false),
-                ]
-            })
-            .collect();
-        tracks.push(PreparedTrack {
-            name: animation.name.clone(),
-            length: animation.length * 20.,
-            bones,
-            timeline: animation
-                .timeline
-                .iter()
-                .map(|event| event.timestamp * 20.)
-                .collect(),
-            sounds: animation
-                .sounds
-                .iter()
-                .map(|event| event.timestamp * 20.)
-                .collect(),
-        });
+        for bone in &animation.bone_animations {
+            for (frames, rotation) in [
+                (&bone.rotation, true),
+                (&bone.position, false),
+                (&bone.scale, false),
+            ] {
+                remaining = remaining
+                    .checked_sub(frames.len().saturating_mul(MIN_DESCRIPTOR_BYTES))
+                    .ok_or("Native model output exceeds loading budget")?;
+                for frame in frames {
+                    if frame.has_pre {
+                        preparation.collect_vector(&frame.pre, rotation);
+                    }
+                    preparation.collect_vector(&frame.post, rotation);
+                }
+            }
+        }
     }
     writer.int(PREPARED_MAGIC)?;
     writer.var(preparation.strings.len() as i32)?;
@@ -708,31 +708,23 @@ pub fn write_prepared(writer: &mut Writer, file: &AnimationFile) -> Result<()> {
         }
         writer.var(vector.rotation as i32)?;
     }
-    writer.var(tracks.len() as i32)?;
-    for track in tracks {
-        writer.string(&track.name)?;
-        writer.float(track.length)?;
-        writer.var(track.bones.len() as i32)?;
-        for channels in track.bones {
-            for channel in channels {
-                writer.var(channel.len() as i32)?;
-                for segment in channel {
-                    writer.var(segment.kind)?;
-                    writer.float(segment.start)?;
-                    writer.float(segment.duration)?;
-                    for point in segment.points {
-                        writer.var(point)?;
-                    }
-                }
-            }
+    writer.var(file.animations.len() as i32)?;
+    for animation in &file.animations {
+        writer.string(&animation.name)?;
+        writer.float(animation.length * 20.)?;
+        writer.var(animation.bone_animations.len() as i32)?;
+        for bone in &animation.bone_animations {
+            preparation.write_channel(writer, &bone.rotation, true)?;
+            preparation.write_channel(writer, &bone.position, false)?;
+            preparation.write_channel(writer, &bone.scale, false)?;
         }
-        writer.var(track.timeline.len() as i32)?;
-        for time in track.timeline {
-            writer.float(time)?;
+        writer.var(animation.timeline.len() as i32)?;
+        for event in &animation.timeline {
+            writer.float(event.timestamp * 20.)?;
         }
-        writer.var(track.sounds.len() as i32)?;
-        for time in track.sounds {
-            writer.float(time)?;
+        writer.var(animation.sounds.len() as i32)?;
+        for sound in &animation.sounds {
+            writer.float(sound.timestamp * 20.)?;
         }
     }
     Ok(())

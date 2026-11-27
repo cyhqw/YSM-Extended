@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.algorithms;
 
-import java.nio.ByteBuffer;
 import java.security.InvalidKeyException;
 
 public class XChaCha20 extends ChaCha20Base {
@@ -94,22 +93,22 @@ public class XChaCha20 extends ChaCha20Base {
         int initialRounds = 10 * ((int) Long.remainderUnsigned(hash2, 3)) + 10;
         XChaCha20 ctx = new XChaCha20(key, iv, initialRounds);
 
-        ByteBuffer result = ByteBuffer.allocate(data.length);
+        byte[] result = new byte[data.length];
 
         while (blockPointer < data.length) {
             if (blockPointer + nextRoundSize > data.length) {
                 nextRoundSize = data.length - blockPointer;
             }
 
-            byte[] decChunk = ctx.processBytes(data, blockPointer, nextRoundSize);
+            ctx.processBytes(data, blockPointer, result, blockPointer, nextRoundSize);
+            int chunkStart = blockPointer;
             blockPointer += nextRoundSize;
-            result.put(decChunk);
             if (blockPointer < data.length) {
-                long resHash = cityHash.hash64WithSeed(decChunk, seed);
+                long resHash = cityHash.hash64WithSeed(result, chunkStart, nextRoundSize, seed);
                 nextRoundSize = ctx.updateStateYSM(resHash);
             }
         }
 
-        return result.array();
+        return result;
     }
 }

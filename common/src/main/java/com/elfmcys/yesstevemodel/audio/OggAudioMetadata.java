@@ -1,13 +1,9 @@
 package com.elfmcys.yesstevemodel.audio;
 
-import org.gagravarr.ogg.OggFile;
-import org.gagravarr.ogg.OggPacket;
-
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** Reads one identification packet, then skips encoded page bodies rather than materializing audio packets. */
+/** Scans pages once, retaining only the identification prefix and skipping encoded audio bodies. */
 record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
     static final OggAudioMetadata UNAVAILABLE = new OggAudioMetadata(AudioCodec.UNDEFINED, 1, 0);
     private static final byte[] OPUS = "OpusHead".getBytes(StandardCharsets.US_ASCII);
@@ -20,28 +16,10 @@ record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
     }
 
     static OggAudioMetadata read(byte[] data) throws IOException {
-        byte[] identification;
-        try (OggFile file = new OggFile(new ByteArrayInputStream(data))) {
-            OggPacket packet = file.getPacketReader().getNextPacket();
-            if (packet == null) throw new IOException("Missing Ogg identification packet");
-            identification = packet.getData();
-        }
-
-        AudioCodec codec;
-        int sampleRate;
-        if (identification.length >= 19 && matches(identification, 0, OPUS)) {
-            codec = AudioCodec.OPUS;
-            sampleRate = readInt(identification, 12);
-            // The Opus input-rate hint may be absent; the decoder always produces 48 kHz samples.
-            if (sampleRate <= 0) sampleRate = 48000;
-        } else if (identification.length >= 30 && identification[0] == 1 && matches(identification, 1, VORBIS)) {
-            codec = AudioCodec.VORBIS;
-            sampleRate = readInt(identification, 12);
-            if (sampleRate <= 0) throw new IOException("Invalid Vorbis sample rate");
-        } else {
-            throw new IOException("Unsupported Ogg codec");
-        }
-
+        // Both supported codecs store their sample rate within the first 30 bytes.
+        byte[] identification = new byte[30];
+        int identificationLength = 0;
+        boolean identificationComplete = false;
         long duration = 0;
         int offset = 0;
         while (offset < data.length) {
@@ -52,12 +30,43 @@ record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
             int headerLength = 27 + segments;
             if (headerLength > data.length - offset) throw new IOException("Truncated Ogg segment table");
             int bodyLength = 0;
-            for (int i = 0; i < segments; i++) bodyLength += data[offset + 27 + i] & 255;
+            int identificationBodyLength = 0;
+            boolean readingIdentification = !identificationComplete;
+            for (int i = 0; i < segments; i++) {
+                int segmentLength = data[offset + 27 + i] & 255;
+                bodyLength += segmentLength;
+                if (!identificationComplete) {
+                    identificationBodyLength += segmentLength;
+                    if (segmentLength < 255) identificationComplete = true;
+                }
+            }
             if (bodyLength > data.length - offset - headerLength) throw new IOException("Truncated Ogg page");
+            if (readingIdentification) {
+                int length = Math.min(identificationBodyLength, identification.length - identificationLength);
+                System.arraycopy(data, offset + headerLength, identification, identificationLength, length);
+                identificationLength += length;
+                if (segments == 0) identificationComplete = true;
+            }
             long granule = Integer.toUnsignedLong(readInt(data, offset + 6))
                     | (long) readInt(data, offset + 10) << 32;
             if (granule > 0) duration = granule;
             offset += headerLength + bodyLength;
+        }
+        if (!identificationComplete) throw new IOException("Missing Ogg identification packet");
+
+        AudioCodec codec;
+        int sampleRate;
+        if (identificationLength >= 19 && matches(identification, 0, OPUS)) {
+            codec = AudioCodec.OPUS;
+            sampleRate = readInt(identification, 12);
+            // The Opus input-rate hint may be absent; the decoder always produces 48 kHz samples.
+            if (sampleRate <= 0) sampleRate = 48000;
+        } else if (identificationLength >= 30 && identification[0] == 1 && matches(identification, 1, VORBIS)) {
+            codec = AudioCodec.VORBIS;
+            sampleRate = readInt(identification, 12);
+            if (sampleRate <= 0) throw new IOException("Invalid Vorbis sample rate");
+        } else {
+            throw new IOException("Unsupported Ogg codec");
         }
         return new OggAudioMetadata(codec, sampleRate, duration);
     }

@@ -69,6 +69,10 @@ pub struct Writer {
     limit: usize,
 }
 impl Writer {
+    pub(crate) fn remaining(&self) -> usize {
+        self.limit - self.bytes.len()
+    }
+
     pub fn new(limit: usize) -> Self {
         Self {
             bytes: Vec::new(),

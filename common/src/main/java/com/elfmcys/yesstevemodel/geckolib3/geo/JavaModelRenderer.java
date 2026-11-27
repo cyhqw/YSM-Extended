@@ -31,7 +31,7 @@ public class JavaModelRenderer {
             float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
             int packedOverlay, float red, float green, float blue, float alpha) {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
-            return new PreparedModelMesh.Builder(packedOverlay, red, green, blue, alpha).build();
+            return new PreparedModelMesh.Builder(0, packedOverlay, red, green, blue, alpha).build();
         }
         if (model.nativeGeometry != null && com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available()) {
             return RustMeshRenderer.prepare(localPose, model.nativeGeometry, boneParams, stateBuffer,
@@ -51,7 +51,7 @@ public class JavaModelRenderer {
             }
         }
 
-        PreparedModelMesh.Builder result = new PreparedModelMesh.Builder(packedOverlay, red, green, blue, alpha);
+        PreparedModelMesh.Builder result = new PreparedModelMesh.Builder(vertices, packedOverlay, red, green, blue, alpha);
         MeshRenderScratch matrices = MeshRenderScratch.acquire(model.bakedBones.size(), 0);
         if (matrices == null) matrices = MeshRenderScratch.transientMatrices(model.bakedBones.size());
         try (MeshRenderScratch lease = matrices) {

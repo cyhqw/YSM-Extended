@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.cosmeticarmorreworked;
 
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -17,8 +18,6 @@ import java.util.UUID;
 
 /** Uses CAR's explicitly client-only inventory, without mutating or synchronizing it. */
 public final class CosmeticArmorIntegration {
-    private static final Api API = Api.find();
-
     private CosmeticArmorIntegration() {
     }
 
@@ -38,12 +37,13 @@ public final class CosmeticArmorIntegration {
 
     private static Optional<ItemStack> cosmetic(LivingEntity entity, EquipmentSlot slot) {
         // BODY is an armor slot in 1.21, but CAR has only the four humanoid armor slots.
-        if (API == null || !(entity instanceof Player player) || !VisibleEquipment.canRead(entity)
+        Api api = CompatPolicy.COSMETIC_ARMOR_REWORKED ? Api.find() : null;
+        if (api == null || !(entity instanceof Player player) || !VisibleEquipment.canRead(entity)
                 || !slot.isArmor() || slot == EquipmentSlot.BODY) return Optional.empty();
         try {
-            Object inventory = API.inventory.invoke(null, player.getUUID());
-            if ((boolean) API.skin.invoke(inventory, slot.getIndex())) return Optional.of(ItemStack.EMPTY);
-            ItemStack stack = (ItemStack) API.item.invoke(inventory, slot.getIndex());
+            Object inventory = api.inventory.invoke(null, player.getUUID());
+            if ((boolean) api.skin.invoke(inventory, slot.getIndex())) return Optional.of(ItemStack.EMPTY);
+            ItemStack stack = (ItemStack) api.item.invoke(inventory, slot.getIndex());
             return stack.isEmpty() ? Optional.empty() : Optional.of(stack);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
             EquipmentReflection.report("Cosmetic Armor client inventory", error);
@@ -52,9 +52,11 @@ public final class CosmeticArmorIntegration {
     }
 
     public static boolean isHidden(LivingEntity entity, String mod, String slot) {
-        if (API == null || !(entity instanceof Player player) || !VisibleEquipment.canRead(entity)) return false;
+        if (!CompatPolicy.COSMETIC_ARMOR_REWORKED) return false;
+        Api api = Api.find();
+        if (api == null || !(entity instanceof Player player) || !VisibleEquipment.canRead(entity)) return false;
         try {
-            return (boolean) API.hidden.invoke(API.inventory.invoke(null, player.getUUID()), mod, slot);
+            return (boolean) api.hidden.invoke(api.inventory.invoke(null, player.getUUID()), mod, slot);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException error) {
             EquipmentReflection.report("Cosmetic Armor accessory visibility", error);
             return false;

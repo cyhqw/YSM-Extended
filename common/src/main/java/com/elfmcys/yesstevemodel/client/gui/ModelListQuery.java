@@ -62,15 +62,25 @@ final class ModelListQuery {
         }
 
         Page page(int requestedPage) {
-            int maxPage = (entries.size() - 1) / PAGE_SIZE;
-            int index = requestedPage > maxPage ? 0 : requestedPage;
-            int start = index * PAGE_SIZE;
-            return new Page(index, maxPage, entries.subList(start, Math.min(start + PAGE_SIZE, entries.size())));
+            return page(requestedPage, PAGE_SIZE);
+        }
+
+        Page page(int requestedPage, int pageSize) {
+            if (pageSize < 1) throw new IllegalArgumentException("Page size must be positive");
+            int maxPage = Math.max(0, (entries.size() - 1) / pageSize);
+            int index = requestedPage > maxPage || requestedPage < 0 ? 0 : requestedPage;
+            int start = index * pageSize;
+            return new Page(index, maxPage, entries.subList(start, Math.min(start + pageSize, entries.size())));
         }
     }
 
     static Result query(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs,
                         Filters filters, PlayerAccess access) {
+        return query(models, packs, filters, access, Set.of());
+    }
+
+    static Result query(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs,
+                        Filters filters, PlayerAccess access, Set<String> disabledModels) {
         if (!access.present()) return new Result(packs, List.of());
 
         Map<String, ModelPackData> packCatalog = new LinkedHashMap<>(packs);
@@ -80,6 +90,8 @@ final class ModelListQuery {
                 ensurePackHierarchy(FileTypeUtil.splitFileNameAndParentDir(id).right(), packCatalog);
             }
             packCatalog.forEach((path, pack) -> {
+                if (disabledModels.stream().anyMatch(id -> id.startsWith(path))
+                        && models.keySet().stream().noneMatch(id -> id.startsWith(path))) return;
                 if (withinPath(path, filters.path()) && matchesPack(path, pack, filters)) {
                     packEntries.add(new PackEntry(path, pack));
                 }

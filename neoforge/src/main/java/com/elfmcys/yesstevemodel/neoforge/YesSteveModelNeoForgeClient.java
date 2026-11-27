@@ -27,7 +27,6 @@ public final class YesSteveModelNeoForgeClient {
         modBus.addListener(YesSteveModelNeoForgeClient::registerGuiLayers);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::registerClientCommands);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::clientTick);
-        com.elfmcys.yesstevemodel.compat.gun.tacz.neoforge.TacCompatImpl.init();
         com.elfmcys.yesstevemodel.compat.gun.swarfare.neoforge.SWarfareClientEvents.register();
     }
 

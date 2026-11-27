@@ -111,6 +111,30 @@ public final class BuiltinModelSource {
         return additions.size();
     }
 
+    /** Removes only exact rules written by {@link #disableModels(Collection)}. */
+    public int enableModels(Collection<Path> folders) throws IOException {
+        Set<Path> modelFolders = new HashSet<>(tree().modelFolders());
+        Set<String> removals = new HashSet<>();
+        for (Path folder : folders) {
+            Path absolute = folder.toAbsolutePath().normalize();
+            if (!modelFolders.contains(absolute)) continue;
+            Path relative = root.relativize(absolute);
+            if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("default")) continue;
+            String modelPath = PREFIX + portable(relative.subpath(0, 2)) + '/';
+            removals.add('^' + Pattern.quote(modelPath) + '$');
+        }
+        if (removals.isEmpty() || Files.notExists(blacklist)) return 0;
+        String contents = Files.readString(blacklist, StandardCharsets.UTF_8);
+        String newline = contents.contains("\r\n") ? "\r\n" : "\n";
+        List<String> lines = new ArrayList<>(Arrays.asList(contents.split("\\r?\\n", -1)));
+        int previousSize = lines.size();
+        lines.removeIf(line -> removals.contains(line.trim()));
+        int removed = previousSize - lines.size();
+        if (removed > 0) Files.writeString(blacklist, String.join(newline, lines), StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        return removed;
+    }
+
     public ModelSourceScanner.SourceSnapshot snapshot(Path source, ModelSourceScanner.SourceSnapshot previous) throws IOException {
         if (!allows(source)) throw new NoSuchFileException("Builtin model is disabled: " + source);
         tree();

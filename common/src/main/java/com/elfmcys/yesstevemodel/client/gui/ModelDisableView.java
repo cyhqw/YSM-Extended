@@ -1,0 +1,537 @@
+package com.elfmcys.yesstevemodel.client.gui;
+
+import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
+import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
+import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
+import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
+import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
+import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
+import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
+import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
+import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
+import com.elfmcys.yesstevemodel.client.upload.UploadManager;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.Util;
+
+import java.util.*;
+
+/** A mode of PlayerModelScreen, sharing its lifetime and navigation, never a separate Screen. */
+final class ModelDisableView implements AutoCloseable {
+    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
+    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}, {80, 0}};
+    private static final int[] TREE_EXPANDED_ICON = {160, 0};
+    private static final int[] TREE_COLLAPSED_ICON = {176, 0};
+    private static final int[] CHECK_ICON = {192, 0};
+    private static final Component WATERMARK_BRAND = Component.literal("YSME");
+    private static final int WATERMARK_ROW_STEP = 16;
+    private static final long WATERMARK_PERIOD_MS = 24_000;
+    private static final float WATERMARK_TEXT_SCALE = .88f;
+    private final PlayerModelScreen owner;
+    final GallerySelection selection = new GallerySelection();
+    private final ModelDisableCatalog catalog = new ModelDisableCatalog();
+    private final GalleryThumbnails thumbnails = new GalleryThumbnails();
+    private final List<AbstractWidget> widgets = new ArrayList<>();
+    private final List<AbstractWidget> treeWidgets = new ArrayList<>();
+    private final List<ModelCard> cards = new ArrayList<>();
+    private final Map<String, UiMotion> locks = new HashMap<>();
+    private final Map<String, PlayerPreviewEntity> previews = new HashMap<>();
+    private final Map<String, CardTextures> cardTextures = new HashMap<>();
+    private final GalleryStyle style;
+    private GalleryStyle.Frame frame;
+    private Font font;
+    private EditBox search;
+    private Component status;
+    private boolean failed, refreshing;
+    private int pageSize;
+
+    ModelDisableView(PlayerModelScreen owner, GalleryStyle style) {
+        this(owner, style, null);
+    }
+    ModelDisableView(PlayerModelScreen owner, GalleryStyle style, Collection<GallerySelection.Model> initialModels) {
+        this.owner = owner; this.style = style;
+        if (initialModels == null) reload(); else selection.replace(initialModels);
+    }
+    void reload() {
+        if (refreshing) return;
+        try { selection.replace(catalog.read()); }
+        catch (Exception error) {
+            failed = true; status = text("load_failed");
+            YesSteveModel.LOGGER.error("[YSM] Failed to list the model gallery", error);
+        }
+    }
+    void init(GalleryStyle.Frame frame, GalleryStyle.Grid cardGrid) {
+        widgets.clear(); treeWidgets.clear(); cards.clear();
+        font = Minecraft.getInstance().font;
+        this.frame = frame;
+        var bounds = style.rect("search");
+        boolean focused = search != null && search.isFocused();
+        int cursor = search == null ? selection.search.length() : search.getCursorPosition();
+        search = new EditBox(font, frame.x(bounds.x()), frame.y(bounds.y()), frame.size(bounds.width()), frame.size(bounds.height()), text("search"));
+        search.setMaxLength(256); search.setValue(selection.search); search.setFocused(focused);
+        search.moveCursorTo(Math.min(cursor, selection.search.length()), false);
+        search.setResponder(value -> { selection.search = value; selection.page = 0; rebuild(); });
+        add(search);
+        if (focused) owner.setFocused(search);
+        var directory = style.rect("disableTree");
+        int row = style.integer("treeRowHeight"), padding = style.integer("padding");
+        treeWidgets.add(button(directory.x() + padding, directory.y() + style.number("treeAllY"), directory.width() - padding * 2, row,
+                text("all", selection.all().size()), () -> { selection.source = selection.path = ""; selection.page = selection.treeScroll = 0; rebuild(); },
+                selection.path.isEmpty() && selection.source.isEmpty()));
+        float treeY = directory.y() + style.number("treeStartY");
+        List<TreeEntry> tree = new ArrayList<>();
+        for (String source : List.of("builtin", "custom", "server", "unavailable")) {
+            long total = selection.all().stream().filter(model -> source.equals(model.source())).count();
+            if (total > 0) tree.add(new TreeEntry("source:" + source, source, 0,
+                    (int) selection.all().stream().filter(model -> source.equals(model.source()) && model.disabled()).count(), (int) total, false));
+        }
+        selection.folders().forEach(folder -> tree.add(new TreeEntry(folder.path(), ModelDisableCatalog.basename(folder.path()),
+                folder.depth(), folder.disabled(), folder.total(), folder.expandable())));
+        int capacity = Math.max(1, (int) (directory.height() - style.number("treeStartY") - style.number("treeBottomReserve")) / row);
+        selection.treeScroll = Math.clamp(selection.treeScroll, 0, Math.max(0, tree.size() - capacity));
+        for (int i = selection.treeScroll; i < Math.min(tree.size(), selection.treeScroll + capacity); i++) {
+            TreeEntry entry = tree.get(i);
+            float x = directory.x() + padding + entry.depth * style.integer("treeIndent");
+            float y = treeY + (i - selection.treeScroll) * row;
+            TreeButton item = new TreeButton(frame.x(x), frame.y(y), frame.size(directory.width() - padding * 2 - entry.depth * style.integer("treeIndent")), frame.size(row), entry);
+            treeWidgets.add(item);
+            add(item);
+        }
+        String[] actions = {"select_all", "clear", "retry", "back"};
+        String[] regions = {"selectAll", "clearSelection", "retry", "returnToModels"};
+        Runnable[] callbacks = {() -> { selection.selectVisible(); captureSelectedVisible(); rebuild(); }, () -> { selection.selected.clear(); rebuild(); },
+                () -> { status = null; failed = false; reload(); rebuild(); }, owner::leaveModelDisableMode};
+        for (int i = 0; i < actions.length; i++) {
+            final int icon = i;
+            var region = style.rect(regions[i]);
+            ActionButton button = new ActionButton(frame.x(region.x()), frame.y(region.y()), frame.size(region.width()), frame.size(region.height()), text(actions[i]), callbacks[i]);
+            button.icon = icon;
+            if (icon == 0) button.active = selection.filtered().stream().anyMatch(model -> !model.disabled() && !model.protectedModel());
+            if (icon == 1) button.active = !selection.selected.isEmpty();
+            add(button);
+        }
+        var folderButton = style.rect("folder");
+        ActionButton up = button(folderButton.x(), folderButton.y(), folderButton.width(), folderButton.height(),
+                Component.translatable("gui.yes_steve_model.config.model_blacklist.parent"),
+                () -> { selection.path = ModelListQuery.parentPath(selection.path); selection.page = 0; rebuild(); }, false);
+        up.icon = 4; up.active = !selection.path.isEmpty();
+        pageSize = cardGrid.pageSize();
+        var visible = selection.page(pageSize);
+        Set<String> visibleIds = new HashSet<>();
+        Set<String> previewIds = new HashSet<>();
+        for (int i = 0; i < visible.size(); i++) {
+            var model = visible.get(i); visibleIds.add(model.id());
+            if (!model.disabled() && ClientModelManager.getCatalogDisplayModels().containsKey(model.id())) previewIds.add(model.id());
+            UiMotion lock = locks.computeIfAbsent(model.id(), id -> new UiMotion(model.disabled() ? 1 : 0));
+            lock.to(model.disabled() ? 1 : 0, style.duration(model.disabled() ? "lock" : "unlock"), Util.getMillis());
+            ModelCard card = new ModelCard(cardGrid.cardX(i), cardGrid.cardY(i), cardGrid.cardWidth(), cardGrid.cardHeight(), model, lock);
+            cards.add(card);
+            add(card);
+        }
+        thumbnails.retain(visibleIds);
+        ClientModelManager.setPreviewRequests(this, previewIds);
+        var action = style.rect("disableAction");
+        ActionButton disable = button(action.x(), action.y(), action.width(), action.height(), text("disable_count", selection.selected.size()), this::disable, true);
+        disable.active = !selection.selected.isEmpty(); disable.danger = true;
+        var previousRegion = style.rect("previous");
+        ActionButton previous = button(previousRegion.x(), previousRegion.y(), previousRegion.width(), previousRegion.height(), Component.translatable("gui.yes_steve_model.pre_page"), () -> { selection.page--; rebuild(); }, false);
+        previous.active = selection.page > 0;
+        var nextRegion = style.rect("next");
+        ActionButton next = button(nextRegion.x(), nextRegion.y(), nextRegion.width(), nextRegion.height(), Component.translatable("gui.yes_steve_model.next_page"), () -> { selection.page++; rebuild(); }, false);
+        next.active = selection.page < selection.pages(pageSize) - 1;
+    }
+    private void rebuild() { captureSelectedVisible(); owner.init(); }
+    private void captureSelectedVisible() {
+        for (AbstractWidget widget : widgets) {
+            if (widget instanceof ModelCard card && selection.selected.contains(card.model.id())) card.captureLastFrame();
+        }
+    }
+    private void add(AbstractWidget widget) { widgets.add(widget); owner.addGalleryWidget(widget); }
+    private ActionButton button(float x, float y, float width, float height, Component label, Runnable action, boolean selected) {
+        ActionButton result = new ActionButton(frame.x(x), frame.y(y), frame.size(width), frame.size(height), label, action);
+        result.selected = selected; add(result); return result;
+    }
+    void renderControls(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        for (AbstractWidget widget : widgets) {
+            if (!(widget instanceof ModelCard) && !treeWidgets.contains(widget)) widget.extractRenderState(g, mouseX, mouseY, partialTick);
+        }
+        if (search.getValue().isEmpty() && !search.isFocused()) {
+            var r = style.rect("search"); g.text(font, text("search"), frame.x(r.x() + 4), frame.y(r.y() + 4), style.color("muted"), false);
+        }
+        var footer = style.rect("footer");
+        g.centeredText(font, Component.literal((selection.page + 1) + "/" + selection.pages(pageSize)), frame.x(footer.x() + 135), frame.y(footer.y() + 3), style.color("text"));
+        if (status != null) {
+            var lines = font.split(status, frame.size(style.number("width")));
+            int y = frame.y(style.number("height") + 5);
+            for (int i = 0; i < Math.min(2, lines.size()); i++) g.text(font, lines.get(i), frame.x(), y + i * 10, style.color(failed ? "error" : "muted"), false);
+        }
+    }
+    void renderTree(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, double progress) {
+        var tree = style.rect("disableTree");
+        int left = frame.x(tree.x()), top = frame.y(tree.y());
+        int right = frame.x(tree.x() + tree.width()), bottom = frame.y(tree.y() + tree.height());
+        int offset = (int) Math.round((1 - progress) * (bottom - top));
+        if (bottom - offset <= top) return;
+        graphics.enableScissor(left, top, right, bottom);
+        try {
+            graphics.fill(left, top - offset, right, bottom - offset, style.color("directory"));
+            graphics.text(font, text("directories"), frame.x(tree.x() + 7), frame.y(tree.y() + style.number("treeHeadingY")) - offset, style.color("text"), false);
+            for (AbstractWidget widget : treeWidgets) {
+                if (widget.getBottom() - offset > top) {
+                    ScreenRenderHelper.extractScrolledWidget(widget, graphics, mouseX, mouseY, partialTick, 0, offset);
+                }
+            }
+            if (offset > 0) graphics.fill(left, bottom - offset - 1, right, bottom - offset, style.color("muted"));
+        } finally {
+            graphics.disableScissor();
+        }
+    }
+    void renderCards(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, int clipBottom) {
+        for (ModelCard card : cards) {
+            if (card.getY() < clipBottom) card.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        }
+        if (cards.isEmpty()) {
+            var grid = style.rect("grid");
+            graphics.centeredText(font, text(selection.search.isEmpty() ? "empty" : "no_results"),
+                    frame.x(grid.x() + grid.width() / 2), frame.y(grid.y() + 24), style.color("muted"));
+        }
+    }
+    boolean scroll(double x, double y, double delta) {
+        if (delta == 0) return false;
+        if (style.rect("disableTree").contains(frame.localX(x), frame.localY(y))) selection.treeScroll += delta > 0 ? -3 : 3;
+        else if (style.rect("browser").contains(frame.localX(x), frame.localY(y))) selection.page += delta > 0 ? -1 : 1;
+        else return false;
+        rebuild(); return true;
+    }
+    boolean key(KeyEvent event) {
+        if (event.key() == 256) { owner.leaveModelDisableMode(); return true; }
+        if (event.hasControlDownWithQuirk() && event.key() == 70) { owner.setFocused(search); search.setFocused(true); return true; }
+        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.key() == 65) { selection.selectVisible(); rebuild(); return true; }
+        if (!search.isFocused() && (event.key() == 266 || event.key() == 267)) {
+            selection.page += event.key() == 266 ? -1 : 1; rebuild(); return true;
+        }
+        if (owner.getFocused() instanceof TreeButton tree && tree.entry.expandable && (event.key() == 263 || event.key() == 262)) {
+            if (event.key() == 263) selection.collapsed.add(tree.entry.path); else selection.collapsed.remove(tree.entry.path);
+            rebuild(); return true;
+        }
+        return false;
+    }
+    void insertText(String text, boolean overwrite) {
+        if (overwrite) search.setValue(text); else search.insertText(text);
+    }
+    void reconcileFocus() {
+        if (!(owner.getFocused() instanceof AbstractWidget old) || widgets.contains(old)) return;
+        AbstractWidget replacement = widgets.stream().filter(widget -> sameControl(old, widget)).findFirst().orElse(null);
+        owner.setFocused(replacement);
+        if (replacement != null) replacement.setFocused(true);
+    }
+    private boolean sameControl(AbstractWidget before, AbstractWidget after) {
+        if (before instanceof ModelCard a && after instanceof ModelCard b) return a.model.id().equals(b.model.id());
+        if (before instanceof TreeButton a && after instanceof TreeButton b) return a.entry.path.equals(b.entry.path);
+        return before.getClass() == after.getClass() && before.getMessage().equals(after.getMessage());
+    }
+    private void disable() {
+        disable(List.copyOf(selection.selected));
+    }
+    private void disable(List<String> selected) {
+        if (selected.isEmpty()) return;
+        for (ModelCard card : cards) if (selected.contains(card.model.id())) card.captureLastFrame();
+        captureSelectedVisible();
+        thumbnails.capturePendingImmediately();
+        try {
+            int count = ClientModelBlacklist.disableModels(selected);
+            GalleryThumbnails.persistCaptured(selected);
+            selection.setDisabled(selected, true); failed = false; status = text("saved", count);
+            refreshing = true;
+            try { ClientModelManager.onModelsDisabled(selected); } finally { refreshing = false; }
+        } catch (RuntimeException error) { failure(error); }
+        rebuild();
+    }
+    private void toggleTreeEntry(TreeEntry entry) {
+        List<GallerySelection.Model> matching = selection.all().stream().filter(model -> {
+            if (entry.path.startsWith("source:")) return entry.path.substring(7).equals(model.source());
+            return model.id().startsWith(entry.path);
+        }).toList();
+        List<String> enabled = matching.stream().filter(model -> !model.disabled() && !model.protectedModel())
+                .map(GallerySelection.Model::id).toList();
+        if (!enabled.isEmpty()) {
+            disable(enabled);
+            return;
+        }
+        List<GallerySelection.Model> disabled = matching.stream().filter(GallerySelection.Model::disabled).toList();
+        if (disabled.isEmpty()) return;
+        List<String> ids = disabled.stream().map(GallerySelection.Model::id).toList();
+        try {
+            for (GallerySelection.Model model : disabled) {
+                if (model.legacyDisabled() && !catalog.enableLegacy(model.id())) {
+                    failed = true; status = text("legacy_rule"); rebuild(); return;
+                }
+            }
+            ClientModelBlacklist.enableModels(ids);
+            selection.setDisabled(ids, false);
+            failed = false; status = text("restored_count", ids.size());
+            refreshing = true;
+            try { ClientModelManager.onModelsEnabled(ids); } finally { refreshing = false; }
+        } catch (Exception error) { failure(error); }
+        rebuild();
+    }
+    private void restore(GallerySelection.Model model) {
+        try {
+            if (model.legacyDisabled() && !catalog.enableLegacy(model.id())) {
+                failed = true; status = text("legacy_rule"); rebuild(); return;
+            }
+            ClientModelBlacklist.enableModels(List.of(model.id()));
+            selection.setDisabled(List.of(model.id()), false);
+            failed = false; status = text("restored", model.name());
+            refreshing = true;
+            try { ClientModelManager.onModelsEnabled(List.of(model.id())); } finally { refreshing = false; }
+        } catch (Exception error) { failure(error); }
+        rebuild();
+    }
+    private void failure(Exception error) {
+        failed = true; status = text("save_failed"); YesSteveModel.LOGGER.error("[YSM] Failed to save gallery selection", error);
+    }
+    static Component text(String key, Object... args) { return Component.translatable("gui.yes_steve_model.config.model_blacklist." + key, args); }
+    @Override public void close() {
+        ClientModelManager.setPreviewRequests(this, Set.of());
+        previews.values().forEach(PlayerPreviewEntity::resetModel);
+        previews.clear();
+        thumbnails.close();
+    }
+
+    private class ActionButton extends Button {
+        boolean selected, danger;
+        int icon = -1;
+        private final UiMotion hover = new UiMotion(0);
+        ActionButton(int x, int y, int width, int height, Component label, Runnable action) {
+            super(x, y, width, height, label, button -> action.run(), DEFAULT_NARRATION);
+            setTooltip(Tooltip.create(label));
+        }
+        @Override public void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+            hover.to(isHoveredOrFocused() ? 1 : 0, style.duration("hover"), Util.getMillis());
+            int base = style.color(danger ? "danger" : selected ? "selected" : "button");
+            int color = blend(base, style.color(danger ? "danger" : "hover"), (float) hover.value(Util.getMillis()));
+            g.fill(getX(), getY(), getRight(), getBottom(), color);
+            if (isHoveredOrFocused()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color(danger ? "dangerFocus" : "focus"));
+            if (icon >= 0) {
+                int[] uv = ACTION_ICONS[icon];
+                g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2,
+                        getY() + (getHeight() - 16) / 2, uv[0], uv[1], 16, 16, 16, 16, 256, 256);
+            } else g.centeredText(font, font.plainSubstrByWidth(danger && getWidth() < 44 ? text("disable_short").getString() : getMessage().getString(), Math.max(1, getWidth() - 4)), getX() + getWidth() / 2,
+                    getY() + (getHeight() - 8) / 2, style.color(active ? "text" : "disabled"));
+        }
+    }
+    private record TreeEntry(String path, String label, int depth, int disabled, int total, boolean expandable) {}
+    private final class TreeButton extends ActionButton {
+        private final TreeEntry entry;
+        TreeButton(int x, int y, int w, int h, TreeEntry entry) {
+            super(x, y, w, h, Component.literal(entry.label + " " + entry.disabled + "/" + entry.total), () -> {});
+            this.entry = entry;
+            selected = entry.path.startsWith("source:") ? selection.source.equals(entry.path.substring(7)) : selection.path.equals(entry.path);
+        }
+        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+            if (event.button() == 1) {
+                toggleTreeEntry(entry);
+                return true;
+            }
+            return super.mouseClicked(event, doubleClick);
+        }
+        @Override public void onClick(MouseButtonEvent event, boolean doubleClick) {
+            if (entry.expandable && event.x() < getX() + frame.size(10)) {
+                if (!selection.collapsed.remove(entry.path)) selection.collapsed.add(entry.path);
+            } else if (entry.path.startsWith("source:")) {
+                selection.source = entry.path.substring(7); selection.path = ""; selection.treeScroll = 0;
+            } else selection.path = entry.path;
+            selection.page = 0; rebuild();
+        }
+        @Override public void onPress(InputWithModifiers input) {
+            if (entry.path.startsWith("source:")) { selection.source = entry.path.substring(7); selection.path = ""; }
+            else selection.path = entry.path;
+            selection.page = 0; rebuild();
+        }
+        @Override public void extractContents(GuiGraphicsExtractor g, int mx, int my, float pt) {
+            g.fill(getX(), getY(), getRight(), getBottom(), style.color(selected ? "selected" : isHoveredOrFocused() ? "hover" : "directory"));
+            if (isFocused()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color("focus"));
+            int inset = frame.size(10), y = getY() + (getHeight() - 8) / 2;
+            String count = entry.disabled + "/" + entry.total;
+            Component label = entry.path.startsWith("source:") ? text(entry.label) : Component.literal(entry.label);
+            g.text(font, font.plainSubstrByWidth(label.getString(), Math.max(1, getWidth() - font.width(count) - inset - 8)), getX() + inset, y, style.color("text"), false);
+            g.text(font, count, getRight() - font.width(count) - 3, y, style.color("muted"), false);
+            if (entry.expandable) {
+                int[] arrow = selection.collapsed.contains(entry.path) ? TREE_COLLAPSED_ICON : TREE_EXPANDED_ICON;
+                g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + 2, y, arrow[0], arrow[1], 8, 8, 16, 16, 256, 256);
+            }
+        }
+    }
+    private final class ModelCard extends ActionButton {
+        private final GallerySelection.Model model;
+        private final UiMotion lock;
+        ModelCard(int x, int y, int w, int h, GallerySelection.Model model, UiMotion lock) {
+            super(x, y, w, h, Component.literal(model.name()).append(" ").append(text(model.disabled() ? "restore" : model.protectedModel() ? "required" : "select")), () -> {});
+            this.model = model; this.lock = lock;
+            cacheCardTextures(model.id());
+            setTooltip(Tooltip.create(Component.literal(model.id()).append("\n").append(text(model.disabled() ? "restore" : model.protectedModel() ? "required" : "select"))));
+        }
+        @Override public void onPress(InputWithModifiers input) {
+            if (model.disabled()) restore(model);
+            else {
+                boolean selected = selection.selected.contains(model.id());
+                selection.toggle(model.id());
+                if (selected) thumbnails.forget(model.id()); else captureLastFrame();
+                status = null; failed = false; rebuild();
+            }
+        }
+        private int labelHeight() {
+            return frame.scale() >= style.number("minimumCardScale")
+                    ? frame.size(style.number("cardLabelHeight")) : style.integer("cardLabelHeight");
+        }
+        private void captureLastFrame() {
+            thumbnails.requestCapture(model.id(), getX() + 1, getY() + 1, getWidth() - 2,
+                    getHeight() - labelHeight() - 1);
+        }
+        @Override public void extractContents(GuiGraphicsExtractor g, int mx, int my, float pt) {
+            int x = getX(), y = getY(), w = getWidth(), h = getHeight();
+            long now = Util.getMillis();
+            float amount = (float) lock.value(now);
+            g.fill(x, y, x + w, y + h, style.color("card"));
+            CardTextures textures = cardTextures.get(model.id());
+            if (textures != null && textures.background != null && textures.background.getResourceLocation().isPresent())
+                g.blit(RenderPipelines.GUI_TEXTURED, textures.background.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
+            var thumbnail = thumbnails.get(model.id(), model.disabled());
+            int labelHeight = labelHeight();
+            int previewBottom = y + h - labelHeight - 1;
+            boolean hasThumbnail = thumbnail != null && thumbnail.getResourceLocation().isPresent();
+            ModelAssembly assembly = model.disabled() ? null : ClientModelManager.getModelContext(model.id()).orElse(null);
+            if (assembly != null) {
+                PlayerPreviewEntity preview = previews.computeIfAbsent(model.id(), id -> {
+                    PlayerPreviewEntity entity = new PlayerPreviewEntity();
+                    entity.initModelWithTexture(id, assembly.getAnimationBundle().getDefaultTextureName());
+                    entity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
+                    return entity;
+                });
+                g.enableScissor(x + 1, y + 1, x + w - 1, y + h - labelHeight - 1);
+                ModelPreviewRenderer.renderLivingEntityPreview(g, x + w / 2.0f, y + h / 2.0f + 20.0f, 30.0f,
+                        Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), preview,
+                        RendererManager.getPlayerRenderer(), assembly.getModelData().getModelProperties().isDisablePreviewRotation(), true);
+                g.disableScissor();
+            } else if (hasThumbnail) {
+                g.blit(RenderPipelines.GUI_TEXTURED, thumbnail.getResourceLocation().get(), x + 1, y + 1, 0, 0, w - 2, h - labelHeight - 1, w - 2, h - labelHeight - 1);
+            } else if (!model.disabled()) {
+                ModelButton.drawLoading(g, x + w / 2.0f, (y + previewBottom) / 2.0f, 8.0f);
+            }
+            if (textures != null && textures.foreground != null && textures.foreground.getResourceLocation().isPresent()) {
+                g.nextStratum();
+                g.blit(RenderPipelines.GUI_TEXTURED, textures.foreground.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
+            }
+            if (model.disabled() && amount > .001f && w > 2 && previewBottom > y + 1) {
+                g.fill(x + 1, y + 1, x + w - 1, previewBottom, Math.round(97 * amount) << 24 | 0x111113);
+                drawDisabledWatermarks(g, x + 1, y + 1, x + w - 1, previewBottom, amount, now);
+            }
+            String name = GeneralConfig.SHOW_MODEL_ID_FIRST.get() ? ModelDisableCatalog.basename(model.id()) : model.name();
+            Font cardFont = Minecraft.getInstance().font;
+            ModelButton.drawDisplayName(g, cardFont, Component.literal(name), x, y, w, h,
+                    style.color(model.disabled() ? "disabled" : "text"));
+            if (amount > .001f) {
+                if (isHoveredOrFocused() && model.disabled()) {
+                    var hint = font.split(text("restore"), Math.max(1, w - 4));
+                    for (int i = 0; i < Math.min(2, hint.size()); i++)
+                        g.centeredText(font, hint.get(i), x + w / 2, y + h - 30 - (Math.min(2, hint.size()) - 1 - i) * 9, style.color("text"));
+                }
+            }
+            if (!model.disabled() && model.protectedModel()) {
+                g.text(font, font.plainSubstrByWidth(text("required").getString(), Math.max(1, w - 6)), x + 3, y + 4, style.color("muted"), false);
+            } else if (!model.disabled()) {
+                int size = frame.size(9), bx = x + w - size - 3, by = y + 3;
+                g.fill(bx, by, bx + size, by + size, style.color(selection.selected.contains(model.id()) ? "selected" : "card"));
+                outline(g, bx, by, size, size, style.color("muted"));
+                if (selection.selected.contains(model.id()))
+                    g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, bx, by, CHECK_ICON[0], CHECK_ICON[1], size, size, 16, 16, 256, 256);
+            }
+            if (selection.selected.contains(model.id()) || isHoveredOrFocused()) outline(g, x, y, w, h, style.color("focus"));
+        }
+    }
+    private void cacheCardTextures(String modelId) {
+        ModelAssembly assembly = ClientModelManager.getCatalogDisplayModels().get(modelId);
+        if (assembly == null) return;
+        var registry = assembly.getTextureRegistry();
+        if (registry == null) return;
+        IResourceLocatable background = registry.getGuiBackground() == null ? null
+                : UploadManager.getOrCreateLocatableWithSize(registry.getGuiBackground(), false, 200);
+        IResourceLocatable foreground = registry.getGuiForeground() == null ? null
+                : UploadManager.getOrCreateLocatableWithSize(registry.getGuiForeground(), false, 200);
+        if (background != null || foreground != null) cardTextures.put(modelId, new CardTextures(background, foreground));
+    }
+    private record CardTextures(IResourceLocatable background, IResourceLocatable foreground) {}
+    private void drawDisabledWatermarks(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom,
+                                        float amount, long now) {
+        var status = text("disabled").getVisualOrderText();
+        var brand = WATERMARK_BRAND.getVisualOrderText();
+        int statusDrawWidth = font.width(status);
+        int brandDrawWidth = font.width(brand);
+        int statusWidth = Math.round(statusDrawWidth * WATERMARK_TEXT_SCALE);
+        int brandWidth = Math.round(brandDrawWidth * WATERMARK_TEXT_SCALE);
+        int maxTextWidth = Math.max(statusWidth, brandWidth);
+        int columnStep = maxTextWidth + 9;
+        float phase = style.motionEnabled() ? (now % WATERMARK_PERIOD_MS) * (2f * columnStep / WATERMARK_PERIOD_MS) : 0;
+        float extent = (right - left + bottom - top) * (float) (Math.sqrt(2) / 4);
+        int rowCount = (int) Math.ceil((extent + font.lineHeight / 2f) / WATERMARK_ROW_STEP);
+        float columnLimit = extent + maxTextWidth / 2f;
+        int statusAlpha = Math.round(140 * amount);
+        int brandAlpha = Math.round(84 * amount);
+
+        graphics.enableScissor(left, top, right, bottom);
+        graphics.pose().pushMatrix();
+        try {
+            graphics.pose().translate((left + right) / 2f, (top + bottom) / 2f);
+            graphics.pose().rotate((float) (-Math.PI / 4));
+            graphics.pose().translate(phase, 0);
+            for (int row = -rowCount; row <= rowCount; row++) {
+                int stagger = (row & 1) * (columnStep / 2);
+                int firstColumn = (int) Math.ceil((-columnLimit - phase - stagger) / columnStep);
+                int lastColumn = (int) Math.floor((columnLimit - phase - stagger) / columnStep);
+                int textCenterY = row * WATERMARK_ROW_STEP;
+                for (int column = firstColumn; column <= lastColumn; column++) {
+                    boolean isStatus = ((row + column) & 1) == 0;
+                    int alpha = isStatus ? statusAlpha : brandAlpha;
+                    if (alpha < 4) continue;
+                    int drawWidth = isStatus ? statusDrawWidth : brandDrawWidth;
+                    int textWidth = isStatus ? statusWidth : brandWidth;
+                    int textCenterX = column * columnStep + stagger;
+                    int color = alpha << 24 | (isStatus ? 0xF3ECE1 : 0xE7DED0);
+                    graphics.pose().pushMatrix();
+                    try {
+                        graphics.pose().translate(textCenterX - textWidth / 2f,
+                                textCenterY - font.lineHeight * WATERMARK_TEXT_SCALE / 2f);
+                        graphics.pose().scale(WATERMARK_TEXT_SCALE, WATERMARK_TEXT_SCALE);
+                        graphics.text(font, isStatus ? status : brand, 0, 0, color, false);
+                    } finally {
+                        graphics.pose().popMatrix();
+                    }
+                }
+            }
+        } finally {
+            graphics.pose().popMatrix();
+            graphics.disableScissor();
+        }
+    }
+    private static void outline(GuiGraphicsExtractor g, int x, int y, int w, int h, int color) {
+        g.fill(x, y, x + w, y + 1, color); g.fill(x, y + h - 1, x + w, y + h, color);
+        g.fill(x, y, x + 1, y + h, color); g.fill(x + w - 1, y, x + w, y + h, color);
+    }
+    private static int blend(int from, int to, float amount) {
+        int color = 0;
+        for (int shift = 0; shift < 32; shift += 8) color |= Math.round((from >>> shift & 255) * (1 - amount) + (to >>> shift & 255) * amount) << shift;
+        return color;
+    }
+}

@@ -259,11 +259,11 @@ public class YSMBinarySerializer {
             buf.writeVarInt(kf.interpolationMode);
 
             if (kf.hasPreData) {
-                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.preData[i]);
+                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.rawValue(i, true));
                 buf.writeVarInt(1);
-                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.postData[i]);
+                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.rawValue(i, false));
             } else {
-                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.postData[i]);
+                for (int i = 0; i < 3; i++) writeMolangValue(buf, kf.rawValue(i, false));
                 buf.writeVarInt(0);
             }
         }
@@ -392,12 +392,12 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeFunctionFiles(YSMByteBuf buf, Map<String, RawYsmModel.RawDataFile> functions) {
+    private static void writeFunctionFiles(YSMByteBuf buf, Map<String, RawYsmModel.RawTextFile> functions) {
         buf.writeVarInt(functions.size());
-        for (Map.Entry<String, RawYsmModel.RawDataFile> entry : functions.entrySet()) {
+        for (Map.Entry<String, RawYsmModel.RawTextFile> entry : functions.entrySet()) {
             buf.writeString(entry.getKey());
             buf.writeString(entry.getValue().hash != null ? entry.getValue().hash : "");
-            buf.writeByteArray(entry.getValue().data);
+            buf.writeByteArray(entry.getValue().bytes());
         }
     }
 

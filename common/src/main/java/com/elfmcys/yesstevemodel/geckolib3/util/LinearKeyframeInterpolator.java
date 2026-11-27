@@ -2,11 +2,9 @@ package com.elfmcys.yesstevemodel.geckolib3.util;
 
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 
-import java.util.List;
-
 public class LinearKeyframeInterpolator implements IInterpolable {
 
-    private final List<Segment> segments;
+    private final InterpolationLookup.Timeline<Segment> timeline;
 
     private final InterpolationLookup<Segment> lookup;
 
@@ -32,13 +30,13 @@ public class LinearKeyframeInterpolator implements IInterpolable {
             segmentList.add(new Segment(startTimeTick, endTimeTick, startValue, endValue));
         }
 
-        this.segments = segmentList;
-        this.lookup = new InterpolationLookup<>(this.segments, 0.0f, controlPoint -> controlPoint.endTime);
+        this.timeline = new InterpolationLookup.Timeline<>(segmentList, 0.0f, controlPoint -> controlPoint.endTime);
+        this.lookup = timeline.newCursor();
     }
 
-    private LinearKeyframeInterpolator(List<Segment> list) {
-        this.segments = list;
-        this.lookup = new InterpolationLookup<>(this.segments, 0.0f, controlPoint -> controlPoint.endTime);
+    private LinearKeyframeInterpolator(InterpolationLookup.Timeline<Segment> timeline) {
+        this.timeline = timeline;
+        this.lookup = timeline.newCursor();
     }
 
     @Override
@@ -62,7 +60,7 @@ public class LinearKeyframeInterpolator implements IInterpolable {
 
     @Override
     public LinearKeyframeInterpolator asInterpolator() {
-        return new LinearKeyframeInterpolator(this.segments);
+        return new LinearKeyframeInterpolator(this.timeline);
     }
 
     private static class Segment {

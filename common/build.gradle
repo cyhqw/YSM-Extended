@@ -36,6 +36,15 @@ tasks.withType(Test).configureEach {
 }
 tasks.named('test', Test) {
     useJUnitPlatform { excludeTags 'legacy-compatibility' }
+    filter { excludeTestsMatching 'com.elfmcys.yesstevemodel.model.LocalModelRepositoryTest' }
+}
+tasks.register('localModelRepositoryTest', Test) {
+    group = 'verification'
+    description = 'Run local repository tests with isolated static platform initialization.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath + sourceSets.main.compileClasspath
+    filter { includeTestsMatching 'com.elfmcys.yesstevemodel.model.LocalModelRepositoryTest' }
+    shouldRunAfter tasks.named('test')
 }
 tasks.register('legacyCompatibilityTest', Test) {
     group = 'verification'

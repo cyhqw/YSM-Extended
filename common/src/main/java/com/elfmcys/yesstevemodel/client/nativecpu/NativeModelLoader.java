@@ -60,7 +60,7 @@ public final class NativeModelLoader implements ModelPreprocessing, AutoCloseabl
         ModelLoadCheckpoint.check();
         var budget = DecompressionBudget.shared();
         // JSON tree, expanded faces and JNI copies share the caller's loading budget.
-        long allowance = Math.max(64 * 1024L, json.length * 128L);
+        long allowance = Math.max(64 * 1024L, json.length * 32L);
         if (allowance > budget.limits().modelBytes()) { javaOnly = true; return null; }
         var lease = budget.tryReserve(allowance);
         if (lease == null) { javaOnly = true; return null; }
@@ -121,6 +121,62 @@ public final class NativeModelLoader implements ModelPreprocessing, AutoCloseabl
         }
     }
 
+    /** Admit input first; the synchronous native callback expands the lease before decompression. */
+    @Override public EncryptedModel modelEncrypted(byte[] input) {
+        if (CURRENT.get() != this) throw new IllegalStateException("Encrypted model must stay with its loading worker");
+        if (javaOnly) return null;
+        ModelLoadCheckpoint.check();
+        var budget = DecompressionBudget.shared();
+        // Encrypted JNI input, decrypted frame and the YSM codec's restored frame.
+        long inputBytes = Math.max(64 * 1024L, input.length * 3L);
+        if (inputBytes > budget.limits().modelBytes()) { javaOnly = true; return null; }
+        var lease = budget.tryReserve(inputBytes);
+        if (lease == null) { javaOnly = true; return null; }
+        boolean completed = false;
+        try {
+            long started = System.nanoTime();
+            long[] preparedAt = {started};
+            var result = NativeEnvelopeBridge.decryptAndParse(input, rawSize -> {
+                preparedAt[0] = System.nanoTime();
+                com.elfmcys.yesstevemodel.model.ModelLoadProfiler.duration("crypto-3 envelope (native)", started, preparedAt[0]);
+                ModelLoadCheckpoint.check();
+                long limit = budget.limits().modelBytes();
+                // The authenticated length still needs bounds before multiplication or narrowing.
+                if (rawSize < 0 || rawSize > Integer.MAX_VALUE - 8L || rawSize > (limit - inputBytes) / 8L) return 0;
+                long allowance = inputBytes + Math.max(8L * 1024 * 1024, rawSize * 8L);
+                if (allowance > limit) return 0;
+                try { lease.resize(allowance); }
+                catch (IllegalArgumentException | IllegalStateException unavailable) { return 0; }
+                return Math.min(Integer.MAX_VALUE, (allowance - inputBytes) / 3);
+            });
+            if (result == null) { javaOnly = true; return null; }
+            long parsed = System.nanoTime();
+            byte[] frame = result.frame();
+            if (frame != null) {
+                com.elfmcys.yesstevemodel.model.ModelLoadProfiler.duration("crypto-3 envelope (native)", started, parsed);
+                ModelLoadCheckpoint.check();
+                javaOnly = true;
+                return new EncryptedModel(null, new CompressedModelInput(frame, 0, frame.length,
+                        CompressedModelInput.Compression.YSM_ZSTD, 0, true, CompressedModelInput.Footer.STANDALONE, -1));
+            }
+            com.elfmcys.yesstevemodel.model.ModelLoadProfiler.duration("decrypted model parsing and transfer (native)", preparedAt[0], parsed);
+            ModelLoadCheckpoint.check();
+            PreprocessedModel model = NativeModelData.decode(result.model());
+            long decoded = System.nanoTime();
+            com.elfmcys.yesstevemodel.model.ModelLoadProfiler.duration("native model tables Java decode", parsed, decoded);
+            ModelLoadCheckpoint.check();
+            long required = model.estimatedBytes();
+            if (required > budget.limits().modelBytes()) { javaOnly = true; return null; }
+            try { lease.resize(required); }
+            catch (IllegalArgumentException | IllegalStateException unavailable) { javaOnly = true; return null; }
+            retained.add(lease);
+            completed = true;
+            return new EncryptedModel(model, null);
+        } catch (UnsupportedOperationException | NativeModelBudgetException unsupported) {
+            javaOnly = true; return null;
+        } finally { if (!completed) lease.close(); }
+    }
+
     @Override public PreprocessedModel model(CompressedModelInput input, boolean normalizeCache) {
         if (javaOnly) return null;
         ModelLoadCheckpoint.check();
@@ -144,7 +200,7 @@ public final class NativeModelLoader implements ModelPreprocessing, AutoCloseabl
             if (rawSize < 0) { javaOnly = true; return null; }
             long limit = budget.limits().modelBytes();
             // Reserve decompression, native tables, JNI transfer and Java assembly together.
-            long allowance = Math.addExact(inputBytes, Math.max(normalizeCache ? 8L * 1024 * 1024 : 256 * 1024L, rawSize * 12L));
+            long allowance = Math.addExact(inputBytes, Math.max(normalizeCache ? 8L * 1024 * 1024 : 256 * 1024L, rawSize * 8L));
             if (allowance > limit) { javaOnly = true; return null; }
             try { lease.resize(allowance); }
             catch (IllegalStateException unavailable) { javaOnly = true; return null; }

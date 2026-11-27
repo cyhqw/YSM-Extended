@@ -50,8 +50,8 @@ public final class ClientCommands {
         }
 
         private void register(CommandDispatcher<S> dispatcher) {
-            // Keep both original roots and expose the same local tools from their aliases.
-            for (String name : List.of("ysm", "openysm", "ysmclient")) {
+            // Keep the original YSM root and expose local tools through the client alias.
+            for (String name : List.of("ysm", "ysmclient")) {
                 // A connected YSM server owns /ysm, including its administrator subcommands.
                 LiteralArgumentBuilder<S> root = literal(name)
                         .requires(source -> !"ysm".equals(name) || !NetworkHandler.isClientConnected() || ClientOnlyMode.isActive())
@@ -163,7 +163,7 @@ public final class ClientCommands {
         }
 
         private int help(CommandContext<S> context) {
-            say(context, "本地指令：/ysm model reload（或 /ysm reload）、/ysm model list、/ysm model set <模型> [贴图]、/ysm play <动画|stop>、/ysmclient debug [self|look|off|实体ID]、/ysmclient molang execute <表达式>、/ysmclient watch var <表达式>、/openysm cache dump。无需服务端模组或管理员权限。");
+            say(context, "本地指令：/ysm model reload（或 /ysm reload）、/ysm model list、/ysm model set <模型> [贴图]、/ysm play <动画|stop>、/ysmclient debug [self|look|off|实体ID]、/ysmclient molang execute <表达式>、/ysmclient watch var <表达式>、/ysmclient cache dump。无需服务端模组或管理员权限。");
             return 1;
         }
 

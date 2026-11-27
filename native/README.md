@@ -2,17 +2,44 @@
 
 `model-core` contains model parsing/preprocessing and mesh calculations without
 Minecraft or JNI dependencies. `model-jni` exposes synchronous calls and catches
-Rust panics before they reach Java. The current JNI ABI is 4. Java owns the
+Rust panics before they reach Java. The current JNI ABI is 7. Java owns the
 immutable direct geometry buffers and each prepared mesh snapshot; Rust borrows
 buffers only for the duration of a call. The geometry layout stores per-bone quad ranges and
 copies prepared vertices directly into owned Java snapshot arrays. Warm cache
 reads transfer runtime tables and decompress their original body only on demand.
 Cold client loads produce standard Zstd cache frames in Rust and transfer compact
 animation intervals without duplicate source keyframes. Java fallback and
-serialization restore source keyframes only when required. Texture alpha
-classification and tile aggregation share one Java pixel pass; Java owns the decoded
-RGBA pixels and every resulting index. ABI 4 pairs the compressed and compact
-transfers with the matching Java loader.
+serialization restore source keyframes only when required. Static WebP textures
+prefer libwebp's native RGBA decoder and write directly into Java-owned
+`NativeImage` buffers; animated WebP and unsupported inputs retain the ImageIO
+fallback. Texture alpha classification and tile aggregation share one Java pixel
+pass over the decoded RGBA pixels. ABI 8 combines client crypto-3 decryption and
+parsing in one call, with a synchronous Java budget-admission callback and a
+decrypted-frame result for sources that omit the Zstd content size.
+
+Animation interval export first interns vectors and borrows source expression
+strings to build the dictionaries. A second pass writes descriptors directly
+into the bounded transfer writer with a fixed-size lookahead per channel. The
+animation transfer bytes are unchanged.
+
+Cold crypto-3 sources validate the project's custom CityHash, decrypt with its
+modified XChaCha20 and MT19937-64 XOR, and skip payload padding with a slice. Java
+reserves encrypted-input working memory before `decryptAndParse` and grows the
+reservation in its callback using the declared raw length before decompression.
+The same loading worker runs admission. If the Zstd size is unknown, Rust
+returns only the decrypted frame, and Java reuses it in its budgeted counting
+decoder without decrypting or checking the envelope hash again. Crypto 1/2,
+server loading and shared import/export retain their Java envelope processing.
+
+Encrypted source length is a routing hint, not a decompression limit. The source
+gate defaults to 64 KiB; `-Dysm.native.minEncryptedSourceBytes=<bytes>` permits
+independent-JVM comparisons (zero forces eligibility, Long.MAX_VALUE selects
+Java source parsing). Geometry and animation transfer tables use bounded Netty
+slices, so their temporary child byte arrays are avoided. JNI input/output arrays
+and final Java object assembly still copy or allocate; this is not zero-copy.
+Use `scripts/benchmark-model-cold-load.py` with a test runtime classpath for fresh
+JVM/application-cache CPU comparisons. It reports sampled heap/direct/budget and
+process RSS peaks; 2 ms samples are lower bounds, and OS file caches stay warm.
 
 The client setting `ModelCpuBackend=auto` tries this library; `java` selects the
 existing Java implementation. Unsupported hosts, missing libraries and ABI

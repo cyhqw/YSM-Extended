@@ -40,6 +40,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 public final class LocalModelRepository {
+    // Source length is only a cheap routing hint; decrypted lengths still need budget validation.
+    // Override in independent benchmark JVMs to compare both routes at the same source size.
+    private static final long MIN_NATIVE_ENCRYPTED_SOURCE_BYTES = Math.max(0,
+            Long.getLong("ysm.native.minEncryptedSourceBytes", 64 * 1024L));
     /**
      * 配置相关文件夹
      */
@@ -190,7 +194,7 @@ public final class LocalModelRepository {
         CachedModelMetadata previous;
         synchronized (LocalModelRepository.class) {
             var cached = readCatalog().models.get(catalogKey(source.group(), source.id()));
-            previous = cached == null ? null : GSON.fromJson(GSON.toJson(cached), CachedModelMetadata.class);
+            previous = cached == null ? null : cached.copy();
         }
         SourceScan scan = source.forceValidation() ? new SourceScan(source.file()) : new SourceScan();
         SourceSnapshot snapshot = source.builtin() == null
@@ -244,23 +248,42 @@ public final class LocalModelRepository {
 
     private static RawYsmModel parseSource(Path path, boolean binary) throws Exception {
         if (!binary) try (YSMFolderDeserializer reader = new YSMFolderDeserializer(path)) { return reader.deserialize(); }
+        long readStarted = System.nanoTime();
         byte[] bytes = ModelCacheStore.readBounded(path);
+        ModelLoadProfiler.duration("encrypted source read", readStarted, System.nanoTime());
         int version = YesModelUtils.getYsmCryptoVersion(bytes);
         if (version == -1) throw new IOException("Unknown YSM crypto version: " + path);
         if (version == 1 || version == 2) {
             try (YSMFolderDeserializer reader = new YSMFolderDeserializer(YesModelUtils.input(bytes))) { return reader.deserialize(); }
         }
-        var body = YsmCrypt.decryptYsmFileBody(bytes);
         var preprocessing = com.elfmcys.yesstevemodel.resource.ModelPreprocessing.CURRENT.get();
-        if (preprocessing != null && preprocessing.allowNative()) {
-            var prepared = preprocessing.model(body, true);
-            if (prepared != null) return prepared.catalog();
+        boolean nativeEligible = bytes.length >= MIN_NATIVE_ENCRYPTED_SOURCE_BYTES;
+        ModelLoadProfiler.detail("encryptedSource=" + bytes.length + " bytes, nativeMinimum="
+                + MIN_NATIVE_ENCRYPTED_SOURCE_BYTES + " bytes, nativeEligible=" + nativeEligible);
+        var nativeEnvelope = nativeEligible && preprocessing != null && preprocessing.allowNative()
+                ? preprocessing.modelEncrypted(bytes) : null;
+        if (nativeEnvelope != null && nativeEnvelope.prepared() != null) return nativeEnvelope.prepared().catalog();
+        var body = nativeEnvelope == null ? null : nativeEnvelope.frame();
+        if (body == null) {
+            long envelopeStarted = System.nanoTime();
+            body = YsmCrypt.decryptYsmFileBody(bytes);
+            ModelLoadProfiler.duration("crypto-3 envelope (Java)", envelopeStarted, System.nanoTime());
+            if (nativeEligible && preprocessing != null && preprocessing.allowNative()) {
+                var prepared = preprocessing.model(body, true);
+                if (prepared != null) return prepared.catalog();
+            }
         }
-        try (var decrypted = com.elfmcys.yesstevemodel.algorithms.YsmZstd.decompressLeased(body.bytes(), body.offset(), body.length());
-             YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
-            RawYsmModel raw = reader.deserializeKeepOpen();
-            reader.parseYSMFooter(raw);
-            return raw;
+        long decompressStarted = System.nanoTime();
+        try (var decrypted = com.elfmcys.yesstevemodel.algorithms.YsmZstd.decompressLeased(body.bytes(), body.offset(), body.length())) {
+            long decompressed = System.nanoTime();
+            ModelLoadProfiler.duration("source decompression (Java)", decompressStarted, decompressed);
+            ModelLoadProfiler.detail("decompressedSource=" + decrypted.data().length + " bytes");
+            try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
+                RawYsmModel raw = reader.deserializeKeepOpen();
+                reader.parseYSMFooter(raw);
+                ModelLoadProfiler.duration("source binary/footer parsing (Java)", decompressed, System.nanoTime());
+                return raw;
+            }
         }
     }
 
@@ -331,6 +354,47 @@ public final class LocalModelRepository {
         transient boolean changed;
         transient ServerModelData restored;
         String cacheObject;
+
+        CachedModelMetadata copy() {
+            CachedModelMetadata result = ModelMetadataSnapshot.copyInto(this, new CachedModelMetadata());
+            if (source != null) {
+                result.source = new SourceSnapshot();
+                result.source.path = source.path;
+                result.source.fingerprint = source.fingerprint;
+                result.source.files = source.files == null ? null : new LinkedHashMap<>();
+                if (source.files != null) source.files.forEach((name, state) -> {
+                    SourceFileState copy = null;
+                    if (state != null) {
+                        copy = new SourceFileState();
+                        copy.size = state.size;
+                        copy.modified = state.modified;
+                        copy.sha256 = state.sha256;
+                    }
+                    result.source.files.put(name, copy);
+                });
+            }
+            result.auth = auth;
+            result.customSkinModel = customSkinModel;
+            result.animations = animations == null ? null : new LinkedHashMap<>();
+            if (animations != null) animations.forEach((name, tracks) ->
+                    result.animations.put(name, tracks == null ? null : tracks.clone()));
+            result.textures = textures == null ? null : textures.clone();
+            result.projectiles = copyRows(projectiles);
+            result.vehicles = copyRows(vehicles);
+            result.cacheSize = cacheSize;
+            result.cacheModified = cacheModified;
+            result.cacheObject = cacheObject;
+            // The worker rebuilds its own transient restored model and change tracking.
+            return result;
+        }
+
+        private static String[][] copyRows(String[][] source) {
+            if (source == null) return null;
+            String[][] result = source.clone();
+            for (int index = 0; index < result.length; index++)
+                if (result[index] != null) result[index] = result[index].clone();
+            return result;
+        }
     }
 
     public static void reloadPacks() throws IOException {

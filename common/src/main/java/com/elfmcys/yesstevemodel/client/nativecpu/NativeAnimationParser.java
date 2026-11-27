@@ -17,13 +17,13 @@ public final class NativeAnimationParser {
 
     public static RawYsmModel.RawAnimationFile parse(byte[] json, int type, String hash) {
         ModelLoadCheckpoint.check();
-        DecompressionBudget.Lease lease = reserve(Math.max(64 * 1024L, json.length * 128L));
+        DecompressionBudget.Lease lease = reserve(Math.max(64 * 1024L, json.length * 32L));
         if (lease == null) return null;
         boolean owned = false;
         try {
             byte[] bytes;
             try {
-                bytes = NativeAnimationBridge.parse(json, type, hash, outputLimit(json.length * 128L));
+                bytes = NativeAnimationBridge.parse(json, type, hash, outputLimit(json.length * 32L));
             } catch (IllegalArgumentException error) {
                 // Gson's accepted syntax is wider than serde_json; the Java reader validates that input.
                 if (error instanceof NativeModelBudgetException
@@ -50,7 +50,7 @@ public final class NativeAnimationParser {
 
     private static RawYsmModel.RawAnimationFile preprocess(RawYsmModel.RawAnimationFile file, boolean normalize) {
         ModelLoadCheckpoint.check();
-        long allowance = Math.max(64 * 1024L, estimateRaw(file) * 32L);
+        long allowance = Math.max(64 * 1024L, estimateRaw(file) * 16L);
         DecompressionBudget.Lease lease = reserve(allowance);
         if (lease == null) return file;
         boolean owned = false;
@@ -90,11 +90,16 @@ public final class NativeAnimationParser {
     /** The enclosing compressed-model payload already owns its budget when it calls this entry. */
     public static RawYsmModel.RawAnimationFile decode(byte[] bytes) {
         try (YSMByteBuf reader = new YSMByteBuf(Unpooled.wrappedBuffer(bytes))) {
-            var file = readRaw(reader);
-            file.preprocessed = PreprocessedAnimation.read(reader);
-            end(reader);
-            return file;
+            return decode(reader);
         }
+    }
+
+    /** Consumes a bounded view; the caller owns and releases its backing transfer. */
+    static RawYsmModel.RawAnimationFile decode(YSMByteBuf reader) {
+        var file = readRaw(reader);
+        file.preprocessed = PreprocessedAnimation.read(reader);
+        end(reader);
+        return file;
     }
 
     private static void end(YSMByteBuf reader) {
@@ -188,9 +193,9 @@ public final class NativeAnimationParser {
         writer.writeVarInt(frames.size());
         for (var frame : frames) {
             writer.writeFloat(frame.timestamp); writer.writeVarInt(frame.interpolationMode);
-            for (Object value : frame.hasPreData ? frame.preData : frame.postData) scalar(writer, value);
+            for (int axis = 0; axis < 3; axis++) scalar(writer, frame.rawValue(axis, frame.hasPreData));
             writer.writeVarInt(frame.hasPreData ? 1 : 0);
-            if (frame.hasPreData) for (Object value : frame.postData) scalar(writer, value);
+            if (frame.hasPreData) for (int axis = 0; axis < 3; axis++) scalar(writer, frame.rawValue(axis, false));
         }
     }
     private static void scalar(YSMByteBuf writer, Object value) {
@@ -208,8 +213,8 @@ public final class NativeAnimationParser {
                 for (var channel : List.of(bone.rotation, bone.position, bone.scale)) {
                     for (var frame : channel) {
                         bytes += 16;
-                        for (Object value : frame.postData) bytes += scalarBytes(value);
-                        if (frame.hasPreData) for (Object value : frame.preData) bytes += scalarBytes(value);
+                        for (int axis = 0; axis < 3; axis++) bytes += scalarBytes(frame.rawValue(axis, false));
+                        if (frame.hasPreData) for (int axis = 0; axis < 3; axis++) bytes += scalarBytes(frame.rawValue(axis, true));
                     }
                 }
             }

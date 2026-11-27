@@ -33,7 +33,7 @@ public final class MaidRendering {
         if (texture.isBlank()) texture = assembly.get().getAnimationBundle().getDefaultTextureName();
         if (!assembly.get().getAnimationBundle().getTextures().containsKey(texture)) return Optional.empty();
         try {
-            Optional<MaidClientModel> model = MaidCapabilityBridge.get(living).filter(MaidClientModel.class::isInstance).map(MaidClientModel.class::cast);
+            Optional<MaidClientModel> model = MaidCapabilityBridge.get(living);
             if (model.isEmpty()) return Optional.empty();
             MaidClientModel state = model.get();
             if (!id.equals(state.getModelId()) || !texture.equals(state.currentTextureName)

@@ -38,12 +38,14 @@ file-level notices are preserved. They must not be described as MIT-only code.
 | Architectury API | `dev.architectury:architectury-{fabric,neoforge}:21.1.12` | LGPL-3.0; nested JAR notice and `LICENSES/architectury-fabric-LICENSE.md` |
 | Forge Config API Port (Fabric only) | `fuzs.forgeconfigapiport:forgeconfigapiport-fabric:26.2.1` | MPL-2.0; embedded Forge portions LGPL-2.1, NightConfig Apache-2.0, assets reserved; notices in `LICENSES/forgeconfigapiport-fabric-*` |
 | TwelveMonkeys ImageIO WebP and its core/metadata/common dependencies | `com.twelvemonkeys.imageio:imageio-webp:3.15.3` | BSD-3-Clause; `LICENSES/TwelveMonkeys-LICENSE.txt` |
+| TwelveMonkeys VP8L decoder, with upstream color-table padding fix, adapted to the internal package | `common/src/main/java/com/elfmcys/yesstevemodel/resource/webp/lossless/`; upstream commit `35eb98f2c9ef1c1d316053a317bfd4b1036c2933` | BSD-3-Clause; original notices retained in each source file and `LICENSES/TwelveMonkeys-LICENSE.txt` |
 | AVIF ImageIO Native Reader | `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6` | LGPL-3.0; `LICENSES/AVIF-ImageIO-LGPL-3.0.txt` and `LICENSES/AVIF-ImageIO-GPL-3.0.txt` |
 | libavif / dav1d (inside the AVIF reader's native libraries) | libavif 1.2.1 / dav1d 1.5.1 | BSD-2-Clause; `LICENSES/libavif-LICENSE.txt` and `LICENSES/dav1d-LICENSE.txt` |
 | Rust model CPU JNI bridge | `jni:0.21.1` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
 | Rust geometry JSON reader | `serde_json:1.0.145` and locked dependencies | MIT or Apache-2.0; Ryu also offers BSL-1.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
 | Rust model decompression | `zstd:0.13.3`, `zstd-safe:7.4.1`, `zstd-sys:2.1.3+zstd.1.5.7` | MIT, BSD-3-Clause and BSD-2-Clause; statically linked Zstd 1.5.7 notices in `LICENSES/Rust-model-cpu-LICENSES.txt` |
 | Rust model cache digests | `sha2:0.10.9` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
+| Rust WebP decoder | `libwebp-sys:0.14.4` and statically linked libwebp | MIT; included in `LICENSES/Rust-model-cpu-LICENSES.txt` |
 
 The Rust library is built from `native/` and packaged under `model-cpu/`.
 `native/Cargo.lock` records exact crate versions. The Rust license collection
@@ -63,6 +65,7 @@ Library sources and license evidence:
 - https://github.com/architectury/architectury-api
 - https://github.com/Fuzss/forgeconfigapiport
 - https://github.com/haraldk/TwelveMonkeys/tree/twelvemonkeys-3.15.3
+- https://github.com/haraldk/TwelveMonkeys/tree/35eb98f2c9ef1c1d316053a317bfd4b1036c2933/imageio/imageio-webp/src/main/java/com/twelvemonkeys/imageio/plugins/webp/lossless
 - https://github.com/ustc-zzzz/avif-imageio-native-reader/tree/3d344ee6a6985e5b076dfc8213e5e093f8690978
 - AVIF native source/build details: `LICENSES/AVIF-ImageIO-NOTICE.md`
 
@@ -79,7 +82,8 @@ The Gradle wrapper is from Gradle and is licensed under Apache-2.0.
 
 ImageStream was removed on 2026-11-09 because its pinned version had no explicit
 license grant. No ImageStream code or binary is needed by current builds.
-WebP decoding now uses TwelveMonkeys, shaded into a private namespace. AVIF uses
+WebP decoding prefers the bundled Rust/libwebp backend and falls back to
+TwelveMonkeys ImageIO, shaded into a private namespace. AVIF uses
 an unmodified, nested AVIF ImageIO Native Reader JAR; it is not shaded or
 relocated, and its LGPL license does not become MIT.
 
@@ -92,7 +96,9 @@ rebuild/replacement instructions. These duties also apply to nested JARs.
 
 The reader bundles Windows and macOS x86-64/ARM64 and Linux x86-64 natives.
 Linux ARM64 and other architectures are not included in this pinned artifact.
-WebP is pure Java. Both formats are read as a static first frame; this change
+Static WebP and AVIF textures use the native decoder where available and retain
+the ImageIO fallback for animated or unsupported WebP inputs. Both formats are
+read as a static first frame; this change
 does not add animated texture playback. CI still does not publish artifacts;
 the remaining release checks are listed in `PUBLISHING.md`.
 

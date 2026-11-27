@@ -46,7 +46,8 @@ public final class RemoteModelIndex {
         file = root.resolve("remote").resolve(namespace).resolve("index.json");
         Catalog loaded = null;
         try {
-            if (Files.size(file) <= 16L * 1024 * 1024) loaded = GSON.fromJson(Files.readString(file), Catalog.class);
+            if (Files.size(file) <= 16L * 1024 * 1024)
+                loaded = ModelCatalogStore.readCatalog(file, VERSION, Catalog.class);
         } catch (Exception ignored) { }
         catalog = loaded != null && loaded.version == VERSION && loaded.models != null ? loaded : new Catalog();
     }
@@ -94,17 +95,14 @@ public final class RemoteModelIndex {
                 if (Files.notExists(index)) continue;
                 try {
                     if (Files.size(index) > 16L * 1024 * 1024) throw new IOException("Remote index is too large: " + index);
-                    var json = com.google.gson.JsonParser.parseString(Files.readString(index)).getAsJsonObject();
-                    if (json.get("version").getAsInt() != VERSION || !json.get("models").isJsonObject())
-                        throw new IOException("Unsupported remote index: " + index);
-                    Catalog catalog = GSON.fromJson(json, Catalog.class);
+                    Catalog catalog = ModelCatalogStore.readCatalog(index, VERSION, Catalog.class);
                     for (Entry entry : catalog.models.values()) {
                         if (entry == null || entry.object == null || !entry.object.matches("[a-f0-9]{64}"))
                             throw new IOException("Invalid remote cache reference: " + index);
                         objects.add(entry.object);
                     }
                 } catch (RuntimeException error) {
-                    // An unreadable index is not evidence that its objects are unused.
+                    // An unreadable index does not prove its objects are unused.
                     throw new IOException("Cannot inspect remote cache references: " + index, error);
                 }
             }

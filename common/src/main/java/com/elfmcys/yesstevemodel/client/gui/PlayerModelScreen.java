@@ -15,6 +15,8 @@ import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.button.*;
 import com.elfmcys.yesstevemodel.client.gui.ModelListQuery.Category;
+import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
+import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
@@ -37,6 +39,7 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
@@ -48,11 +51,76 @@ import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.util.Util;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.*;
 
 public class PlayerModelScreen extends Screen implements IGuiWidget {
+
+    private GalleryStyle galleryStyle;
+    private GalleryStyle.Frame frame;
+    private UiMotion modeMotion = new UiMotion(0);
+    private boolean disableMode;
+    private ModelDisableView disableView;
+    private ModelDisableModeButton modeButton;
+    private final List<AbstractWidget> sharedWidgets = new ArrayList<>();
+    private final List<AbstractWidget> selectionCards = new ArrayList<>();
+
+    public void enterModelDisableMode() {
+        setDisableMode(true);
+    }
+
+    public void leaveModelDisableMode() {
+        setDisableMode(false);
+    }
+
+    private void setDisableMode(boolean enabled) {
+        if (disableMode == enabled) return;
+        if (galleryStyle == null) galleryStyle = GalleryStyle.load();
+        if (enabled && disableView == null) disableView = new ModelDisableView(this, galleryStyle);
+        boolean focusToggle = modeButton != null && getFocused() == modeButton;
+        setFocused(null);
+        disableMode = enabled;
+        init();
+        modeMotion.to(enabled ? 1 : 0, galleryStyle.duration("view"), Util.getMillis());
+        if (focusToggle) setFocused(modeButton);
+    }
+
+    private boolean isSwitchingMode() {
+        return modeMotion.value(Util.getMillis()) != (disableMode ? 1 : 0);
+    }
+
+    private void releaseInactiveMode() {
+        if (disableMode) {
+            if (!selectionCards.isEmpty()) {
+                selectionCards.clear();
+                ClientModelManager.setPreviewRequests(this, Set.of());
+            }
+        } else if (disableView != null) {
+            disableView.close();
+            disableView = null;
+        }
+    }
+
+    void addGalleryWidget(AbstractWidget widget) {
+        addRenderableWidget(widget);
+    }
+
+    private int uiX(String region) { return frame.x(galleryStyle.rect(region).x()); }
+    private int uiY(String region) { return frame.y(galleryStyle.rect(region).y()); }
+    private int uiWidth(String region) { return frame.size(galleryStyle.rect(region).width()); }
+    private int uiHeight(String region) { return frame.size(galleryStyle.rect(region).height()); }
+
+    private void fillRegion(GuiGraphicsExtractor graphics, String region, String color) {
+        graphics.fill(uiX(region), uiY(region), uiX(region) + uiWidth(region), uiY(region) + uiHeight(region), galleryStyle.color(color));
+    }
+
+    @Override
+    public void onClose() {
+        if (disableMode) leaveModelDisableMode();
+        else if (!isSwitchingMode()) super.onClose();
+    }
 
     private final HashSet<String> hiddenModels;
 
@@ -70,17 +138,13 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
 
     private Category category;
 
-    private static final PlayerPreviewEntity[] previewHolders = new PlayerPreviewEntity[ModelListQuery.PAGE_SIZE];
+    private static final List<PlayerPreviewEntity> previewHolders = new ArrayList<>();
+    private static final List<String> previewModelIds = new ArrayList<>();
+    private static final List<ModelAssembly> previewAssemblies = new ArrayList<>();
 
     private static final Object2IntMap<String> pageIndexMap = new Object2IntOpenHashMap();
 
     private static String currentPath = StringPool.EMPTY;
-
-    static {
-        for (int i = 0; i < previewHolders.length; i++) {
-            previewHolders[i] = new PlayerPreviewEntity();
-        }
-    }
 
     public PlayerModelScreen() {
         super(Component.literal("YSM Player Model GUI"));
@@ -115,7 +179,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         return new ModelInfoScreen(other, modelAssembly);
     }
 
-    private ModelListQuery.Page refreshModelList() {
+    private ModelListQuery.Page refreshModelList(int pageSize) {
         ModelListQuery.PlayerAccess access = ModelListQuery.PlayerAccess.unavailable();
         Map<String, ModelAssembly> models = Map.of();
         String locale = ModelMetadataPresenter.DEFAULT_LOCALE;
@@ -132,9 +196,10 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         }
         var filters = new ModelListQuery.Filters(currentPath, this.category,
                 this.searchBox == null ? StringPool.EMPTY : this.searchBox.getValue(), locale, this.hiddenModels);
-        var result = ModelListQuery.query(models, this.modelPackMap, filters, access);
+        var result = ModelListQuery.query(models, this.modelPackMap, filters, access,
+                Set.copyOf(com.elfmcys.yesstevemodel.client.ClientModelBlacklist.disabledModels()));
         this.modelPackMap = result.packCatalog();
-        var page = result.page(getCurrentPage());
+        var page = result.page(getCurrentPage(), pageSize);
         this.maxPage = page.maxPage();
         setCurrentPage(page.index());
         return page;
@@ -146,16 +211,26 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
 
     public void init() {
         clearWidgets();
-        ModelListQuery.Page page = refreshModelList();
-        this.guiLeft = (this.width - 420) / 2;
-        this.guiTop = (this.height - 235) / 2;
+        if (galleryStyle == null) galleryStyle = GalleryStyle.load();
+        frame = galleryStyle.fit(width, height);
+        guiLeft = frame.x();
+        guiTop = frame.y();
+        GalleryStyle.Grid grid = galleryStyle.grid(frame);
+        initSharedWidgets();
+        if (disableMode) disableView.init(frame, grid);
+        else initSelection(grid);
+    }
+
+    private void initSelection(GalleryStyle.Grid grid) {
+        selectionCards.clear();
+        ModelListQuery.Page page = refreshModelList(grid.pageSize());
         String value = StringPool.EMPTY;
         boolean zIsFocused = false;
         if (this.searchBox != null) {
             value = this.searchBox.getValue();
             zIsFocused = this.searchBox.isFocused();
         }
-        this.searchBox = new EditBox(Minecraft.getInstance().font, this.guiLeft + 144, this.guiTop + 6, 140, 16, Component.literal("YSM Search Box"));
+        this.searchBox = new EditBox(Minecraft.getInstance().font, uiX("search"), uiY("search"), uiWidth("search"), uiHeight("search"), Component.literal("YSM Search Box"));
         this.searchBox.setValue(value);
         this.searchBox.setTextColor(15986656);
         this.searchBox.setFocused(zIsFocused);
@@ -163,71 +238,46 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         this.suggestions = new SearchSuggestions(this.font, this.searchBox, this.modelPackMap, this.suggestions);
         this.suggestions.refresh();
         addWidget(this.searchBox);
-        addRenderableWidget(new IconButton(this.guiLeft + 5, this.guiTop + 5, 20, 20, 80, 16, button -> {
-            if (Minecraft.getInstance().player != null) {
-                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                    ModelAssembly modelAssembly = cap.getModelAssembly();
-                    if (modelAssembly.getModelData().getExtraInfo() != null) {
-                        Minecraft.getInstance().gui.setScreen(createModelInfoScreen(this, modelAssembly));
-                    }
-                });
-            }
-        })).setTooltipText("gui.yes_steve_model.model.info");
-        addRenderableWidget(new IconButton(this.guiLeft + 28, this.guiTop + 5, 79, 20, 32, 16, button2 -> {
-            if (Minecraft.getInstance().player != null) {
-                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                    Minecraft.getInstance().gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
-                });
-            }
-        }).setTooltipText("gui.yes_steve_model.model.texture"));
-        addRenderableWidget(new ModIconButton(this.guiLeft + 110, this.guiTop + 5));
         if (StringUtils.isNotBlank(currentPath)) {
-            addRenderableWidget(new IconButton(this.guiLeft + 110, this.guiTop + 27, 20, 20, 0, 32, button3 -> {
+            addRenderableWidget(new IconButton(uiX("up"), uiY("up"), uiWidth("up"), uiHeight("up"), 0, 32, button3 -> {
                 navigateUp();
             }).setTooltipText("gui.back"));
         }
-        addRenderableWidget(Checkbox.builder(Component.translatable("gui.yes_steve_model.show_model_id_first"), this.font)
-            .pos(this.guiLeft + 5, this.guiTop - 22)
-            .selected(GeneralConfig.SHOW_MODEL_ID_FIRST.get())
-            .onValueChange((checkbox, selected) -> {
-                GeneralConfig.SHOW_MODEL_ID_FIRST.set(selected);
-                GeneralConfig.SHOW_MODEL_ID_FIRST.save();
-            }).build());
-        addRenderableWidget(new IconButton(this.guiLeft + 328, this.guiTop + 5, 18, 18, 32, 0, button4 -> {
+        addRenderableWidget(new IconButton(uiX("allModels"), uiY("allModels"), uiWidth("allModels"), uiHeight("allModels"), 32, 0, button4 -> {
             if (this.category != Category.ALL) {
                 this.category = Category.ALL;
                 resetCurrentPage();
                 init();
             }
         }).setTooltipText("gui.yes_steve_model.all_models"));
-        addRenderableWidget(new IconButton(this.guiLeft + 308, this.guiTop + 5, 18, 18, 48, 0, button5 -> {
+        addRenderableWidget(new IconButton(uiX("auth"), uiY("auth"), uiWidth("auth"), uiHeight("auth"), 48, 0, button5 -> {
             if (this.category != Category.AUTH) {
                 this.category = Category.AUTH;
                 resetCurrentPage();
                 init();
             }
         }).setTooltipText("gui.yes_steve_model.auth_models"));
-        addRenderableWidget(new IconButton(this.guiLeft + 288, this.guiTop + 5, 18, 18, 0, 0, button6 -> {
+        addRenderableWidget(new IconButton(uiX("star"), uiY("star"), uiWidth("star"), uiHeight("star"), 0, 0, button6 -> {
             if (this.category != Category.STAR) {
                 this.category = Category.STAR;
                 resetCurrentPage();
                 init();
             }
         }).setTooltipText("gui.yes_steve_model.star_models"));
-        addRenderableWidget(new IconButton(this.guiLeft + 397, this.guiTop + 5, 18, 18, 16, 16, button7 -> {
+        addRenderableWidget(new IconButton(uiX("settings"), uiY("settings"), uiWidth("settings"), uiHeight("settings"), 16, 16, button7 -> {
             Minecraft.getInstance().gui.setScreen(new ExtraPlayerConfigScreen(this));
         }).setTooltipText("gui.yes_steve_model.config"));
-        addRenderableWidget(new IconButton(this.guiLeft + 357, this.guiTop + 5, 18, 18, 80, 0, button9 -> {
+        addRenderableWidget(new IconButton(uiX("folder"), uiY("folder"), uiWidth("folder"), uiHeight("folder"), 80, 0, button9 -> {
             Minecraft.getInstance().gui.setScreen(new OpenModelFolderScreen(this));
         }).setTooltipText("gui.yes_steve_model.open_model_folder.open"));
-        addRenderableWidget(new FlatColorButton(this.guiLeft + 198, this.guiTop + 215, 52, 14, Component.translatable("gui.yes_steve_model.pre_page"), button10 -> {
+        addRenderableWidget(new FlatColorButton(uiX("previous"), uiY("previous"), uiWidth("previous"), uiHeight("previous"), Component.translatable("gui.yes_steve_model.pre_page"), button10 -> {
             int currentPage = getCurrentPage();
             if (currentPage > 0) {
                 setCurrentPage(currentPage - 1);
                 init();
             }
         }));
-        addRenderableWidget(new FlatColorButton(this.guiLeft + 308, this.guiTop + 215, 52, 14, Component.translatable("gui.yes_steve_model.next_page"), button11 -> {
+        addRenderableWidget(new FlatColorButton(uiX("next"), uiY("next"), uiWidth("next"), uiHeight("next"), Component.translatable("gui.yes_steve_model.next_page"), button11 -> {
             int currentPage = getCurrentPage();
             if (currentPage < this.maxPage) {
                 setCurrentPage(currentPage + 1);
@@ -238,12 +288,18 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
             return;
         }
         Set<String> visibleModels = new HashSet<>();
+        while (previewHolders.size() < page.entries().size()) {
+            previewHolders.add(new PlayerPreviewEntity());
+            previewModelIds.add(null);
+            previewAssemblies.add(null);
+        }
         for (int i = 0; i < page.entries().size(); i++) {
-            int slotX = this.guiLeft + 143 + (55 * (i % 5));
-            int slotY = this.guiTop + 28 + (93 * (i / 5));
+            int slotX = grid.cardX(i);
+            int slotY = grid.cardY(i);
             ModelListQuery.Entry entry = page.entries().get(i);
             if (entry instanceof ModelListQuery.PackEntry pack) {
-                addRenderableWidget(new PackIconButton(slotX, slotY, 52, 90, pack.pack(), button12 -> {
+                resetPreviewSlot(i);
+                addSelectionCard(new PackIconButton(slotX, slotY, grid.cardWidth(), grid.cardHeight(), pack.pack(), button12 -> {
                     currentPath = pack.id();
                     clearSearch();
                     resetCurrentPage();
@@ -251,66 +307,177 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
                 }));
             } else if (entry instanceof ModelListQuery.ModelEntry model) {
                 visibleModels.add(model.id());
-                PlayerPreviewEntity previewEntity = previewHolders[i];
-                previewEntity.resetModel();
+                PlayerPreviewEntity previewEntity = previewHolders.get(i);
                 ModelAssembly assembly = model.model();
-                if (!ClientModelManager.isModelPending(model.id())) {
+                if (!model.id().equals(previewModelIds.get(i)) || assembly != previewAssemblies.get(i)) {
+                    previewEntity.resetModel();
+                    previewModelIds.set(i, model.id());
+                    previewAssemblies.set(i, assembly);
+                }
+                if (!ClientModelManager.isModelPending(model.id())
+                        && (previewEntity.getModelId() == null || !model.id().equals(previewEntity.getModelId()))) {
                     previewEntity.initModelWithTexture(model.id(), assembly.getAnimationBundle().getDefaultTextureName());
                     previewEntity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
                 }
-                addRenderableWidget(createModelButton(slotX, slotY, model.authLocked(), previewEntity, assembly, model.id()));
+                ModelButton card = createModelButton(slotX, slotY, model.authLocked(), previewEntity, assembly, model.id());
+                card.setWidth(grid.cardWidth());
+                card.setHeight(grid.cardHeight());
+                addSelectionCard(card);
             }
         }
         ClientModelManager.setPreviewRequests(this, visibleModels);
     }
 
+    private static void resetPreviewSlot(int index) {
+        if (previewModelIds.get(index) == null) return;
+        previewHolders.get(index).resetModel();
+        previewModelIds.set(index, null);
+        previewAssemblies.set(index, null);
+    }
+
+    private void addSelectionCard(AbstractWidget widget) {
+        selectionCards.add(widget);
+        addRenderableWidget(widget);
+    }
+
+    private void addSharedWidget(AbstractWidget widget) {
+        sharedWidgets.add(widget);
+        addRenderableWidget(widget);
+    }
+
+    private void initSharedWidgets() {
+        sharedWidgets.clear();
+        addSharedWidget(new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), 80, 16, button -> {
+            if (Minecraft.getInstance().player != null) {
+                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
+                    ModelAssembly modelAssembly = cap.getModelAssembly();
+                    if (modelAssembly.getModelData().getExtraInfo() != null) {
+                        Minecraft.getInstance().gui.setScreen(createModelInfoScreen(this, modelAssembly));
+                    }
+                });
+            }
+        }).setTooltipText("gui.yes_steve_model.model.info"));
+        addSharedWidget(new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), 32, 16, button2 -> {
+            if (Minecraft.getInstance().player != null) {
+                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
+                    Minecraft.getInstance().gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
+                });
+            }
+        }).setTooltipText("gui.yes_steve_model.model.texture"));
+        ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"));
+        modIcon.setWidth(uiWidth("mod"));
+        modIcon.setHeight(uiHeight("mod"));
+        addSharedWidget(modIcon);
+        addSharedWidget(Checkbox.builder(Component.translatable("gui.yes_steve_model.show_model_id_first"), this.font)
+            .pos(uiX("showId"), uiY("showId"))
+            .selected(GeneralConfig.SHOW_MODEL_ID_FIRST.get())
+            .onValueChange((checkbox, selected) -> {
+                GeneralConfig.SHOW_MODEL_ID_FIRST.set(selected);
+                GeneralConfig.SHOW_MODEL_ID_FIRST.save();
+            }).build());
+        modeButton = new ModelDisableModeButton(uiX("disableMode"), uiY("disableMode"), uiWidth("disableMode"), uiHeight("disableMode"),
+                button -> setDisableMode(!disableMode), disableMode, galleryStyle);
+        addSharedWidget(modeButton);
+    }
+
     @Override
     public void removed() {
+        if (disableView != null) {
+            disableView.close();
+            disableView = null;
+        }
+        disableMode = false;
+        modeMotion = new UiMotion(0);
+        selectionCards.clear();
         ClientModelManager.setPreviewRequests(this, Set.of());
         super.removed();
     }
 
     public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.fillGradient(this.guiLeft, this.guiTop, this.guiLeft + 135, this.guiTop + 235, -14540254, -14540254);
-        guiGraphics.fillGradient(this.guiLeft + 138, this.guiTop, this.guiLeft + 420, this.guiTop + 235, -14540254, -14540254);
-        guiGraphics.fillGradient(this.guiLeft + 351, this.guiTop + 7, this.guiLeft + 352, this.guiTop + 21, -790560, -790560);
+        double progress = modeMotion.value(Util.getMillis());
+        boolean switching = progress != (disableMode ? 1 : 0);
+        if (!switching) releaseInactiveMode();
+        fillRegion(guiGraphics, "directory", "directory");
+        fillRegion(guiGraphics, "browser", "browser");
+        boolean occluded = !disableMode && this.suggestions != null && this.suggestions.isOccluding(mouseX, mouseY);
+        int hoverX = switching || occluded ? -1000 : mouseX;
+        int hoverY = switching || occluded ? -1000 : mouseY;
+        if (progress < 1) {
+            renderModelPreview(guiGraphics, mouseX, mouseY, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+        }
+        if (progress > 0 && disableView != null) {
+            guiGraphics.nextStratum();
+            disableView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
+        }
+        renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
+
+        guiGraphics.nextStratum();
+        String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion();
+        guiGraphics.text(this.font, version + " (Java)", uiX("version"), uiY("version"), galleryStyle.color("muted"));
+        for (AbstractWidget widget : sharedWidgets) {
+            boolean toggle = widget == modeButton && !occluded;
+            widget.extractRenderState(guiGraphics, toggle ? mouseX : hoverX, toggle ? mouseY : hoverY, partialTick);
+            if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, this, hoverX, hoverY);
+            if (widget == modeButton) modeButton.renderTooltip(guiGraphics, this, hoverX, hoverY);
+        }
+        if (disableMode) disableView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
+        else renderSelectionControls(guiGraphics, hoverX, hoverY, partialTick, switching);
+    }
+
+    private void renderModeGrid(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, double progress) {
+        int left = uiX("grid"), top = uiY("grid");
+        int right = left + uiWidth("grid"), bottom = top + uiHeight("grid");
+        int edge = top + (int) Math.round((bottom - top) * progress);
+        if (edge < bottom && !selectionCards.isEmpty()) {
+            graphics.enableScissor(left, edge, right, bottom);
+            try {
+                for (AbstractWidget card : selectionCards) {
+                    if (card.getBottom() > edge) card.extractRenderState(graphics, mouseX, mouseY, partialTick);
+                }
+            } finally {
+                graphics.disableScissor();
+            }
+        }
+        if (edge > top && disableView != null) {
+            graphics.enableScissor(left, top, right, edge);
+            try {
+                disableView.renderCards(graphics, mouseX, mouseY, partialTick, edge);
+            } finally {
+                graphics.disableScissor();
+            }
+        }
+        if (edge > top && edge < bottom) {
+            graphics.nextStratum();
+            graphics.fill(left, edge - 1, right, edge, galleryStyle.color("hover"));
+        }
+    }
+
+    private void renderSelectionControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
+        fillRegion(guiGraphics, "separator", "text");
         this.searchBox.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
-        renderModelPreview(guiGraphics, mouseX, mouseY, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
         if (this.searchBox.getValue().isEmpty() && !this.searchBox.isFocused()) {
-            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), this.guiLeft + 148, this.guiTop + 10, 0xFF777777);
+            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), uiX("search") + 4, uiY("search") + 4, galleryStyle.color("muted"));
         }
         String str = String.format("%d/%d", getCurrentPage() + 1, Integer.valueOf(this.maxPage + 1));
         Font font = this.font;
-        int iWidth = this.guiLeft + 138 + ((282 - this.font.width(str)) / 2);
-        int pageY = this.guiTop + 223;
+        int iWidth = uiX("pageNumber") + ((uiWidth("pageNumber") - this.font.width(str)) / 2);
+        int pageY = uiY("pageNumber") + 4;
         Objects.requireNonNull(this.font);
         guiGraphics.text(font, str, iWidth, pageY - (9 / 2), 0xFFF3EFE0);
-        // Screen previews always use Java, including when world compute skinning is enabled.
-        String renderer = "Java";
-        String strVersionString = Platform.getMod(YesSteveModel.MOD_ID).getVersion();
-        guiGraphics.nextStratum();
-        guiGraphics.text(this.font, strVersionString + " (" + renderer + ")", this.guiLeft + 2, this.guiTop + 226, 0xFF000000 | TextColor.DARK_GRAY.getValue());
         renderBreadcrumb(guiGraphics, mouseX, mouseY);
         renderSyncStatus(guiGraphics);
-        boolean occluded = this.suggestions != null && this.suggestions.isOccluding(mouseX, mouseY);
-        int hoverX = occluded ? -1000 : mouseX;
-        int hoverY = occluded ? -1000 : mouseY;
-        ScreenRenderHelper.renderWidgets(this, guiGraphics, hoverX, hoverY, partialTick);
-        ((ScreenAccessor) this).ysm$getRenderables().stream().filter(renderable -> {
-            return renderable instanceof IconButton;
-        }).forEach(renderable2 -> {
-            ((IconButton) renderable2).renderTooltip(guiGraphics, this, hoverX, hoverY);
-        });
-        ((ScreenAccessor) this).ysm$getRenderables().stream().filter(renderable3 -> {
-            return renderable3 instanceof ModelButton;
-        }).forEach(renderable4 -> {
-            ((ModelButton) renderable4).renderTooltip(guiGraphics, this, hoverX, hoverY);
-        });
-        ((ScreenAccessor) this).ysm$getRenderables().stream().filter(renderable5 -> {
-            return renderable5 instanceof PackIconButton;
-        }).forEach(renderable6 -> {
-            ((PackIconButton) renderable6).renderDescription(guiGraphics, this, hoverX, hoverY);
-        });
+        for (var widget : ((ScreenAccessor) this).ysm$getRenderables()) {
+            if (sharedWidgets.contains(widget)) continue;
+            if (widget instanceof ModelButton card) {
+                if (!switching) card.renderTooltip(guiGraphics, this, mouseX, mouseY);
+            } else if (widget instanceof PackIconButton card) {
+                if (!switching) card.renderDescription(guiGraphics, this, mouseX, mouseY);
+            } else {
+                widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+                if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, this, mouseX, mouseY);
+            }
+        }
+        if (switching) return;
         if (this.suggestions != null) {
             this.suggestions.extractRenderState(guiGraphics);
         }
@@ -326,8 +493,8 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         if (StringUtils.isBlank(currentPath)) {
             return segments;
         }
-        int x = this.guiLeft + 142;
-        int y = this.guiTop - 12;
+        int x = uiX("breadcrumb");
+        int y = uiY("breadcrumb");
         segments.add(new BreadcrumbSegment("📂", StringPool.EMPTY, x, y, this.font.width("📂")));
         x += this.font.width("📂 ");
         StringBuilder path = new StringBuilder();
@@ -442,8 +609,8 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
             default:
                 return;
         }
-        int iWidth = (this.guiLeft + 414) - this.font.width(mutableComponentLiteral);
-        int i = this.guiTop + 215;
+        int iWidth = uiX("syncStatus") + uiWidth("syncStatus") - this.font.width(mutableComponentLiteral);
+        int i = uiY("syncStatus");
         Objects.requireNonNull(this.font);
         guiGraphics.text(this.font, mutableComponentLiteral, iWidth, i + Math.round((14 - 9) / 2.0f), 0xFF000000 | TextColor.DARK_GRAY.getValue());
     }
@@ -453,7 +620,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         if (localPlayer != null) {
             guiGraphics.nextStratum();
             InventoryScreen.extractEntityInInventoryFollowsMouse(guiGraphics,
-                    this.guiLeft + 5, this.guiTop + 29, this.guiLeft + 130, this.guiTop + 200,
+                    uiX("playerPreview"), uiY("playerPreview"), uiX("playerPreview") + uiWidth("playerPreview"), uiY("playerPreview") + uiHeight("playerPreview"),
                     70, 0.0625f, mouseX, mouseY, localPlayer);
             guiGraphics.nextStratum();
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
@@ -465,10 +632,10 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
                     return StringPool.EMPTY;
                 }).filter(charSequence -> {
                     return StringUtils.isNoneBlank(charSequence);
-                }).orElse(FileTypeUtil.getNameWithoutArchiveExtension(cap.getModelId()))), 125);
-                int lineY = this.guiTop + 205;
+                }).orElse(FileTypeUtil.getNameWithoutArchiveExtension(cap.getModelId()))), uiWidth("playerName"));
+                int lineY = uiY("playerName");
                 for (FormattedCharSequence formattedCharSequence : listSplit) {
-                    guiGraphics.text(this.font, formattedCharSequence, this.guiLeft + ((135 - this.font.width(formattedCharSequence)) / 2), lineY, 0xFFF3EFE0);
+                    guiGraphics.text(this.font, formattedCharSequence, uiX("playerName") + ((uiWidth("playerName") - this.font.width(formattedCharSequence)) / 2), lineY, galleryStyle.color("text"));
                     lineY += 10;
                 }
             });
@@ -476,12 +643,19 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public void resize(int width, int height) {
+        if (disableView != null) { super.resize(width, height); return; }
         String value = this.searchBox.getValue();
         super.resize(width, height);
         this.searchBox.setValue(value);
     }
 
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (disableView != null && (disableMode || isSwitchingMode())) {
+            if (isSwitchingMode()) return true;
+            boolean handled = super.mouseClicked(event, doubleClick);
+            if (disableView != null) disableView.reconcileFocus();
+            return handled;
+        }
         double mouseX = event.x();
         double mouseY = event.y();
         int button = event.button();
@@ -514,6 +688,8 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public boolean charTyped(CharacterEvent event) {
+        if (isSwitchingMode()) return true;
+        if (disableView != null) return super.charTyped(event);
         if (this.searchBox == null) {
             return false;
         }
@@ -530,6 +706,11 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public boolean keyPressed(KeyEvent event) {
+        if (disableView != null) {
+            boolean handled = disableView.key(event) || (isSwitchingMode() ? true : super.keyPressed(event));
+            if (disableView != null) disableView.reconcileFocus();
+            return handled;
+        }
         int keyCode = event.key();
         if (handleToggleKey(event)) {
             return true;
@@ -582,6 +763,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public void insertText(String text, boolean overwrite) {
+        if (disableView != null) { disableView.insertText(text, overwrite); return; }
         if (overwrite) {
             this.searchBox.setValue(text);
         } else {
@@ -590,6 +772,8 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
+        if (isSwitchingMode()) return true;
+        if (disableView != null) return disableView.scroll(mouseX, mouseY, delta) || super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
         if (this.minecraft == null) {
             return false;
         }
@@ -603,7 +787,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     private boolean isInModelArea(double mouseX, double mouseY) {
-        return ((((double) (this.guiLeft + 143)) > mouseX ? 1 : (((double) (this.guiLeft + 143)) == mouseX ? 0 : -1)) < 0 && (mouseX > ((double) (this.guiLeft + 430)) ? 1 : (mouseX == ((double) (this.guiLeft + 430)) ? 0 : -1)) < 0) && ((((double) (this.guiTop + 25)) > mouseY ? 1 : (((double) (this.guiTop + 25)) == mouseY ? 0 : -1)) < 0 && (mouseY > ((double) (this.guiTop + 235)) ? 1 : (mouseY == ((double) (this.guiTop + 235)) ? 0 : -1)) < 0);
+        return galleryStyle.rect("browser").contains(mouseX - guiLeft, mouseY - guiTop);
     }
 
     private void navigateUp() {
@@ -651,11 +835,13 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
 
     @Override
     public void onModelsLoaded(Map<String, ModelAssembly> map) {
+        if (disableView != null) disableView.reload();
         init();
     }
 
     @Override
     public void onModelsUpdated(Map<String, ModelAssembly> map) {
+        if (disableView != null) disableView.reload();
         init();
     }
 

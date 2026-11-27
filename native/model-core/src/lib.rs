@@ -2,6 +2,7 @@ pub mod animation;
 pub mod bake;
 pub mod binary;
 pub mod compressed;
+pub mod crypto;
 pub mod geometry;
 pub mod math;
 pub mod mesh;

@@ -280,6 +280,10 @@ final class ClientModelRequests {
                     ModelLoadCheckpoint.check();
                     assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth());
                 } catch (Exception | Error error) { parsed.discardPreparedImages(); throw error; }
+                long assemblyReady = System.nanoTime();
+                // Reuse skips reading and building this model. Source validation, queue time
+                // and waiting for the shared default still happen independently of retention.
+                assembly.setRebuildNanos((parsedAt - cacheStarted) + (assemblyReady - defaultReady));
                 YesSteveModel.LOGGER.info("[YSM Load] {}: cacheRead={}ms, deserialize={}ms, defaultWait={}ms, cpuBuild={}ms, assembly={}ms", id,
                         TimeUnit.NANOSECONDS.toMillis(readDone - cacheStarted), TimeUnit.NANOSECONDS.toMillis(parsedAt - readDone),
                         TimeUnit.NANOSECONDS.toMillis(defaultReady - parsedAt),

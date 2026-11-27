@@ -3,6 +3,8 @@ package com.elfmcys.yesstevemodel.client;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
+import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
@@ -18,6 +20,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /** Owns installed and retained resources; the manager decides which session may install them. */
 @Environment(EnvType.CLIENT)
@@ -33,16 +36,30 @@ final class ClientModelResidency {
     private final Executor clientExecutor;
 
     ClientModelResidency() {
-        this(64, 3, Math.min(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16),
+        this(64, ClientModelResidency::retainedBudgetBytes, ClientModelResidency::minimumRebuildNanos,
                 ClientModelResidency::releaseTextures, task -> Minecraft.getInstance().execute(task));
     }
 
-    ClientModelResidency(int maxLoaded, int maxRetained, long retainedBytes,
+    ClientModelResidency(int maxLoaded, long retainedBytes, long minimumRebuildNanos,
+                         Consumer<ModelAssembly> release, Executor clientExecutor) {
+        this(maxLoaded, () -> retainedBytes, () -> minimumRebuildNanos, release, clientExecutor);
+    }
+
+    private ClientModelResidency(int maxLoaded, LongSupplier retainedBytes, LongSupplier minimumRebuildNanos,
                          Consumer<ModelAssembly> release, Executor clientExecutor) {
         this.maxLoaded = maxLoaded;
         this.release = release;
         this.clientExecutor = clientExecutor;
-        this.retained = new RetainedModelCache(maxRetained, retainedBytes, release);
+        this.retained = new RetainedModelCache(retainedBytes, minimumRebuildNanos, release);
+    }
+
+    static long retainedBudgetBytes() {
+        long requested = (GeneralConfig.RETAINED_MODEL_BUDGET_MIB == null ? 512L : GeneralConfig.RETAINED_MODEL_BUDGET_MIB.get()) * 1024 * 1024;
+        return Math.min(requested, Runtime.getRuntime().maxMemory() / 4);
+    }
+
+    private static long minimumRebuildNanos() {
+        return (GeneralConfig.RETAINED_MODEL_MIN_LOAD_MILLIS == null ? 100L : GeneralConfig.RETAINED_MODEL_MIN_LOAD_MILLIS.get()) * 1_000_000;
     }
 
     Map<String, ModelAssembly> models() { return models; }
@@ -118,19 +135,23 @@ final class ClientModelResidency {
 
     void reset(boolean retainResources, @Nullable String preferred, @Nullable ModelAssembly fallback) {
         if (!retainResources) retained.clear();
+        retained.prefer(preferred);
         Map<String, ModelAssembly> oldModels = models;
         Set<ModelAssembly> transferred = Collections.newSetFromMap(new IdentityHashMap<>());
         synchronized (access) {
             if (retainResources) {
                 List<String> order = new ArrayList<>(access.keySet());
-                // Admit the equipped model last so newer previews cannot evict it on disconnect.
+                // Offer the equipped model last, after preview admission has completed.
                 if (order.remove(preferred)) order.add(preferred);
                 for (String id : order) {
                     ModelAssembly assembly = oldModels.get(id);
                     Revision revision = access.get(id);
                     if (assembly != null) {
                         transferred.add(assembly);
-                        retained.put(id, revision.value(), assembly, assembly.getEstimatedRetainedBytes());
+                        var admission = retained.put(id, revision.value(), assembly, assembly.getEstimatedRetainedBytes());
+                        YesSteveModel.LOGGER.info("[YSM Retention] {}: decision={}, rebuild={}ms, estimated={}MiB, budget={}MiB",
+                                id, admission, assembly.getRebuildNanos() / 1_000_000,
+                                assembly.getEstimatedRetainedBytes() / (1024 * 1024), retained.budgetBytes() / (1024 * 1024));
                     }
                 }
             }

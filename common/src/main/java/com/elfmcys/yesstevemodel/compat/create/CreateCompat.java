@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.create;
 
 import com.elfmcys.yesstevemodel.client.animation.molang.CtrlBinding;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.world.entity.player.Player;
 
@@ -11,16 +12,16 @@ public final class CreateCompat {
 
     @ExpectPlatform
     public static boolean isLoaded() {
-        throw new AssertionError();
+        return CompatPolicy.CREATE;
     }
 
     @ExpectPlatform
     public static boolean isPlayerOnCreateContraption(Player player) {
-        throw new AssertionError();
+        return false;
     }
 
     @ExpectPlatform
     public static void registerCreateFunctions(CtrlBinding binding) {
-        throw new AssertionError();
+        binding.playerEntityVar("create_hanging_skyhook", context -> false);
     }
 }

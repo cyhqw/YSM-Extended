@@ -15,7 +15,7 @@ import java.util.Map;
 /** Optional derived data: source payloads remain the authority and the public format is unchanged. */
 public final class ModelBakeCache {
     private static final int MAGIC = 0x59534d42;
-    private static final int VERSION = 2; // Alpha analysis must use pixels from the replacement codecs.
+    private static final int VERSION = 3; // Rebuild visibility derived from the former VP8L palette-padding bug.
     private static final int MAX_BYTES = 64 * 1024 * 1024;
 
     private ModelBakeCache() {}

@@ -1,0 +1,109 @@
+package com.elfmcys.yesstevemodel.client.gui.layout;
+
+import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+
+import java.io.Reader;
+/** Resource-pack editable geometry, palette and motion; reloaded when the menu opens. */
+public final class GalleryStyle {
+    public static final Identifier RESOURCE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "gui/model_gallery.json");
+    private final JsonObject json;
+
+    public GalleryStyle(JsonObject json) {
+        this.json = json;
+        for (String key : json.getAsJsonObject("layout").keySet()) number(key);
+        for (String key : new String[]{"width", "height", "cardWidth", "cardHeight", "treeRowHeight", "chainLinks"})
+            if (number(key) < 1) throw new IllegalArgumentException("Gallery dimension must be positive: " + key);
+        for (String key : json.getAsJsonObject("regions").keySet()) rect(key);
+        for (String key : json.getAsJsonObject("colors").keySet()) color(key);
+        for (String key : new String[]{"view", "hover", "lock", "unlock", "chainFade"}) duration(key);
+        for (String key : new String[]{"directory", "disableTree", "browser", "search", "grid", "footer", "disableAction", "previous", "next", "selectAll", "clearSelection", "retry", "returnToModels"}) rect(key);
+        if (integer("columns") < 1 || integer("rows") < 1 || integer("columns") * integer("rows") > 64) throw new IllegalArgumentException("Invalid gallery grid");
+        Rect grid = rect("grid");
+        if (integer("columns") * number("cardWidth") + (integer("columns") - 1) * number("columnGap") > grid.width + .01
+                || integer("rows") * number("cardHeight") + (integer("rows") - 1) * number("rowGap") > grid.height + .01)
+            throw new IllegalArgumentException("Cards exceed the configured gallery grid");
+    }
+
+    public static GalleryStyle load() {
+        try (Reader reader = Minecraft.getInstance().getResourceManager().openAsReader(RESOURCE)) {
+            JsonObject overrides = JsonParser.parseReader(reader).getAsJsonObject();
+            JsonObject merged = bundled();
+            merge(merged, overrides);
+            return new GalleryStyle(merged);
+        } catch (Exception error) {
+            YesSteveModel.LOGGER.warn("[YSM] Invalid gallery resource; using bundled layout", error);
+            return new GalleryStyle(bundled());
+        }
+    }
+    private static JsonObject bundled() {
+        try (Reader reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(
+                GalleryStyle.class.getResourceAsStream("/assets/yes_steve_model/gui/model_gallery.json")), java.nio.charset.StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        } catch (Exception missing) { throw new IllegalStateException("Missing bundled gallery layout", missing); }
+    }
+    private static void merge(JsonObject base, JsonObject overrides) {
+        overrides.entrySet().forEach(entry -> {
+            if (entry.getValue().isJsonObject() && base.has(entry.getKey()) && base.get(entry.getKey()).isJsonObject())
+                merge(base.getAsJsonObject(entry.getKey()), entry.getValue().getAsJsonObject());
+            else base.add(entry.getKey(), entry.getValue().deepCopy());
+        });
+    }
+
+    public int integer(String key) { return (int) number(key); }
+    public float number(String key) {
+        float value = json.getAsJsonObject("layout").get(key).getAsFloat();
+        if (!Float.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid gallery dimension: " + key);
+        return value;
+    }
+    public int color(String key) {
+        String hex = json.getAsJsonObject("colors").get(key).getAsString();
+        if (hex.startsWith("#")) hex = hex.substring(1);
+        if (!hex.matches("[a-fA-F0-9]{8}")) throw new IllegalArgumentException("Expected AARRGGBB color: " + key);
+        return (int) Long.parseLong(hex, 16);
+    }
+    public boolean motionEnabled() { return json.getAsJsonObject("motion").get("enabled").getAsBoolean(); }
+    public long duration(String key) {
+        return motionEnabled() ? Math.clamp(json.getAsJsonObject("motion").get(key).getAsLong(), 0, 2000) : 0;
+    }
+    public Rect rect(String key) {
+        var array = json.getAsJsonObject("regions").getAsJsonArray(key);
+        Rect result = new Rect(array.get(0).getAsFloat(), array.get(1).getAsFloat(), array.get(2).getAsFloat(), array.get(3).getAsFloat());
+        if (!Float.isFinite(result.x + result.y + result.width + result.height) || result.width <= 0 || result.height <= 0)
+            throw new IllegalArgumentException("Invalid gallery region: " + key);
+        return result;
+    }
+    public Frame fit(int width, int height) {
+        float scale = Math.min(1, Math.min(Math.max(1, width - 12) / number("width"), Math.max(1, height - 42) / number("height")));
+        return new Frame(Math.round((width - number("width") * scale) / 2), Math.round((height - number("height") * scale) / 2), scale);
+    }
+    public Grid grid(Frame frame) {
+        var bounds = rect("grid");
+        boolean scaleCards = frame.scale() >= number("minimumCardScale");
+        int cardWidth = scaleCards ? frame.size(number("cardWidth")) : integer("cardWidth");
+        int cardHeight = scaleCards ? frame.size(number("cardHeight")) : integer("cardHeight");
+        int columnGap = Math.round(number("columnGap") * frame.scale());
+        int rowGap = Math.round(number("rowGap") * frame.scale());
+        int columns = Math.clamp((frame.size(bounds.width()) + columnGap) / (cardWidth + columnGap), 1, integer("columns"));
+        int rows = Math.clamp((frame.size(bounds.height()) + rowGap) / (cardHeight + rowGap), 1, integer("rows"));
+        return new Grid(frame.x(bounds.x()), frame.y(bounds.y()), columns, rows, cardWidth, cardHeight, columnGap, rowGap);
+    }
+    public record Grid(int x, int y, int columns, int rows, int cardWidth, int cardHeight, int columnGap, int rowGap) {
+        public int pageSize() { return columns * rows; }
+        public int cardX(int index) { return x + index % columns * (cardWidth + columnGap); }
+        public int cardY(int index) { return y + index / columns * (cardHeight + rowGap); }
+    }
+    public record Rect(float x, float y, float width, float height) {
+        public boolean contains(double px, double py) { return px >= x && px < x + width && py >= y && py < y + height; }
+    }
+    public record Frame(int x, int y, float scale) {
+        public double localX(double screenX) { return (screenX - x) / scale; }
+        public double localY(double screenY) { return (screenY - y) / scale; }
+        public int x(float local) { return x + Math.round(local * scale); }
+        public int y(float local) { return y + Math.round(local * scale); }
+        public int size(float local) { return Math.max(1, Math.round(local * scale)); }
+    }
+}

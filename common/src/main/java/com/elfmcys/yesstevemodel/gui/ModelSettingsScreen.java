@@ -18,6 +18,7 @@ import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
 
@@ -64,30 +65,35 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected int computePanelWidth() {
-        return Math.min(this.width - 40, 640);
+        return Math.max(1, this.width - 16);
     }
 
     @Override
     protected int computePanelHeight() {
-        return Math.min(this.height - 40, 360);
+        return Math.max(1, this.height - 16);
     }
 
     @Override
     protected boolean shouldUseCompactTabs() {
-        return this.width < 620;
+        return this.width < 760;
     }
 
     @Override
     protected int computeRowAreaRight() {
-        return panelRight - previewWidth() - 4;
+        int tabWidth = compactTabs ? 0 : 116;
+        int gap = 10;
+        return panelLeft + tabWidth + gap + settingsWidth();
+    }
+
+    private int settingsWidth() {
+        int tabWidth = compactTabs ? 0 : 116;
+        int available = panelRight - panelLeft - tabWidth - 10;
+        return Math.min(900, Math.max(1, (int) (available * (compactTabs ? 0.64f : 0.62f))));
     }
 
     private int previewWidth() {
-        if (compactTabs) {
-            int panelW = panelRight - panelLeft;
-            return Mth.clamp(panelW / 3, 110, 180);
-        }
-        return 200;
+        int tabWidth = compactTabs ? 0 : 116;
+        return Math.max(1, panelRight - panelLeft - tabWidth - 10 - settingsWidth());
     }
 
     @Override
@@ -103,10 +109,11 @@ public class ModelSettingsScreen extends OptionScreen {
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
         saveBtn.setX(panelRight - saveBtn.getWidth());
+        saveBtn.setY(panelBottom - saveBtn.getHeight() - 6);
         previewLeft = panelRight - previewWidth();
         previewTop = rowAreaTop;
         previewRight = panelRight;
-        previewBottom = panelBottom - 60;
+        previewBottom = panelBottom - 34;
         if (initialGroupId != null) {
             for (OptionGroup g : groups) {
                 if (g instanceof IdentifiedGroup ig && initialGroupId.equals(ig.id)) {
@@ -176,6 +183,21 @@ public class ModelSettingsScreen extends OptionScreen {
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         g.fill(previewLeft, previewTop, previewRight, previewBottom, 0x66000000);
         renderPreview(g, partialTick);
+    }
+
+    @Override
+    protected void renderDescription(GuiGraphicsExtractor g, int descY) {
+        if (hoveredRow == null || hoveredRow.getOption() == null) return;
+        int descLeft = rowAreaLeft;
+        int descRight = rowAreaRight;
+        g.fill(descLeft, descY, descRight, descY + 28, 0x80000000);
+        Option<?> option = hoveredRow.getOption();
+        g.text(this.font, option.getLabel(), descLeft + 6, descY + 4, -1, false);
+
+        List<FormattedCharSequence> lines = this.font.split(option.getDescription(), descRight - descLeft - 12);
+        if (!lines.isEmpty()) {
+            g.text(this.font, lines.get(0), descLeft + 6, descY + 16, 0xFFCCCCCC, false);
+        }
     }
 
     private void renderPreview(GuiGraphicsExtractor g, float partialTick) {

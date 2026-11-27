@@ -28,6 +28,7 @@ public final class ClientTickEvent {
         if (localPlayer != null) {
             // Request/promote the local model even when no world or first-person renderer draws it.
             PlayerCapability.get(localPlayer).ifPresent(PlayerCapability::tickModel);
+            ClientModelManager.requestLocalPlayerModel();
         }
         UploadManager.processPendingUploads();
         ClientModelManager.expireUnusedRequests();

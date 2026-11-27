@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.swem;
 
 import com.elfmcys.yesstevemodel.client.animation.molang.CtrlBinding;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import net.minecraft.world.entity.LivingEntity;
 
@@ -11,7 +12,7 @@ public final class SWEMCompat {
     }
 
     public static boolean isLoaded() {
-        return false;
+        return CompatPolicy.SWEM;
     }
 
     public static String getHorseGaitName(LivingEntity livingEntity) {

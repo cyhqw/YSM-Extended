@@ -27,14 +27,14 @@ public final class PreparedModelMesh {
         this.green = green;
         this.blue = blue;
         this.alpha = alpha;
-        this.vertexCount = chunks.stream().mapToInt(chunk -> chunk.lights.length).sum();
+        this.vertexCount = chunks.stream().mapToInt(Chunk::count).reduce(0, Math::addExact);
     }
 
     static PreparedModelMesh copyOf(float[] vertices, int[] lights, boolean[] cullable, int count,
             int overlay, float red, float green, float blue, float alpha) {
         List<Chunk> chunks = count == 0 ? List.of() : List.of(new Chunk(
                 Arrays.copyOf(vertices, count * 8), Arrays.copyOf(lights, count),
-                Arrays.copyOf(cullable, (count + 3) / 4)));
+                Arrays.copyOf(cullable, (count + 3) / 4), count));
         return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha);
     }
 
@@ -50,7 +50,7 @@ public final class PreparedModelMesh {
         boolean[] cullable = new boolean[count / 4];
         com.elfmcys.yesstevemodel.client.nativecpu.NativeModelBridge.copyMesh(
                 source, start, capacity, vertices, lights, cullable);
-        return new PreparedModelMesh(count == 0 ? List.of() : List.of(new Chunk(vertices, lights, cullable)), overlay, r, g, b, a);
+        return new PreparedModelMesh(count == 0 ? List.of() : List.of(new Chunk(vertices, lights, cullable, count)), overlay, r, g, b, a);
     }
 
     public int vertexCount() {
@@ -59,12 +59,13 @@ public final class PreparedModelMesh {
 
     /** Applies the submission pose once, not once per alpha pass or deferred callback. */
     PreparedModelMesh transformed(PoseStack.Pose pose, Matrix4fc projection, boolean disableCulling) {
-        Builder result = new Builder(overlay, red, green, blue, alpha);
+        Builder result = new Builder(vertexCount, overlay, red, green, blue, alpha);
         Matrix4f projectedPose = projection == null ? null : new Matrix4f(projection).mul(pose.pose());
         Vector4f p1 = new Vector4f(), p2 = new Vector4f(), p3 = new Vector4f(), position = new Vector4f();
         Vector3f normal = new Vector3f();
         for (Chunk chunk : chunks) {
-            for (int quad = 0; quad < chunk.cullable.length; quad++) {
+            int count = Math.min(chunk.count, chunk.lights.length);
+            for (int quad = 0; quad < (count + 3) / 4; quad++) {
                 int first = quad * 4;
                 int offset = first * 8;
                 if (chunk.cullable[quad] && !disableCulling && projectedPose != null) {
@@ -76,7 +77,7 @@ public final class PreparedModelMesh {
                             + p3.x * (p1.y * p2.w - p2.y * p1.w);
                     if (determinant <= 0.0f) continue;
                 }
-                for (int vertex = first; vertex < Math.min(first + 4, chunk.lights.length); vertex++, offset += 8) {
+                for (int vertex = first; vertex < Math.min(first + 4, count); vertex++, offset += 8) {
                     project(position, chunk.vertices, offset, pose.pose());
                     normal.set(chunk.vertices[offset + 5], chunk.vertices[offset + 6], chunk.vertices[offset + 7])
                             .mul(pose.normal()).normalize();
@@ -104,7 +105,8 @@ public final class PreparedModelMesh {
 
     private void emit(VertexConsumer consumer, float r, float g, float b, float a) {
         for (Chunk chunk : chunks) {
-            for (int vertex = 0, offset = 0; vertex < chunk.lights.length; vertex++, offset += 8) {
+            int count = Math.min(chunk.count, chunk.lights.length);
+            for (int vertex = 0, offset = 0; vertex < count; vertex++, offset += 8) {
                 consumer.addVertex(chunk.vertices[offset], chunk.vertices[offset + 1], chunk.vertices[offset + 2])
                         .setColor(r, g, b, a).setUv(chunk.vertices[offset + 3], chunk.vertices[offset + 4])
                         .setOverlay(overlay).setLight(chunk.lights[vertex])
@@ -113,7 +115,7 @@ public final class PreparedModelMesh {
         }
     }
 
-    private record Chunk(float[] vertices, int[] lights, boolean[] cullable) {}
+    private record Chunk(float[] vertices, int[] lights, boolean[] cullable, int count) {}
 
     /** Oversized models use owned chunks instead of growing the retained scratch pool. */
     static final class Builder implements JavaModelRenderer.VertexSink {
@@ -124,8 +126,12 @@ public final class PreparedModelMesh {
         private int[] lights;
         private boolean[] cullable;
         private int count;
+        private long remainingCapacity;
+        private boolean built;
 
-        Builder(int overlay, float red, float green, float blue, float alpha) {
+        Builder(long maximumVertices, int overlay, float red, float green, float blue, float alpha) {
+            if (maximumVertices < 0) throw new IllegalArgumentException("Negative vertex capacity");
+            this.remainingCapacity = maximumVertices;
             this.overlay = overlay;
             this.red = red;
             this.green = green;
@@ -137,9 +143,13 @@ public final class PreparedModelMesh {
         public void vertex(float x, float y, float z, float u, float v, int light,
                 float nx, float ny, float nz, boolean cull) {
             if (vertices == null) {
-                vertices = new float[CHUNK_VERTICES * 8];
-                lights = new int[CHUNK_VERTICES];
-                cullable = new boolean[CHUNK_VERTICES / 4];
+                if (built) throw new IllegalStateException("Mesh builder already frozen");
+                if (remainingCapacity == 0) throw new IllegalStateException("Vertex capacity exceeded");
+                int capacity = (int) Math.min(CHUNK_VERTICES, remainingCapacity);
+                vertices = new float[capacity * 8];
+                lights = new int[capacity];
+                cullable = new boolean[(capacity + 3) / 4];
+                remainingCapacity -= capacity;
             }
             int offset = count * 8;
             vertices[offset] = x;
@@ -152,18 +162,24 @@ public final class PreparedModelMesh {
             vertices[offset + 7] = nz;
             cullable[count / 4] = cull;
             lights[count++] = light;
-            if (count == CHUNK_VERTICES) {
-                chunks.add(new Chunk(vertices, lights, cullable));
+            if (count == lights.length) {
+                chunks.add(new Chunk(vertices, lights, cullable, count));
                 vertices = null;
+                lights = null;
+                cullable = null;
                 count = 0;
             }
         }
 
         PreparedModelMesh build() {
+            if (built) throw new IllegalStateException("Mesh builder already frozen");
+            built = true;
             if (count > 0) {
-                chunks.add(new Chunk(Arrays.copyOf(vertices, count * 8), Arrays.copyOf(lights, count),
-                        Arrays.copyOf(cullable, (count + 3) / 4)));
+                // Transfer the owned arrays and their valid length; deferred draws never see a reused buffer.
+                chunks.add(new Chunk(vertices, lights, cullable, count));
                 vertices = null;
+                lights = null;
+                cullable = null;
                 count = 0;
             }
             return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha);

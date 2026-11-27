@@ -197,7 +197,7 @@ public final class ExpressionEvaluatorImpl<TEntity> implements ExpressionEvaluat
         }
     }
 
-    // 算术子树原生递归，跳过中间 Float 装箱；遇到不能在 primitive 域处理的节点回退到 visit
+    // Primitive-domain recursion avoids Float boxing. Unsupported nodes go through visit.
     private float evalFloat(@NotNull Expression expr) {
         if (expr instanceof FloatExpression fe) {
             return fe.value();

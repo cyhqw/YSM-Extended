@@ -1,7 +1,7 @@
 use jni::{
+    JNIEnv,
     objects::{JByteArray, JClass, JString},
     sys::{jboolean, jbyteArray, jint},
-    JNIEnv,
 };
 
 #[no_mangle]

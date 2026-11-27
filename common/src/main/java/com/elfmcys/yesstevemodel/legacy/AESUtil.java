@@ -5,59 +5,24 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.spec.AlgorithmParameterSpec;
 
 public final class AESUtil {
-    public static ByteArrayOutputStream encrypt(SecretKey key, AlgorithmParameterSpec iv, byte[] input) throws IOException, GeneralSecurityException {
-        final ByteArrayInputStream inputStream = new ByteArrayInputStream(input);
-        final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-
-        Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        cipher.init(Cipher.ENCRYPT_MODE, key, iv);
-
-        byte[] buffer = new byte[64];
-        int bytesRead;
-        while ((bytesRead = inputStream.read(buffer)) != -1) {
-            byte[] output = cipher.update(buffer, 0, bytesRead);
-            if (output != null) {
-                outputStream.write(output);
-            }
-        }
-        byte[] outputBytes = cipher.doFinal();
-        if (outputBytes != null) {
-            outputStream.write(outputBytes);
-        }
-
-        return outputStream;
+    public static byte[] encrypt(SecretKey key, AlgorithmParameterSpec iv, byte[] input) throws GeneralSecurityException {
+        return crypt(Cipher.ENCRYPT_MODE, key, iv, input);
     }
 
-    public static ByteArrayOutputStream decrypt(SecretKey key, AlgorithmParameterSpec iv, byte[] input) throws IOException, GeneralSecurityException {
-        final ByteArrayInputStream inputStream = new ByteArrayInputStream(input);
-        final ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+    public static byte[] decrypt(SecretKey key, AlgorithmParameterSpec iv, byte[] input) throws GeneralSecurityException {
+        return crypt(Cipher.DECRYPT_MODE, key, iv, input);
+    }
 
+    private static byte[] crypt(int mode, SecretKey key, AlgorithmParameterSpec iv, byte[] input) throws GeneralSecurityException {
         Cipher cipher = Cipher.getInstance("AES/CBC/PKCS5Padding");
-        cipher.init(Cipher.DECRYPT_MODE, key, iv);
-
-        byte[] buffer = new byte[64];
-        int bytesRead;
-        while ((bytesRead = inputStream.read(buffer)) != -1) {
-            byte[] output = cipher.update(buffer, 0, bytesRead);
-            if (output != null) {
-                outputStream.write(output);
-            }
-        }
-        byte[] outputBytes = cipher.doFinal();
-        if (outputBytes != null) {
-            outputStream.write(outputBytes);
-        }
-
-        return outputStream;
+        cipher.init(mode, key, iv);
+        return cipher.doFinal(input);
     }
 
     public static SecretKey generateKey() {

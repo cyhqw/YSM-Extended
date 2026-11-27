@@ -10,6 +10,7 @@ use jni::{
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 mod animation;
+mod envelope;
 mod resources;
 
 #[no_mangle]
@@ -283,6 +284,11 @@ fn boundary<T: Default>(env: &mut JNIEnv, f: impl FnOnce(&mut JNIEnv) -> Result<
     match catch_unwind(AssertUnwindSafe(|| f(env))) {
         Ok(Ok(result)) => result,
         Ok(Err(error)) => {
+            // A Java admission callback may have thrown cancellation or another
+            // original exception. Preserve it while Rust locals unwind normally.
+            if env.exception_check().unwrap_or(true) {
+                return T::default();
+            }
             let class = if error == "Native model output exceeds loading budget" {
                 "com/elfmcys/yesstevemodel/client/nativecpu/NativeModelBudgetException"
             } else if error.starts_with("Unsupported model format:") {
@@ -308,7 +314,65 @@ pub extern "system" fn Java_com_elfmcys_yesstevemodel_client_nativecpu_NativeMod
     _env: JNIEnv,
     _class: JClass,
 ) -> jint {
-    4
+    8
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_elfmcys_yesstevemodel_client_nativecpu_NativeModelBridge_decodeWebpRgbaInto(
+    mut env: JNIEnv,
+    _class: JClass,
+    input: JByteArray,
+    output: JByteBuffer,
+    expected_width: jint,
+    expected_height: jint,
+) -> jboolean {
+    boundary(&mut env, |env| {
+        let input = env
+            .convert_byte_array(input)
+            .map_err(|error| error.to_string())?;
+        let width = usize::try_from(expected_width).map_err(|_| "Invalid WebP width")?;
+        let height = usize::try_from(expected_height).map_err(|_| "Invalid WebP height")?;
+        let output_len = width
+            .checked_mul(height)
+            .and_then(|pixels| pixels.checked_mul(4))
+            .ok_or("WebP output size overflow")?;
+        let output_ptr = env
+            .get_direct_buffer_address(&output)
+            .map_err(|error| error.to_string())?;
+        let output_capacity = env
+            .get_direct_buffer_capacity(&output)
+            .map_err(|error| error.to_string())?;
+        if output_len > output_capacity {
+            return Err("WebP output buffer is too small".into());
+        }
+        let mut features: libwebp_sys::WebPBitstreamFeatures = unsafe { std::mem::zeroed() };
+        let status =
+            unsafe { libwebp_sys::WebPGetFeatures(input.as_ptr(), input.len(), &mut features) };
+        if status != libwebp_sys::VP8StatusCode::VP8_STATUS_OK {
+            return Err("Invalid WebP image".into());
+        }
+        if features.has_animation == 1 {
+            return Err("Animated WebP uses the ImageIO fallback".into());
+        }
+        if features.width != expected_width || features.height != expected_height {
+            return Err("Invalid WebP dimensions".into());
+        }
+        let decoded = unsafe {
+            libwebp_sys::WebPDecodeRGBAInto(
+                input.as_ptr(),
+                input.len(),
+                output_ptr,
+                output_len,
+                expected_width
+                    .checked_mul(4)
+                    .ok_or("WebP row size overflow")?,
+            )
+        };
+        if decoded.is_null() {
+            return Err("Could not decode WebP image".into());
+        }
+        Ok(1)
+    })
 }
 
 #[no_mangle]

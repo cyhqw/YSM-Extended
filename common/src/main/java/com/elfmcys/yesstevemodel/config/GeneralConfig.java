@@ -37,6 +37,8 @@ public class GeneralConfig {
     public static ModConfigSpec.ConfigValue<String> MODEL_CPU_BACKEND;
 
     public static ModConfigSpec.IntValue MODEL_DECOMPRESSION_LIMIT_MIB;
+    public static ModConfigSpec.IntValue RETAINED_MODEL_BUDGET_MIB;
+    public static ModConfigSpec.IntValue RETAINED_MODEL_MIN_LOAD_MILLIS;
 
     public static ModConfigSpec.BooleanValue OFFSCREEN_ANIMATION_THROTTLE;
 
@@ -47,8 +49,6 @@ public class GeneralConfig {
     public static ModConfigSpec.DoubleValue SEARCH_SUGGESTION_COUNT;
 
     public static ModConfigSpec.EnumValue<RouletteSettingsMode> ROULETTE_SETTINGS_MODE;
-
-    public static ModConfigSpec.EnumValue<RouletteMode> ROULETTE_MODE;
 
     public static ModConfigSpec.BooleanValue BLUR_GUI;
 
@@ -61,11 +61,6 @@ public class GeneralConfig {
         CLASSIC
     }
 
-    public enum RouletteMode {
-        MODERN,
-        CLASSIC
-    }
-
     public enum TextureScreenMode {
         MODERN,
         CLASSIC
@@ -74,11 +69,6 @@ public class GeneralConfig {
     public enum ModelInfoScreenMode {
         MODERN,
         CLASSIC
-    }
-
-    public static boolean effectiveModernRoulette() {
-        if (ROULETTE_MODE == null || ROULETTE_SETTINGS_MODE == null) return false;
-        return ROULETTE_MODE.get() == RouletteMode.MODERN && ROULETTE_SETTINGS_MODE.get() == RouletteSettingsMode.MODERN;
     }
 
     public static boolean canDisableModel(String id) {
@@ -130,8 +120,15 @@ public class GeneralConfig {
         LAZY_MODEL_LOADING = builder.define("LazyModelLoading", true);
         builder.comment("Model CPU backend: auto prefers Rust on supported platforms; java uses the compatibility path.");
         MODEL_CPU_BACKEND = builder.define("ModelCpuBackend", "auto", value -> "auto".equals(value) || "java".equals(value));
-        builder.comment("Maximum decoded bytes per model in MiB, also limited to one quarter of the JVM maximum heap.");
-        MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 512, 1, 2047);
+        builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
+        MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 768, 1, 2047);
+        builder.comment("Maximum estimated memory retained for complete models between worlds in MiB, limited to one quarter of the JVM maximum heap.",
+                "0 disables retention. Eligible equipped models take priority; other models compete by avoided rebuild time per byte.",
+                "There is no model count limit.");
+        RETAINED_MODEL_BUDGET_MIB = builder.defineInRange("RetainedModelBudgetMiB", 512, 0, 512);
+        builder.comment("Retain complete models only when their measured cache read and CPU rebuild take at least this many milliseconds.",
+                "Source validation, scheduling and waiting for the default model do not count toward this threshold.");
+        RETAINED_MODEL_MIN_LOAD_MILLIS = builder.defineInRange("RetainedModelMinLoadMillis", 100, 0, 60000);
         builder.comment("Sample certified numeric rotation-only offscreen player poses at 10 Hz after two unseen frames.",
                 "Your own model (body and hands) and previews are never throttled, regardless of this setting.",
                 "Predicates, timeline events and audio keep their normal cadence. Expression/physics models keep the normal path.",
@@ -145,7 +142,6 @@ public class GeneralConfig {
         builder.comment("Maximum entries shown at search list.");
         SEARCH_SUGGESTION_COUNT = builder.defineInRange("SearchSuggestionCount", 8.0d, 1.0d, 30.0d);
         ROULETTE_SETTINGS_MODE = builder.defineEnum("RouletteSettingsMode", RouletteSettingsMode.MODERN);
-        ROULETTE_MODE = builder.defineEnum("RouletteMode", RouletteMode.CLASSIC);
         BLUR_GUI = builder.define("BlurGui", true);
         TEXTURE_SCREEN_MODE = builder.defineEnum("TextureScreenMode", TextureScreenMode.MODERN);
         MODEL_INFO_SCREEN_MODE = builder.defineEnum("ModelInfoScreenMode", ModelInfoScreenMode.MODERN);

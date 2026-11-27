@@ -5,7 +5,7 @@ import java.util.function.Supplier;
 
 /** Accounts for decompressed bytes until the consumer releases its payload. */
 public final class DecompressionBudget {
-    public static final long DEFAULT_MODEL_BYTES = 512L * 1024 * 1024;
+    public static final long DEFAULT_MODEL_BYTES = 768L * 1024 * 1024;
     public static final long DEFAULT_TOTAL_BYTES = 1024L * 1024 * 1024;
     private static final DecompressionBudget SHARED = new DecompressionBudget(
             () -> new Limits(DEFAULT_MODEL_BYTES, DEFAULT_TOTAL_BYTES));
@@ -41,7 +41,7 @@ public final class DecompressionBudget {
         Limits requested = Objects.requireNonNull(limitsSupplier.get());
         long heap = Runtime.getRuntime().maxMemory();
         long total = Math.min(requested.totalBytes(), Math.min(DEFAULT_TOTAL_BYTES, heap / 3));
-        long model = Math.min(requested.modelBytes(), Math.min(heap / 4, total));
+        long model = Math.min(requested.modelBytes(), Math.min(heap / 3, total));
         return new Limits(model, total);
     }
 

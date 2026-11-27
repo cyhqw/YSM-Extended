@@ -44,8 +44,8 @@ public class ServerConfig {
         builder.comment("Example: [\"default\", \"misc_3_default_boy\", \"misc_1_alex\", \"misc_2_steve\", \"wine_fox_1_taisho_maid\", \"wine_fox_7_jk\"]");
         CLIENT_NOT_DISPLAY_MODELS = builder.define("ClientNotDisplayModels", Lists.newArrayList());
         builder.push("server_scheduler");
-        builder.comment("Maximum decoded bytes per model in MiB, also limited to one quarter of the JVM maximum heap.");
-        MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 512, 1, 2047);
+        builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
+        MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 768, 1, 2047);
         builder.comment("Concurrent level for processing models. Value 0 means AUTO.");
         THREAD_COUNT = builder.defineInRange("ThreadCount", 0, 0, Math.max(2, Runtime.getRuntime().availableProcessors() - 1));
         builder.comment("Bandwidth limitation during distributing models to players.(In Mbps)");

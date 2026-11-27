@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.playeranimator;
 
 import net.minecraft.client.player.AbstractClientPlayer;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 
 public final class PlayerAnimatorCompat {
 
@@ -8,10 +9,10 @@ public final class PlayerAnimatorCompat {
     }
 
     public static boolean isLoaded() {
-        return PlayerAnimatorClientBridge.isLoaded();
+        return CompatPolicy.PLAYER_ANIMATOR && PlayerAnimatorClientBridge.isLoaded();
     }
 
     public static boolean isPlayerAnimated(AbstractClientPlayer abstractClientPlayer) {
-        return PlayerAnimatorClientBridge.isPlayerAnimated(abstractClientPlayer);
+        return CompatPolicy.PLAYER_ANIMATOR && PlayerAnimatorClientBridge.isPlayerAnimated(abstractClientPlayer);
     }
 }

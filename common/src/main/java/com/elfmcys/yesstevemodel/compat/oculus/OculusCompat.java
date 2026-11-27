@@ -9,24 +9,24 @@ public final class OculusCompat {
     }
 
     public static boolean isLoaded() {
-        return IrisCompat.isLoaded();
+        return !IrisCompat.isOculusDisabled() && IrisCompat.isLoaded();
     }
 
     /** @deprecated Historical name for the shadow pass, unrelated to whether PBR samplers exist. */
     @Deprecated
     public static boolean isPBRActive() {
-        return IrisCompat.isRenderingShadowPass();
+        return !IrisCompat.isOculusDisabled() && IrisCompat.isRenderingShadowPass();
     }
 
     public static void updatePBRState() {
-        IrisPbrBridge.ensureRegistered();
+        if (!IrisCompat.isOculusDisabled()) IrisPbrBridge.ensureRegistered();
     }
 
     public static boolean isShaderPackInUse() {
-        return IrisCompat.isShaderPackInUse();
+        return !IrisCompat.isOculusDisabled() && IrisCompat.isShaderPackInUse();
     }
 
     public static boolean isRenderingShadowPass() {
-        return IrisCompat.isRenderingShadowPass();
+        return !IrisCompat.isOculusDisabled() && IrisCompat.isRenderingShadowPass();
     }
 }

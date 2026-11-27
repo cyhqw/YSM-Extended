@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 public final class NativeModelBridge {
     private NativeModelBridge() {}
     public static native int abiVersion();
+    public static native boolean decodeWebpRgbaInto(byte[] input, ByteBuffer output, int width, int height);
     public static native long modelBodySize(byte[] input, int compression);
     /** compression: 0=raw, 1=standard Zstd, 2=YSM Zstd; footer: 0=none, 1=.ysm, 2=cache. */
     public static native byte[] parseModelBody(byte[] input, int compression, int format,

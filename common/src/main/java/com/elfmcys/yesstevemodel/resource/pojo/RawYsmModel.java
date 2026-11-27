@@ -1,5 +1,8 @@
 package com.elfmcys.yesstevemodel.resource.pojo;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public class RawYsmModel {
@@ -13,7 +16,7 @@ public class RawYsmModel {
     public List<RawSubEntity> vehicles = new ArrayList<>();
     public List<RawSubEntity> projectiles = new ArrayList<>();
     public Map<String, RawDataFile> soundFiles = new LinkedHashMap<>();
-    public Map<String, RawDataFile> functionFiles = new LinkedHashMap<>();
+    public Map<String, RawTextFile> functionFiles = new LinkedHashMap<>();
     public Map<String, RawLanguageFile> languageFiles = new LinkedHashMap<>(); // locale -> key/value
     public RawFooter footer = new RawFooter();
 
@@ -166,6 +169,8 @@ public class RawYsmModel {
         public int interpolationMode; // 0: linear, 1: catmullrom
         public Object[] postData;
         public Object[] preData;
+        public transient RawMolangVector postVector;
+        public transient RawMolangVector preVector;
         public boolean hasPreData;
 
         public RawKeyframe() {
@@ -181,6 +186,40 @@ public class RawYsmModel {
             this.preData = preData;
             this.postData = postData;
             this.hasPreData = hasPreData;
+        }
+
+        /** Folder values stay typed until a client build or a binary export consumes them. */
+        public RawKeyframe(float timestamp, int interpolationMode, RawMolangVector preVector,
+                           RawMolangVector postVector, boolean hasPreData) {
+            this.timestamp = timestamp;
+            this.interpolationMode = interpolationMode;
+            this.preVector = preVector;
+            this.postVector = postVector;
+            this.hasPreData = hasPreData;
+        }
+
+        public Object rawValue(int axis, boolean pre) {
+            RawMolangVector vector = pre ? preVector : postVector;
+            return vector == null ? (pre ? preData : postData)[axis] : vector.rawValue(axis);
+        }
+    }
+
+    /** Unboxed folder constants and original expressions; compilation belongs to the client model scope. */
+    public record RawMolangVector(float x, float y, float z, String xExpression, String yExpression,
+                                  String zExpression) {
+        public static final RawMolangVector ZERO = new RawMolangVector(0, 0, 0, null, null, null);
+
+        public float constant(int axis) {
+            return switch (axis) { case 0 -> x; case 1 -> y; case 2 -> z; default -> throw new IndexOutOfBoundsException(axis); };
+        }
+
+        public String expression(int axis) {
+            return switch (axis) { case 0 -> xExpression; case 1 -> yExpression; case 2 -> zExpression; default -> throw new IndexOutOfBoundsException(axis); };
+        }
+
+        public Object rawValue(int axis) {
+            String expression = expression(axis);
+            return expression == null ? constant(axis) : expression;
         }
     }
 
@@ -328,6 +367,31 @@ public class RawYsmModel {
         public RawDataFile(String hash, byte[] data) {
             this.hash = hash;
             this.data = data;
+        }
+    }
+
+    /** Valid UTF-8 needs only text; malformed input also retains its exact export bytes. */
+    public static class RawTextFile {
+        public String hash = "";
+        private String text = "";
+        private transient byte[] originalBytes;
+
+        public RawTextFile() {}
+
+        public RawTextFile(String hash, byte[] data) {
+            this.hash = hash;
+            try {
+                text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
+            } catch (CharacterCodingException malformedUtf8) {
+                text = new String(data, StandardCharsets.UTF_8);
+                originalBytes = data;
+            }
+        }
+
+        public String text() { return text; }
+
+        public byte[] bytes() {
+            return originalBytes == null ? text.getBytes(StandardCharsets.UTF_8) : originalBytes;
         }
     }
 

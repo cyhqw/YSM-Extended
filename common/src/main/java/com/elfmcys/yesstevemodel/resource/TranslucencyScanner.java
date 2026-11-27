@@ -112,9 +112,10 @@ public class TranslucencyScanner {
             int flags = index.query(startX, endX, startY, endY);
             hasVisible |= (flags & FLAG_VISIBLE) != 0;
             hasHole |= (flags & FLAG_HAS_HOLE) != 0;
-            hasTranslucent |= (flags & FLAG_TRANSLUCENT) != 0;
+            boolean textureHasTranslucent = (flags & FLAG_TRANSLUCENT) != 0;
+            hasTranslucent |= textureHasTranslucent;
 
-            if (hasTranslucent) results[i] = true;
+            if (textureHasTranslucent) results[i] = true;
         }
 
         if (!hasValidImage) return FLAG_VISIBLE;

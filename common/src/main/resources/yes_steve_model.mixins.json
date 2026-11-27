@@ -12,7 +12,7 @@
     "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.EntityRenderDispatcherMixin", "client.EntityWalkDistanceMixin",
     "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
     "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
-    "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor",
+    "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor", "client.ScreenBackgroundBlurMixin",
     "client.RenderPipelinesAccessor", "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererBlurMixin", "client.GuiRendererPreviewMixin",
     "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
   ],

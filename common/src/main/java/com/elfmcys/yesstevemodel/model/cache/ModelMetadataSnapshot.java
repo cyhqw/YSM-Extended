@@ -5,8 +5,11 @@ import com.elfmcys.yesstevemodel.resource.YSMServerMapper;
 import com.elfmcys.yesstevemodel.resource.models.MainModelInfo;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** Selector metadata only: no geometry, animation tracks, texture pixels or GPU resources. */
 public class ModelMetadataSnapshot {
@@ -20,6 +23,40 @@ public class ModelMetadataSnapshot {
 
     public static ModelMetadataSnapshot capture(RawYsmModel raw) {
         return captureInto(raw, new ModelMetadataSnapshot());
+    }
+
+    /** Copies persisted fields, including legacy image data, without sharing mutable metadata. */
+    public static <T extends ModelMetadataSnapshot> T copyInto(ModelMetadataSnapshot source, T result) {
+        if (source.metadata != null) {
+            result.metadata = textMetadata(source.metadata);
+            result.metadata.extraAvatars = copyList(source.metadata.extraAvatars, ModelMetadataSnapshot::copyImage);
+            if (source.metadata.authors != null) {
+                for (int index = 0; index < source.metadata.authors.size(); index++) {
+                    var author = source.metadata.authors.get(index);
+                    if (author != null) result.metadata.authors.get(index).avatarImage = copyImage(author.avatarImage);
+                }
+            }
+        }
+        if (source.properties != null) {
+            result.properties = textProperties(source.properties);
+            result.properties.backgroundImages = copyList(source.properties.backgroundImages, ModelMetadataSnapshot::copyImage);
+        }
+        if (source.footer != null) {
+            result.footer = new RawYsmModel.RawFooter();
+            result.footer.version = source.footer.version;
+            result.footer.unkInt1 = source.footer.unkInt1;
+            result.footer.rand = source.footer.rand;
+            result.footer.time = source.footer.time;
+            result.footer.extra = source.footer.extra;
+            result.footer.unkInt2 = source.footer.unkInt2;
+        }
+        result.bones = source.bones;
+        result.cubes = source.cubes;
+        result.faces = source.faces;
+        result.translations = source.translations == null ? null : new LinkedHashMap<>();
+        if (source.translations != null) source.translations.forEach((locale, entries) ->
+                result.translations.put(locale, copyMap(entries)));
+        return result;
     }
 
     public static <T extends ModelMetadataSnapshot> T captureInto(RawYsmModel raw, T result) {
@@ -44,16 +81,16 @@ public class ModelMetadataSnapshot {
         result.tips = source.tips;
         result.licenseType = source.licenseType;
         result.licenseDescription = source.licenseDescription;
-        result.links.putAll(source.links);
-        for (var author : source.authors) {
+        result.links = copyMap(source.links);
+        result.authors = copyList(source.authors, author -> {
             var copy = new RawYsmModel.RawMetadata.Author();
             copy.name = author.name;
             copy.role = author.role;
             copy.comment = author.comment;
             copy.avatar = author.avatar;
-            copy.contacts.putAll(author.contacts);
-            result.authors.add(copy);
-        }
+            copy.contacts = copyMap(author.contacts);
+            return copy;
+        });
         return result;
     }
 
@@ -72,9 +109,55 @@ public class ModelMetadataSnapshot {
         result.mergeMultilineExpr = source.mergeMultilineExpr;
         result.guiForeground = source.guiForeground;
         result.guiBackground = source.guiBackground;
-        result.extraAnimations.putAll(source.extraAnimations);
-        result.extraAnimationClassifies.addAll(source.extraAnimationClassifies);
-        result.extraAnimationButtons.addAll(source.extraAnimationButtons);
+        result.extraAnimations = copyMap(source.extraAnimations);
+        result.extraAnimationClassifies = copyList(source.extraAnimationClassifies, classify -> {
+            var copy = new RawYsmModel.ExtraAnimationClassify();
+            copy.id = classify.id;
+            copy.extras = copyMap(classify.extras);
+            return copy;
+        });
+        result.extraAnimationButtons = copyList(source.extraAnimationButtons, button -> {
+            var copy = new RawYsmModel.ExtraAnimationButton();
+            copy.id = button.id;
+            copy.name = button.name;
+            copy.description = button.description;
+            copy.forms = copyList(button.forms, form -> {
+                var formCopy = new RawYsmModel.ConfigForm();
+                formCopy.type = form.type;
+                formCopy.title = form.title;
+                formCopy.description = form.description;
+                formCopy.defaultValue = form.defaultValue;
+                formCopy.step = form.step;
+                formCopy.min = form.min;
+                formCopy.max = form.max;
+                formCopy.labels = copyMap(form.labels);
+                return formCopy;
+            });
+            return copy;
+        });
+        return result;
+    }
+
+    private static RawYsmModel.RawImage copyImage(RawYsmModel.RawImage source) {
+        if (source == null) return null;
+        var result = new RawYsmModel.RawImage();
+        result.name = source.name;
+        result.data = source.data == null ? null : source.data.clone();
+        result.width = source.width;
+        result.height = source.height;
+        result.format = source.format;
+        result.unknownFlag = source.unknownFlag;
+        return result;
+    }
+
+    private static <K, V> Map<K, V> copyMap(Map<K, V> source) {
+        return source == null ? null : new LinkedHashMap<>(source);
+    }
+
+    private static <T> List<T> copyList(List<T> source, Function<T, T> copy) {
+        if (source == null) return null;
+        List<T> result = new ArrayList<>(source.size());
+        for (T entry : source) result.add(entry == null ? null : copy.apply(entry));
         return result;
     }
 

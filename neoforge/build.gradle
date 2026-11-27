@@ -1,5 +1,4 @@
 plugins { id 'com.gradleup.shadow' }
-def taczApiCoordinate = providers.gradleProperty('tacz_api_coordinate').orElse('').get().trim()
 architectury {
     platformSetupLoomIde()
     neoForge()
@@ -10,18 +9,12 @@ configurations {
     runtimeClasspath.extendsFrom common
     developmentNeoForge.extendsFrom common
     shadowBundle { canBeResolved = true; canBeConsumed = false }
-    taczApi { canBeResolved = true; canBeConsumed = false }
-    compileOnly.extendsFrom taczApi
 }
 dependencies {
     shadowBundle "io.github.biezhi:TinyPinyin:$rootProject.tinypinyin_version"
     shadowBundle "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     neoForge "net.neoforged:neoforge:$rootProject.neoforge_version"
-    // API only: retain the bridge without compiling against the incompatible 1.21.1 port.
-    if (taczApiCoordinate) {
-        taczApi(taczApiCoordinate) { transitive false }
-    }
     implementation "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
     include "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
     implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
@@ -33,25 +26,13 @@ dependencies {
     testImplementation 'org.mockito:mockito-core:5.20.0'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
-sourceSets.main.java.srcDir(taczApiCoordinate ? 'src/tacz/java' : 'src/noTacz/java')
-if (!taczApiCoordinate) {
-    sourceSets.test.java.exclude 'com/elfmcys/yesstevemodel/compat/gun/tacz/neoforge/**'
-    logger.lifecycle('NeoForge: TaCZ integration is not included (no verified 26.2 API configured).')
-} else {
-    logger.warn('NeoForge: compiling the retained experimental TaCZ bridge against {}; compilation and compatibility tests must pass before claiming support.', taczApiCoordinate)
-}
+sourceSets.test.java.exclude 'com/elfmcys/yesstevemodel/compat/gun/tacz/neoforge/**'
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
     jvmArgs '--enable-native-access=ALL-UNNAMED'
     // Unit fixtures use vanilla registries; patched registries require a running NeoForge loader.
     classpath = project(':common').sourceSets.main.compileClasspath + classpath + sourceSets.main.compileClasspath
-    // TaCZ's API signatures also reference its nested Lua/model libraries, which a unit JVM does not discover.
-    if (taczApiCoordinate) {
-        classpath += files(provider {
-            zipTree(configurations.taczApi.singleFile).matching { include 'META-INF/jarjar/*.jar' }.files
-        })
-    }
 }
 loom.runs.configureEach { vmArgs '--enable-native-access=ALL-UNNAMED' }
 processResources {

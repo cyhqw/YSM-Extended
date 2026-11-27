@@ -5,7 +5,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Small boundary for optional equipment APIs; never makes them required dependencies. */
+/** Narrow adapter for optional equipment APIs. Never makes them required dependencies. */
 public final class EquipmentReflection {
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
 

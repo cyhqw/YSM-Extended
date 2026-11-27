@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.enums.PlayState;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 
 public final class SlashBladeCompat {
 
@@ -14,26 +15,26 @@ public final class SlashBladeCompat {
     }
 
     public static boolean isLoaded() {
-        return SlashBladeClientBridge.isLoaded();
+        return CompatPolicy.SLASHBLADE && SlashBladeClientBridge.isLoaded();
     }
 
     public static boolean isSlashBladeItem(ItemStack itemStack) {
-        return SlashBladeClientBridge.isSlashBladeItem(itemStack);
+        return CompatPolicy.SLASHBLADE && SlashBladeClientBridge.isSlashBladeItem(itemStack);
     }
 
     public static String getComboAnimName(AnimationEvent<? extends LivingAnimatable<?>> event) {
-        return SlashBladeClientBridge.getComboAnimName(event);
+        return CompatPolicy.SLASHBLADE ? SlashBladeClientBridge.getComboAnimName(event) : "";
     }
 
     public static PlayState handleSlashBladeAnim(LivingEntity livingEntity, AnimationEvent<? extends LivingAnimatable<?>> event, String str, ILoopType loopType) {
-        return SlashBladeClientBridge.handleSlashBladeAnim(livingEntity, event, str, loopType);
+        return CompatPolicy.SLASHBLADE ? SlashBladeClientBridge.handleSlashBladeAnim(livingEntity, event, str, loopType) : null;
     }
 
     public static void registerControllerFunctions(CtrlBinding ctrlBinding) {
-        SlashBladeClientBridge.registerControllerFunctions(ctrlBinding);
+        if (CompatPolicy.SLASHBLADE) SlashBladeClientBridge.registerControllerFunctions(ctrlBinding);
     }
 
     public static boolean hasNewApi() {
-        return SlashBladeClientBridge.hasNewApi();
+        return CompatPolicy.SLASHBLADE && SlashBladeClientBridge.hasNewApi();
     }
 }

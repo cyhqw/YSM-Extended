@@ -11,6 +11,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import org.jetbrains.annotations.Nullable;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 
 public final class TouhouLittleMaidCompat {
 
@@ -18,43 +19,43 @@ public final class TouhouLittleMaidCompat {
     }
 
     public static boolean isLoaded() {
-        return MaidClient.isLoaded();
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isLoaded();
     }
 
     public static boolean isMaidEntity(Entity entity) {
-        return MaidClient.isMaid(entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isMaid(entity);
     }
 
     public static boolean isMaidRideable(Entity entity) {
-        return MaidClient.isYsmMaid(entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isYsmMaid(entity);
     }
 
     public static boolean isSimplePlanesEntity(Entity entity) {
-        return MaidClient.isChair(entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isChair(entity);
     }
 
     public static boolean isImmersiveAircraftEntity(Entity entity) {
-        return MaidClient.isSit(entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isSit(entity);
     }
 
     public static boolean isMaidItem(Item item) {
-        return MaidClient.isGohei(item);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isGohei(item);
     }
 
     public static String getMaidEntityId(Entity entity) {
-        return MaidClient.chairModel(entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID ? MaidClient.chairModel(entity) : "";
     }
 
     public static boolean isMaidSitting(LivingEntity livingEntity) {
-        return MaidClient.isFishing(livingEntity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID && MaidClient.isFishing(livingEntity);
     }
 
     public static void registerMaidAnimStates(TLMBinding tlmBinding) {
-        MaidClient.register(tlmBinding);
+        if (CompatPolicy.TOUHOU_LITTLE_MAID) MaidClient.register(tlmBinding);
     }
 
     public static PlayState handleMaidInteraction(AnimationEvent<LivingAnimatable<?>> event, LivingEntity livingEntity, Entity entity) {
-        return MaidClient.interaction(event, livingEntity, entity);
+        return CompatPolicy.TOUHOU_LITTLE_MAID ? MaidClient.interaction(event, livingEntity, entity) : null;
     }
 
     public static boolean isMaidChatAvailable() {
@@ -65,11 +66,11 @@ public final class TouhouLittleMaidCompat {
     }
 
     public static Object buildControllers(PlayerModelBundle modelBundle, ModelResourceBundle resourceBundle) {
-        return MaidClientControllers.buildControllers(modelBundle, resourceBundle);
+        return CompatPolicy.TOUHOU_LITTLE_MAID ? MaidClientControllers.buildControllers(modelBundle, resourceBundle) : null;
     }
 
     @Nullable
     public static GeoReplacedEntityRenderer<?, ?> getMaidPreviewRenderer(LivingAnimatable<?> animatable) {
-        return animatable instanceof MaidClientModel ? MaidRendering.renderer() : null;
+        return CompatPolicy.TOUHOU_LITTLE_MAID && animatable instanceof MaidClientModel ? MaidRendering.renderer() : null;
     }
 }

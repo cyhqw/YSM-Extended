@@ -3,7 +3,6 @@ package com.elfmcys.yesstevemodel.client.input;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.gui.AnimationRouletteScreen;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.util.InputUtil;
@@ -15,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.api.client.KeyMappingFactory;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouLittleMaidCompat;
-import com.elfmcys.yesstevemodel.gui.ModernAnimationRouletteScreen;
 
 public final class AnimationRouletteKey {
 
@@ -41,12 +39,8 @@ public final class AnimationRouletteKey {
                             ModelAssembly modelAssembly = cap.getModelAssembly();
                             if (modelAssembly != null && !modelAssembly.getModelData().getModelProperties().getExtraAnimation().isEmpty()) {
                                 if (Minecraft.getInstance().gui.screen() == null) {
-                                    if (GeneralConfig.effectiveModernRoulette()) {
-                                        Minecraft.getInstance().gui.setScreen(new ModernAnimationRouletteScreen(modelId, modelAssembly, cap));
-                                    } else {
-                                        Minecraft.getInstance().gui.setScreen(new AnimationRouletteScreen(modelId, modelAssembly, cap));
-                                    }
-                                } else if (Minecraft.getInstance().gui.screen() instanceof AnimationRouletteScreen || Minecraft.getInstance().gui.screen() instanceof ModernAnimationRouletteScreen) {
+                                    Minecraft.getInstance().gui.setScreen(new AnimationRouletteScreen(modelId, modelAssembly, cap));
+                                } else if (Minecraft.getInstance().gui.screen() instanceof AnimationRouletteScreen) {
                                     Minecraft.getInstance().gui.setScreen(null);
                                 }
                             }

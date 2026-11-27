@@ -657,7 +657,7 @@ public class AnimationRouletteScreen extends Screen {
             boolean isConfigSliceHovered = startAngle < pointerAngle && pointerAngle < endAngle && 20.0f < pointerRadius && pointerRadius < 50.0f;
             if (zStartsWith) {
                 if (isConfigSliceHovered) {
-                    drawRadialSegment(guiGraphics, 15.0f, 50.0f, startAngle, endAngle, -268382465);
+                    drawRadialSegment(guiGraphics, 25.0f, 50.0f, startAngle, endAngle, -268382465);
                     hoveredConfig = true;
                     this.hoveredConfigIndex = iIntValue;
                 } else {
@@ -681,10 +681,10 @@ public class AnimationRouletteScreen extends Screen {
         }
         if (isHovered && index < this.currentProperties.size()) {
             if (isSubmenu) {
-                drawRadialSegment(guiGraphics, 50.0f, 115.0f, startAngle, endAngle, -251678464);
+                drawRadialSegment(guiGraphics, 50.0f, 105.0f, startAngle, endAngle, -251678464);
                 drawRadialSegment(guiGraphics, 25.0f, 50.0f, startAngle, endAngle, -1879048192);
             } else {
-                drawRadialSegment(guiGraphics, 25.0f, 115.0f, startAngle, endAngle, -251678464);
+                drawRadialSegment(guiGraphics, 25.0f, 105.0f, startAngle, endAngle, -251678464);
             }
         } else {
             drawRadialSegment(guiGraphics, 25.0f, 105.0f, startAngle, endAngle, -1879048192);

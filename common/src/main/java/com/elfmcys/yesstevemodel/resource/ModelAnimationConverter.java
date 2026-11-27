@@ -143,27 +143,29 @@ public final class ModelAnimationConverter {
             builder.contiguous = !rk.hasPreData;
 
             if (rk.hasPreData) {
-                assignToBuilder(builder, rk.preData, true);
-                assignToBuilder(builder, rk.postData, false);
+                assignToBuilder(builder, rk.preData, rk.preVector, true);
+                assignToBuilder(builder, rk.postData, rk.postVector, false);
             } else {
-                assignToBuilder(builder, rk.postData, true);
+                assignToBuilder(builder, rk.postData, rk.postVector, true);
             }
             builders.add(builder);
         }
         return BoneKeyFrameProcessor.process(builders, isRotation);
     }
 
-    private static void assignToBuilder(RawBoneKeyFrame builder, Object[] data, boolean isPre) {
+    private static void assignToBuilder(RawBoneKeyFrame builder, Object[] data, RawYsmModel.RawMolangVector vector,
+                                        boolean isPre) {
         for (int axis = 0; axis < 3; axis++) {
             double dVal = 0.0;
             IValue iVal = null;
-            Object val = data[axis];
-            if (val instanceof Float) dVal = (Float) val;
-            else if (val instanceof String) {
-                try {
-                    iVal = parse((String) val);
-                } catch (Exception ignore) {
-                }
+            if (vector != null) {
+                dVal = vector.constant(axis);
+                String expression = vector.expression(axis);
+                if (expression != null) iVal = parse(expression);
+            } else {
+                Object val = data[axis];
+                if (val instanceof Float number) dVal = number;
+                else if (val instanceof String expression) iVal = parse(expression);
             }
             if (isPre) {
                 if (axis == 0) {
@@ -254,16 +256,7 @@ public final class ModelAnimationConverter {
         }
 
         try {
-            StringBuilder parserText = new StringBuilder();
-
-            for (int i = 0; i < array.size(); i++) {
-                parserText.append(array.get(i));
-                if (i < array.size() - 1) {
-                    parserText.append("\n");
-                }
-            }
-
-            values.add(parse(parserText.toString()));
+            values.add(parse(array.size() == 1 ? array.getFirst() : String.join("\n", array)));
         } catch (Throwable ex) {
             values.add(FloatValue.ZERO);
         }

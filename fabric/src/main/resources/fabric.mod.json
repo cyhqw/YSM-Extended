@@ -6,7 +6,7 @@
   "description": "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback.",
   "authors": [
     "cyhqw (YSM-Extended maintainer)",
-    "OpenYSM contributors",
+    "ModernYSM contributors",
     "Tianjin Accessible Care Innovation Development Co., Ltd."
   ],
   "contact": {

@@ -35,35 +35,35 @@ public class ModelSyncStateOverlay implements HudOverlay {
                 textX = 10;
                 textY = 10;
                 barX = 10;
-                barY = 22;
+                barY = 34;
                 break;
             case TOP_CENTER:
                 textX = screenWidth / 2;
                 textY = 10;
                 barX = (screenWidth - 150) / 2;
-                barY = 22;
+                barY = 34;
                 break;
             case TOP_RIGHT:
                 textX = screenWidth - 10;
                 textY = 10;
                 barX = (screenWidth - 10) - 150;
-                barY = 22;
+                barY = 34;
                 break;
             case BOTTOM_LEFT:
                 textX = 10;
-                textY = screenHeight - 30;
+                textY = screenHeight - 42;
                 barX = 10;
                 barY = (screenHeight - 8) - 10;
                 break;
             case BOTTOM_CENTER:
                 textX = screenWidth / 2;
-                textY = screenHeight - 85;
+                textY = screenHeight - 97;
                 barX = (screenWidth - 150) / 2;
                 barY = (screenHeight - 63) - 10;
                 break;
             case BOTTOM_RIGHT:
                 textX = screenWidth - 10;
-                textY = screenHeight - 30;
+                textY = screenHeight - 42;
                 barX = (screenWidth - 10) - 150;
                 barY = (screenHeight - 8) - 10;
                 break;
@@ -71,11 +71,14 @@ public class ModelSyncStateOverlay implements HudOverlay {
                 textX = screenWidth / 2;
                 textY = 10;
                 barX = (screenWidth - 150) / 2;
-                barY = 22;
+                barY = 34;
                 break;
         }
 
         ClientModelManager.SyncStatus syncStatus = ClientModelManager.getSyncStatus();
+        String detail = syncStatus.getCurrentState() == ClientModelManager.SyncState.PREPARING
+                || syncStatus.getCurrentState() == ClientModelManager.SyncState.SYNCING
+                ? ClientModelManager.remoteSyncProgressStatus() : "";
 
         if (syncStatus.getCurrentState() == ClientModelManager.SyncState.IDLE) {
             int pendingModelCount = ClientModelManager.getPendingModelCount();
@@ -117,6 +120,10 @@ public class ModelSyncStateOverlay implements HudOverlay {
                 break;
         }
         renderSyncText(font, guiGraphics, prefixText, textX, textY, screenWidth);
+        if (!detail.isEmpty()) {
+            renderSyncText(font, guiGraphics, Component.literal(detail).withStyle(ChatFormatting.GRAY),
+                    textX, textY + 10, screenWidth);
+        }
     }
 
     private static void drawAnimatedBar(GuiGraphicsExtractor g, int x, int y, float target, int fgColor, boolean shimmer) {

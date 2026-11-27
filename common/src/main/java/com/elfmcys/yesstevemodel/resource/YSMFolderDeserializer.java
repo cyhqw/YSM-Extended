@@ -651,7 +651,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         else if (relativePath.startsWith("functions/") && relativePath.endsWith(".molang")) {
             String fnName = extractFileName(relativePath);
             String hash = sha256Hex(data);
-            model.functionFiles.put(fnName, new RawYsmModel.RawDataFile(hash, data));
+            model.functionFiles.put(fnName, new RawYsmModel.RawTextFile(hash, data));
         }
     }
 

@@ -27,6 +27,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
 
 /** Owns the connection-bound handshake and downloads, not the model repository. */
@@ -56,8 +57,10 @@ final class ServerModelSynchronizer {
         int step;
         Connection connection;
         volatile boolean downloading;
+        final AtomicInteger activeDownloads = new AtomicInteger();
         volatile long lastActivity = System.nanoTime();
         List<ServerModelData> allowedModels = new ArrayList<>();
+        final Set<String> requestedHashes = ConcurrentHashMap.newKeySet();
 
         // Stable across reconnects so a player's downloaded cache can be reused.
         PlayerSyncState(UUID uuid, Catalog catalog) {
@@ -104,22 +107,23 @@ final class ServerModelSynchronizer {
                     // 發送可用模型
                     state.step = 2;
                     sendPacket03(uuid, state);
-                } else if (state.step == 2) {
+                } else if (state.step >= 2) {
                     byte[] decrypted = YsmCrypt.decrypt(packetBytes, state.key1);
                     if (decrypted == null) return;
 
                     try (YSMByteBuf buf = new YSMByteBuf(Unpooled.wrappedBuffer(decrypted))) {
                         buf.skipGarbageHeader();
-                        if (buf.getRawBuf().readByte() != 0x04) return;
-
-                        int numRequests = buf.readVarInt();
-                        if (numRequests < 0 || numRequests > state.allowedModels.size()) return;
-                        List<long[]> requestedHashes = new ArrayList<>();
-                        for (int i = 0; i < numRequests; i++) {
-                            requestedHashes.add(new long[]{buf.readVarLong(), buf.readVarLong()});
+                        int packetType = buf.getRawBuf().readUnsignedByte();
+                        if (packetType == 0x04) {
+                            int numRequests = buf.readVarInt();
+                            if (numRequests < 0 || numRequests > state.allowedModels.size()) return;
+                            List<long[]> requestedHashes = new ArrayList<>();
+                            for (int i = 0; i < numRequests; i++) {
+                                requestedHashes.add(new long[]{buf.readVarLong(), buf.readVarLong()});
+                            }
+                            state.step = 3;
+                            sendPacket05(uuid, state, requestedHashes);
                         }
-                        state.step = 3;
-                        sendPacket05(uuid, state, requestedHashes);
                     }
                 }
             } catch (Exception e) {
@@ -127,6 +131,10 @@ final class ServerModelSynchronizer {
                 YesSteveModel.LOGGER.warn("[YSM] Rejected sync packet from {}: {}", uuid, e.toString());
             }
         }
+    }
+
+    private boolean isValidState(UUID uuid, PlayerSyncState state) {
+        return syncStates.get(uuid) == state && NetworkHandler.isConnectionValid(state.connection);
     }
 
     void beginSynchronization(Collection<ServerPlayer> players, Catalog catalog) {
@@ -189,6 +197,7 @@ final class ServerModelSynchronizer {
                 long[] hashes = YsmCrypt.calculateModelHashes(sha256, state.catalog.serverKey());
                 outBuf.writeVarLong(hashes[0]);
                 outBuf.writeVarLong(hashes[1]);
+                outBuf.writeString(model.getLoadedModelData().getModelHash());
                 outBuf.writeString(model.getModelId());
                 outBuf.writeVarInt(model.isAuth() ? 1 : 0);
                 outBuf.writeVarInt(model.isCustomSkinModel() ? 1 : 0);
@@ -201,16 +210,7 @@ final class ServerModelSynchronizer {
                 outBuf.writeString(pack.folderPath);
 
                 // 寫入圖標資訊
-                if (pack.iconData != null) {
-                    outBuf.writeVarInt(1);
-                    outBuf.writeByteArray(pack.iconData);
-                    outBuf.writeVarInt(pack.iconWidth);
-                    outBuf.writeVarInt(pack.iconHeight);
-                    outBuf.writeVarInt(pack.iconFormat);
-                    outBuf.writeVarInt(1); // unkImageData
-                } else {
-                    outBuf.writeVarInt(0);
-                }
+                outBuf.writeVarInt(0);
 
                 // 寫入基礎資訊
                 if (pack.name != null || pack.description != null) {
@@ -255,16 +255,26 @@ final class ServerModelSynchronizer {
         }
         List<long[]> requested = new ArrayList<>();
         for (long[] hash : requestedHashes) {
-            if (allowedHashes.remove(String.format("%016x%016x", hash[0], hash[1]))) requested.add(hash);
+            String key = String.format("%016x%016x", hash[0], hash[1]);
+            if (allowedHashes.contains(key) && state.requestedHashes.add(key)) requested.add(hash);
         }
         if (requested.isEmpty()) return;
         state.downloading = true;
+        state.activeDownloads.incrementAndGet();
         downloads.submit(new ModelDownloadScheduler.Transfer() {
             int modelIndex;
             int totalSize;
             int offset;
             int chunkSize;
             Path file;
+            boolean settled;
+
+            void settle() {
+                if (!settled) {
+                    settled = true;
+                    state.downloading = state.activeDownloads.decrementAndGet() > 0;
+                }
+            }
 
             @Override
             public boolean isValid() {
@@ -277,12 +287,15 @@ final class ServerModelSynchronizer {
                     if (file != null) modelIndex++;
                     file = null;
                     if (modelIndex >= requested.size()) {
-                        state.downloading = false;
+                        settle();
                         return null;
                     }
                     long[] hash = requested.get(modelIndex);
                     Path next = state.catalog.cacheDirectory().resolve(String.format("%016x%016x", hash[0], hash[1]));
-                    if (!Files.isRegularFile(next)) { modelIndex++; continue; }
+                    if (!Files.isRegularFile(next)) {
+                        modelIndex++;
+                        return unavailableModelPacket(hash, state.key1);
+                    }
                     long size = Files.size(next);
                     if (size <= 0 || size > Integer.MAX_VALUE) throw new IOException("Model cache size outside wire limits: " + size);
                     totalSize = (int) size;
@@ -327,11 +340,24 @@ final class ServerModelSynchronizer {
 
             @Override
             public void failed(Exception error) {
-                state.downloading = false;
+                settle();
                 syncStates.remove(uuid, state);
                 YesSteveModel.LOGGER.warn("Failed to send model chunks to {}: {}", uuid, error.toString());
             }
         });
+    }
+
+    private byte[] unavailableModelPacket(long[] hash, byte[] key) throws Exception {
+        int garbageLen = 16 + theRandom.nextInt(48);
+        byte[] garbage = new byte[garbageLen];
+        theRandom.nextBytes(garbage);
+        try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
+            output.writeGarbageHeader(garbageLen, garbage);
+            output.writeVarInt(9);
+            output.writeVarLong(hash[0]);
+            output.writeVarLong(hash[1]);
+            return YsmCrypt.encrypt(output.toArray(), key, false).data();
+        }
     }
 
     private boolean sendModelData(UUID uuid, PlayerSyncState state, byte[] data) {

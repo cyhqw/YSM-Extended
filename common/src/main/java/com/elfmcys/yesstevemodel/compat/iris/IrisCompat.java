@@ -1,16 +1,22 @@
 package com.elfmcys.yesstevemodel.compat.iris;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
+import dev.architectury.platform.Platform;
 
 /** Optional Iris API access shared by Fabric and NeoForge, without a hard Iris dependency. */
 public final class IrisCompat {
-    private static final IrisShaderBridge API = findApi();
+    private static final IrisShaderBridge API = isOculusDisabled() ? null : findApi();
 
     private IrisCompat() {
     }
 
     public static boolean isLoaded() {
         return API != null;
+    }
+
+    public static boolean isOculusDisabled() {
+        return !CompatPolicy.OCULUS && Platform.isModLoaded("oculus");
     }
 
     public static boolean isShaderPackInUse() {

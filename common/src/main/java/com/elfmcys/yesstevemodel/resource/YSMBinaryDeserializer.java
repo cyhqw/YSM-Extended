@@ -888,7 +888,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             String functionName = reader.readString();
             String hash = reader.readString();
             byte[] data = reader.readByteArray();
-            model.functionFiles.put(functionName, new RawYsmModel.RawDataFile(hash, data));
+            model.functionFiles.put(functionName, new RawYsmModel.RawTextFile(hash, data));
         }
     }
 

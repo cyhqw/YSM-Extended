@@ -21,11 +21,6 @@ import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 
-import javax.imageio.ImageIO;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.stream.IntStream;
 
@@ -53,71 +48,6 @@ public class YSMClientMapper {
         private void remember(Collection<RawYsmModel.RawTexture> sources, Set<RawYsmModel.RawTexture> seen) {
             for (var source : sources) if (!seen.add(source)) sharedSources.add(source);
         }
-    }
-
-    private static BufferedImage decodeToImage(byte[] data, int imageFormat, int width, int height) {
-        if (data == null || data.length == 0) {
-            return null;
-        }
-
-        if (imageFormat == 0) {
-            imageFormat = YSMFolderDeserializer.detectFormat(data);
-            if (imageFormat == 0) {
-                imageFormat = 1;
-            }
-        }
-
-        try {
-            if (imageFormat == -1) {
-                if (width > 0 && height > 0 && data.length >= width * height * 4) {
-                    BufferedImage img = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
-                    int[] pixels = new int[width * height];
-                    for (int i = 0; i < pixels.length; i++) {
-                        int r = data[i * 4] & 0xFF;
-                        int g = data[i * 4 + 1] & 0xFF;
-                        int b = data[i * 4 + 2] & 0xFF;
-                        int a = data[i * 4 + 3] & 0xFF;
-                        pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
-                    }
-                    img.setRGB(0, 0, width, height, pixels, 0, width);
-                    return img;
-                } else throw new RuntimeException("Invalid RGBA texture");
-            } else {
-                switch (imageFormat) {
-                    case 1:
-                    case 2:
-                    case 3:
-                        return ImageIO.read(new ByteArrayInputStream(data));
-                    case 4:
-                    case 5:
-                        return TextureImageDecoder.read(data, imageFormat);
-                }
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-        return null;
-    }
-
-    private static byte[] encodeToPng(BufferedImage img, byte[] fallbackData) {
-        if (img != null) {
-            try {
-                ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                ImageIO.write(img, "png", baos);
-                return baos.toByteArray();
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
-        }
-        return fallbackData;
-    }
-
-    public static byte[] toPng(byte[] data, int imageFormat, int width, int height) {
-        if (imageFormat == 2) {
-            return data;
-        }
-        BufferedImage img = decodeToImage(data, imageFormat, width, height);
-        return encodeToPng(img, data);
     }
 
     public static OuterFileTexture toTexture(byte[] data, int imageFormat, int width, int height) {
@@ -214,8 +144,11 @@ public class YSMClientMapper {
             ModelExtraResourcesFile extraResources = buildExtraResources(raw);
             ModelLoadCheckpoint.check();
             long resourcesReady = System.nanoTime();
+            long submodelsStarted = System.nanoTime();
             ProjectileModelFiles[] projectiles = buildExtraItemModels(raw, context, raw.properties.mergeMultilineExpr, cache);
+            long projectilesReady = System.nanoTime();
             VehicleModelFiles[] vehicles = buildExtraEntityModels(raw, context, raw.properties.mergeMultilineExpr, cache);
+            long vehiclesReady = System.nanoTime();
 
             Map<String, OuterFileTexture> avatars = new LinkedHashMap<>();
             for (var author : raw.metadata.authors) {
@@ -224,10 +157,15 @@ public class YSMClientMapper {
             }
             ClientModelInfo result = new ClientModelInfo(mainModelData, projectiles, vehicles, extraResources,
                     buildModelInfo(raw), avatars, buildExtraTextures(raw));
+            long metadataReady = System.nanoTime();
             YesSteveModel.LOGGER.info("[YSM Load] {} build stages: textures/alpha={}ms, geometry={}ms, animations={}ms, resources={}ms, submodels/metadata={}ms, bakedHits={}",
                     modelId, (texturesReady - started) / 1_000_000, (geometryReady - texturesReady) / 1_000_000,
                     (animationsReady - geometryReady) / 1_000_000, (resourcesReady - animationsReady) / 1_000_000,
-                    (System.nanoTime() - resourcesReady) / 1_000_000, cache.hits());
+                    (metadataReady - resourcesReady) / 1_000_000, cache.hits());
+            YesSteveModel.LOGGER.info("[YSM Load] {} submodel stages: projectiles={}ms ({}), vehicles={}ms ({}), metadata={}ms",
+                    modelId, (projectilesReady - submodelsStarted) / 1_000_000, projectiles.length,
+                    (vehiclesReady - projectilesReady) / 1_000_000, vehicles.length,
+                    (metadataReady - vehiclesReady) / 1_000_000);
             // Decode elapsed sums include worker time; acquire latency may overlap that work.
             YesSteveModel.LOGGER.info("[YSM Load] {} texture analysis: count={}, decodeElapsedSum={}ms, pixelAcquire={}ms, alphaClassify={}ms, index={}ms",
                     modelId, textures.analyzedTextures, textures.textureDecodeNanos / 1_000_000,
@@ -453,10 +391,9 @@ public class YSMClientMapper {
         }
 
         Map<String, IValue> functions = new LinkedHashMap<>();
-        for (Map.Entry<String, RawYsmModel.RawDataFile> entry : raw.functionFiles.entrySet()) {
+        for (Map.Entry<String, RawYsmModel.RawTextFile> entry : raw.functionFiles.entrySet()) {
             String name = entry.getKey();
-            byte[] data = entry.getValue().data;
-            String molangScript = new String(data, StandardCharsets.UTF_8);
+            String molangScript = entry.getValue().text();
             try {
                 functions.put(name, ModelExpressionParser.parse(molangScript, true));
             } catch (Exception e) {

@@ -107,7 +107,7 @@ def main():
     parser.add_argument("--platform", choices=("windows-x86_64", "linux-x86_64"), required=True)
     parser.add_argument("--max-glibc")
     parser.add_argument("--java", default="java")
-    parser.add_argument("--abi", type=int, default=4)
+    parser.add_argument("--abi", type=int, default=8)
     parser.add_argument("--skip-runtime", action="store_true", help="Cross-built artifact: inspect only")
     args = parser.parse_args()
     library = args.library.resolve(strict=True)
@@ -115,6 +115,11 @@ def main():
     result = inspect_pe(data) if args.platform == "windows-x86_64" else inspect_elf(data, args.max_glibc)
     if b"Java_com_elfmcys_yesstevemodel_client_nativecpu_NativeModelBridge_abiVersion\0" not in data:
         raise ValueError("Missing JNI ABI export")
+    if args.abi >= 6:
+        for method in (("decryptAndParse",) if args.abi >= 7 else ("prepare", "parsePrepared", "clear")):
+            symbol = f"Java_com_elfmcys_yesstevemodel_client_nativecpu_NativeEnvelopeBridge_{method}\0".encode()
+            if symbol not in data:
+                raise ValueError(f"Missing crypto envelope JNI export: {method}")
     result["runtimeLoad"] = "not-run"
     if not args.skip_runtime:
         if (os.name == "nt") != (args.platform == "windows-x86_64"):

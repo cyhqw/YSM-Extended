@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
-import com.google.gson.JsonArray;
+import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel.RawMolangVector;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
@@ -95,11 +95,11 @@ final class FolderAnimationParser {
         JsonElement cElem = bObj.get(channel);
 
         if (!cElem.isJsonObject()) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
+            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
             kf.timestamp = 0.0f;
             kf.interpolationMode = 0; // linear
             kf.hasPreData = false;
-            kf.postData = jsonElementToMolangArray(cElem);
+            kf.postVector = jsonElementToMolangVector(cElem);
             targetList.add(kf);
             return;
         }
@@ -109,7 +109,7 @@ final class FolderAnimationParser {
         sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
 
         for (Map.Entry<String, JsonElement> entry : sorted) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
+            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
             kf.timestamp = Float.parseFloat(entry.getKey());
             kf.interpolationMode = 0;
 
@@ -125,38 +125,42 @@ final class FolderAnimationParser {
 
                 if (obj.has("pre") && obj.has("post")) {
                     kf.hasPreData = true;
-                    kf.preData = jsonElementToMolangArray(obj.get("pre"));
-                    kf.postData = jsonElementToMolangArray(obj.get("post"));
+                    kf.preVector = jsonElementToMolangVector(obj.get("pre"));
+                    kf.postVector = jsonElementToMolangVector(obj.get("post"));
                 } else {
                     kf.hasPreData = false;
-                    kf.postData = jsonElementToMolangArray(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
+                    kf.postVector = jsonElementToMolangVector(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
                 }
             } else {
                 kf.hasPreData = false;
-                kf.postData = jsonElementToMolangArray(valElem);
+                kf.postVector = jsonElementToMolangVector(valElem);
             }
             targetList.add(kf);
         }
     }
 
-    private static Object[] jsonElementToMolangArray(JsonElement elem) {
-        Object[] arr = new Object[]{0f, 0f, 0f};
-        if (elem == null || elem.isJsonNull()) return arr;
+    private static RawMolangVector jsonElementToMolangVector(JsonElement elem) {
+        if (elem == null || elem.isJsonNull()) return RawMolangVector.ZERO;
+        JsonElement x = axis(elem, 0), y = axis(elem, 1), z = axis(elem, 2);
+        return new RawMolangVector(number(x), number(y), number(z), expression(x), expression(y), expression(z));
+    }
 
-        if (elem.isJsonArray()) {
-            JsonArray jArr = elem.getAsJsonArray();
-            for (int i = 0; i < Math.min(3, jArr.size()); i++) {
-                JsonElement e = jArr.get(i);
-                if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) arr[i] = e.getAsFloat();
-                else arr[i] = e.getAsString();
-            }
-        } else {
-            Object val;
-            if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber()) val = elem.getAsFloat();
-            else val = elem.getAsString();
-            arr[0] = val; arr[1] = val; arr[2] = val;
-        }
-        return arr;
+    private static JsonElement axis(JsonElement elem, int axis) {
+        if (!elem.isJsonArray()) return elem;
+        var array = elem.getAsJsonArray();
+        return axis < array.size() ? array.get(axis) : null;
+    }
+
+    private static boolean isNumber(JsonElement elem) {
+        return elem != null && elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber();
+    }
+
+    private static float number(JsonElement elem) {
+        return isNumber(elem) ? elem.getAsFloat() : 0;
+    }
+
+    private static String expression(JsonElement elem) {
+        return elem == null || isNumber(elem) ? null : elem.getAsString();
     }
 
     static Map<String, RawYsmModel.RawAnimationController> parseControllers(JsonObject root) {

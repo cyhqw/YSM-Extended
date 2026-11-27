@@ -63,7 +63,7 @@ public final class FirstPersonClientBridge {
         if (handlerType == null || !handlerType.isInterface()) {
             throw new NoSuchMethodException("First Person PlayerOffsetHandler must be an interface");
         }
-        // First Person 2.7.3 API; this does not establish a Minecraft 26.2 runtime contract.
+        // First Person 2.7.3 API. This does not confirm a Minecraft 26.2 runtime API.
         Method applyOffset = handlerType.getMethod("applyOffset", AbstractClientPlayer.class, float.class, Vec3.class, Vec3.class);
         if (applyOffset.getReturnType() != Vec3.class || Modifier.isStatic(applyOffset.getModifiers())) {
             throw new NoSuchMethodException("First Person applyOffset contract differs");

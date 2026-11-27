@@ -228,7 +228,6 @@ public final class ServerModelManager {
 
             Map<String, ServerModelData> orderedModels = new LinkedHashMap<>();
             load.loaded.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> orderedModels.put(entry.getKey(), entry.getValue()));
-
             try {
                 boolean unchanged = previousCatalog.models.size() == nextCatalog.models.size()
                         && nextCatalog.models.entrySet().stream().allMatch(entry ->
@@ -626,11 +625,7 @@ public final class ServerModelManager {
                     outBuf.writeVarInt(1);
                     byte[] randBytes = new byte[8];
                     theRandom.nextBytes(randBytes);
-                    StringBuilder sb = new StringBuilder(16);
-                    for (byte b : randBytes) {
-                        sb.append(String.format("%02x", b));
-                    }
-                    outBuf.writeString(sb.toString());
+                    outBuf.writeString(HexFormat.of().formatHex(randBytes));
                     outBuf.writeVarLong(java.time.Instant.now().getEpochSecond());
                     outBuf.writeString(extra != null ? extra : "");
                     outBuf.writeVarInt(0);

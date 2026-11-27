@@ -11,11 +11,14 @@ import java.util.List;
 import java.util.Map;
 
 public class ModelAssembly {
-    // Conservative admission weight for the small cache retained between worlds, not a heap measurement.
+    // Conservative admission weight for resources retained between worlds, not a heap measurement.
     private long estimatedRetainedBytes = Long.MAX_VALUE;
+    private long rebuildNanos;
 
     public long getEstimatedRetainedBytes() { return estimatedRetainedBytes; }
     public void setEstimatedRetainedBytes(long bytes) { estimatedRetainedBytes = bytes; }
+    public long getRebuildNanos() { return rebuildNanos; }
+    public void setRebuildNanos(long nanos) { rebuildNanos = Math.max(0, nanos); }
 
     public List<String> getTextureNames() {
         if (animationBundle == null) {

@@ -41,7 +41,7 @@ public class PackIconButton extends Button {
         } else {
             guiGraphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
-        List listSplit = font.split(getMessage(), 45);
+        List listSplit = font.split(getMessage(), Math.max(1, this.width - 7));
         if (listSplit.size() > 1) {
             drawCenteredString(guiGraphics, font, (FormattedCharSequence) listSplit.get(0), getX() + (this.width / 2), (getY() + this.height) - 19, 0xFF555555);
             drawCenteredString(guiGraphics, font, (FormattedCharSequence) listSplit.get(1), getX() + (this.width / 2), (getY() + this.height) - 10, 0xFF555555);

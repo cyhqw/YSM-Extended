@@ -8,7 +8,7 @@ import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Compiled fn bindings resolve model functions at runtime, so reuse stops at the model-build boundary. */
+/** Compiled fn bindings resolve model functions at runtime. They are not reused across model builds. */
 public final class ModelExpressionParser implements AutoCloseable {
     private static final ThreadLocal<ModelExpressionParser> CURRENT = new ThreadLocal<>();
 

@@ -36,7 +36,7 @@ public final class ModelCpuBackend {
                 library.toFile().deleteOnExit();
                 System.load(library.toAbsolutePath().toString());
                 int abi = NativeModelBridge.abiVersion();
-                if (abi != 4) return fallback("ABI mismatch: expected 4, received " + abi);
+                if (abi != 8) return fallback("ABI mismatch: expected 8, received " + abi);
                 YesSteveModel.LOGGER.info("[YSM CPU] Rust backend loaded ({})", platform);
                 return true;
             } catch (IOException | LinkageError | SecurityException | IllegalCallerException error) {

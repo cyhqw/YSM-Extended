@@ -15,8 +15,9 @@ import java.util.function.Consumer;
 final class TexturePredecoder {
     static final long MAX_BYTES = Math.min(128L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16);
     private static final int MAX_REQUESTS = 128;
+    private static final int DECODER_THREADS = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors()));
     private static final Cleaner CLEANER = Cleaner.create();
-    private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+    private static final ThreadPoolExecutor EXECUTOR = new ThreadPoolExecutor(DECODER_THREADS, DECODER_THREADS, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(MAX_REQUESTS), task -> {
                 Thread thread = new Thread(task, "YSM Texture Decoder");
                 thread.setDaemon(true);

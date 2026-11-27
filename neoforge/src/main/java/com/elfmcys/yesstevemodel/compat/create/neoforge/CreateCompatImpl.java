@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.create.neoforge;
 
 import com.elfmcys.yesstevemodel.client.animation.molang.CtrlBinding;
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.fml.ModList;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
@@ -15,17 +16,17 @@ public final class CreateCompatImpl {
     }
 
     public static boolean isLoaded() {
-        return ModList.get().getModContainerById("create")
+        return CompatPolicy.CREATE && ModList.get().getModContainerById("create")
                 .map(mod -> mod.getModInfo().getVersion().compareTo(MINIMUM_VERSION) >= 0)
                 .orElse(false);
     }
 
     public static boolean isPlayerOnCreateContraption(Player player) {
-        return isLoaded() && CreateClient.hanging(player);
+        return CompatPolicy.CREATE && isLoaded() && CreateClient.hanging(player);
     }
 
     public static void registerCreateFunctions(CtrlBinding binding) {
-        if (isLoaded()) {
+        if (CompatPolicy.CREATE && isLoaded()) {
             CreateClient.register(binding);
         } else {
             binding.playerEntityVar("create_hanging_skyhook", context -> false);

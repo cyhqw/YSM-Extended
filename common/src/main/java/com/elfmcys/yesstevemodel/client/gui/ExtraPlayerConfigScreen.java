@@ -8,7 +8,6 @@ import org.jetbrains.annotations.Nullable;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionGroup;
 import com.elfmcys.yesstevemodel.gui.OptionScreen;
-import com.elfmcys.yesstevemodel.gui.components.ActionOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.BooleanOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.EnumOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
@@ -16,7 +15,7 @@ import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
 public class ExtraPlayerConfigScreen extends OptionScreen {
 
     public ExtraPlayerConfigScreen(@Nullable PlayerModelScreen modelScreen) {
-        super(Component.literal("OpenYSM"), modelScreen);
+        super(Component.literal("YSM-Extended"), modelScreen);
     }
 
     @Override
@@ -34,7 +33,6 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
     @Override
     protected void registerGroups() {
         OptionGroup general = new OptionGroup("general")
-                .add(new ActionOptionRow("model_blacklist", () -> minecraft.gui.setScreen(new ModelBlacklistScreen(this))))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("sound_volume", GeneralConfig.SOUND_VOLUME), 0.0d, 100.0d, 1.0d, "%"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_model", GeneralConfig.DISABLE_SELF_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_other_model", GeneralConfig.DISABLE_OTHER_MODEL)))
@@ -59,7 +57,6 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_loading_state_screen", LoadingStateConfig.DISABLE_LOADING_STATE_SCREEN)))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("loading_state_position", LoadingStateConfig.LOADING_STATE_POSITION), LoadingStateConfig.Position.values()))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("roulette_settings_mode", GeneralConfig.ROULETTE_SETTINGS_MODE), GeneralConfig.RouletteSettingsMode.values()))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("roulette_mode", GeneralConfig.ROULETTE_MODE), GeneralConfig.RouletteMode.values()))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("texture_screen_mode", GeneralConfig.TEXTURE_SCREEN_MODE), GeneralConfig.TextureScreenMode.values()))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("model_info_screen_mode", GeneralConfig.MODEL_INFO_SCREEN_MODE), GeneralConfig.ModelInfoScreenMode.values()))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("blur_gui", GeneralConfig.BLUR_GUI)));

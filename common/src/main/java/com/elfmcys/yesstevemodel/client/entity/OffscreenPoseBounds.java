@@ -72,7 +72,7 @@ public final class OffscreenPoseBounds {
             }
         }
         if (!hasVertices || !Double.isFinite(radius)) return Double.NaN;
-        // Keep float transform roundoff away from the culling boundary, even for deep hierarchies.
+        // Keep float transform roundoff clear of culling, even for deep hierarchies.
         return Math.nextUp(radius * (1 + count * 0.0001) + 0.01);
     }
 

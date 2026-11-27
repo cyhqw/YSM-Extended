@@ -8,7 +8,7 @@ modId = "yes_steve_model"
 version = "${version}"
 displayName = "YSM-Extended"
 displayURL = "https://github.com/cyhqw/YSM-Extended"
-authors = "cyhqw (YSM-Extended maintainer), OpenYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
+authors = "cyhqw (YSM-Extended maintainer), ModernYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
 description = "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback."
 
 [features.yes_steve_model]

@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.mixin.client;
 
 import com.elfmcys.yesstevemodel.client.renderer.PreviewSceneRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.PreviewSlotPool;
+import com.elfmcys.yesstevemodel.client.gui.GalleryThumbnails;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState;
 import com.elfmcys.yesstevemodel.util.accessors.GuiRendererPreviewAccess;
 import net.minecraft.client.gui.render.GuiRenderer;
@@ -42,6 +43,7 @@ public abstract class GuiRendererPreviewMixin implements GuiRendererPreviewAcces
     private void ysm$finishPreviewFrame(CallbackInfo ci) {
         // Blits in this frame still reference every prepared slot until render returns.
         ysm$previewSlots.finishFrame();
+        GalleryThumbnails.capturePendingAfterGuiRender();
     }
 
     @Inject(method = "close", at = @At("HEAD"))

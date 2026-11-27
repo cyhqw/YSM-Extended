@@ -11,7 +11,7 @@ public final class MaidCapabilityBridge {
     }
 
     @ExpectPlatform
-    public static Optional<Object> get(Entity entity) {
+    public static Optional<MaidClientModel> get(Entity entity) {
         throw new AssertionError();
     }
 }

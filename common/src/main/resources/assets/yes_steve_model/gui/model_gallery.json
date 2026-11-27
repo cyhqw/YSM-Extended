@@ -1,0 +1,38 @@
+{
+  "layout": {
+    "width": 420, "height": 235,
+    "columns": 5, "rows": 2,
+    "cardWidth": 52, "cardHeight": 90, "columnGap": 3, "rowGap": 3,
+    "treeRowHeight": 16, "treeIndent": 8,
+    "padding": 5, "toolbarButton": 18, "toolbarGap": 2,
+    "treeHeadingY": 8, "treeAllY": 21, "treeStartY": 40, "treeBottomReserve": 8,
+    "cardLabelHeight": 20, "chainLinks": 9, "minimumCardScale": 0.85
+  },
+  "regions": {
+    "directory": [0, 0, 135, 235],
+    "disableTree": [0, 27, 135, 199],
+    "browser": [138, 0, 282, 235],
+    "search": [144, 6, 140, 16],
+    "grid": [143, 28, 272, 183],
+    "footer": [143, 215, 272, 14],
+    "info": [5, 5, 20, 20], "texture": [28, 5, 79, 20], "mod": [110, 5, 20, 20],
+    "up": [110, 27, 20, 20], "showId": [5, -22, 200, 20],
+    "star": [288, 5, 18, 18], "auth": [308, 5, 18, 18], "allModels": [328, 5, 18, 18],
+    "folder": [357, 5, 18, 18], "disableMode": [377, 5, 18, 18], "settings": [397, 5, 18, 18],
+    "previous": [198, 215, 52, 14], "next": [308, 215, 52, 14],
+    "playerPreview": [5, 29, 125, 171], "playerName": [5, 205, 125, 20],
+    "version": [2, 226, 130, 9], "breadcrumb": [142, -12, 272, 9],
+    "separator": [351, 7, 1, 14], "pageNumber": [250, 218, 55, 9], "syncStatus": [143, 215, 271, 14],
+    "disableAction": [143, 215, 46, 14],
+    "selectAll": [286, 5, 18, 18], "clearSelection": [306, 5, 18, 18],
+    "retry": [326, 5, 18, 18], "returnToModels": [397, 5, 18, 18]
+  },
+  "colors": {
+    "directory": "FF1C1C1C", "browser": "FF242424", "card": "FF191919",
+    "text": "FFF0F0F0", "muted": "FFB8B8B8", "hover": "FF363636",
+    "selected": "FF4A4A4A", "focus": "FFE0E0E0", "button": "FF414141",
+    "danger": "FF383838", "dangerFocus": "FFFFFFFF", "error": "FFFF8888",
+    "disabled": "FF666666"
+  },
+  "motion": { "enabled": true, "view": 240, "hover": 120, "lock": 520, "unlock": 260, "chainFade": 700 }
+}
