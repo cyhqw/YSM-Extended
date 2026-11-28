@@ -50,6 +50,7 @@ import java.util.function.BiConsumer;
 public class ClientModelManager {
 
     private static volatile Map<String, ModelCatalogEntry> catalogEntries = Map.of();
+    private static Set<String> serverCatalogIds = Set.of();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
     private static final Map<String, Long> usedModels = new HashMap<>();
     private static volatile String confirmedModelId;
@@ -401,6 +402,7 @@ public class ClientModelManager {
         previewOwners.clear();
         usedModels.clear();
         catalogEntries = Map.of();
+        serverCatalogIds = Set.of();
         confirmedModelId = null;
         confirmedTexture = null;
         switchingModelId = null;
@@ -439,6 +441,7 @@ public class ClientModelManager {
     }
 
     public static Map<String, ModelCatalogEntry> getCatalogEntries() { return catalogEntries; }
+    public static Set<String> getServerCatalogIds() { return serverCatalogIds; }
 
     /** Metadata-only adapters for the existing GUI presenters; never published as runtime models. */
     public static Map<String, ModelAssembly> getCatalogDisplayModels() {
@@ -587,14 +590,17 @@ public class ClientModelManager {
         forEachGuiWidget(widget -> widget.onSyncProgress(total, 0));
     }
 
-    static void receiveRemotePacks(long session, ModelPackData[] packs) {
-        if (isRemoteSession(session)) onModelPacksReceived(packs);
+    static void receiveRemoteInventory(long session, Set<String> ids, ModelPackData[] packs) {
+        if (!isRemoteSession(session)) return;
+        serverCatalogIds = Set.copyOf(ids);
+        onModelPacksReceived(packs);
     }
 
     static void receiveRemoteCatalog(long session, List<RemoteCatalogModel> models) {
         if (!isRemoteSession(session)) return;
         Map<String, ModelCatalogEntry> next = new LinkedHashMap<>(catalogEntries);
         for (RemoteCatalogModel model : models) {
+            if (ClientModelBlacklist.isDisabled(model.id())) continue;
             if (next.containsKey(model.id()) && next.get(model.id()).metadata() != null) continue;
             next.put(model.id(), new ModelCatalogEntry(model.id(), null, model.metadata(), model.authorized(),
                     ModelCatalogEntry.State.DISCOVERED));
@@ -963,17 +969,26 @@ public class ClientModelManager {
         forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         if (!changed) return;
         RemoteModelSync.onModelsDisabled();
+        reloadIntegratedModelCatalog();
+    }
+
+    private static void reloadIntegratedModelCatalog() {
         var server = Minecraft.getInstance().getSingleplayerServer();
         if (server == null) return;
         server.execute(() -> {
             if (dev.architectury.utils.GameInstance.getServer() != server) return;
             ServerModelManager.loadModels(result -> {
-                if (result.isSuccess()) return;
-                YesSteveModel.LOGGER.error("[YSM] Integrated server model reload failed after saving disabled models");
                 Minecraft.getInstance().execute(() -> {
-                    if (Minecraft.getInstance().getSingleplayerServer() != server) return;
+                    var client = Minecraft.getInstance();
+                    if (client.getSingleplayerServer() != server) return;
+                    if (result.isSuccess()) {
+                        if (!ClientOnlyMode.isActive() && NetworkHandler.isClientConnected() && client.getConnection() != null)
+                            RemoteModelSync.awaitServerSync(client.getConnection().getConnection());
+                        return;
+                    }
+                    YesSteveModel.LOGGER.error("[YSM] Integrated server model reload failed after saving disabled models");
                     Component message = Component.translatable("gui.yes_steve_model.config.model_blacklist.reload_failed");
-                    if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendSystemMessage(message);
+                    if (client.player != null) client.player.sendSystemMessage(message);
                     forEachGuiWidget(widget -> widget.onSyncMessage(message));
                 });
             }, null);
@@ -982,15 +997,32 @@ public class ClientModelManager {
 
     public static void onModelsEnabled(Collection<String> modelIds) {
         GalleryThumbnails.deletePersisted(modelIds);
+        Set<String> missing = new LinkedHashSet<>();
+        for (String id : modelIds) if (loads.source(id) == null && !ClientModelBlacklist.isDisabled(id)) missing.add(id);
+        if (!missing.isEmpty()) {
+            if (ClientOnlyMode.isActive()) restoreLocalModelSources(missing);
+            else if (Minecraft.getInstance().getSingleplayerServer() == null) RemoteModelSync.onModelsEnabled(missing);
+        }
         forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
-        var server = Minecraft.getInstance().getSingleplayerServer();
-        if (server == null) return;
-        server.execute(() -> {
-            if (dev.architectury.utils.GameInstance.getServer() != server) return;
-            ServerModelManager.loadModels(result -> {
-                if (result.isSuccess()) return;
-                YesSteveModel.LOGGER.error("[YSM] Integrated server model reload failed after enabling models");
-            }, null);
+        reloadIntegratedModelCatalog();
+    }
+
+    private static void restoreLocalModelSources(Set<String> ids) {
+        long session = currentSession();
+        executeCatalogTask(() -> {
+            if (session != currentSession()) return;
+            try {
+                var entries = LocalModelRepository.discoverEnabledModels(ids);
+                Minecraft.getInstance().execute(() -> {
+                    if (session != currentSession() || !ClientOnlyMode.isActive()) return;
+                    entries.values().stream().filter(entry -> !ClientModelBlacklist.isDisabled(entry.id()))
+                            .forEach(ClientModelManager::installDiscoveredEntry);
+                    applyClientOnlySelection();
+                    forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+                });
+            } catch (Exception error) {
+                YesSteveModel.LOGGER.error("[YSM] Failed to rediscover enabled models {}", ids, error);
+            }
         });
     }
 

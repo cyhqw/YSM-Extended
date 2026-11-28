@@ -78,6 +78,10 @@ final class RemoteModelSync {
             }
         });
     }
+    static void onModelsEnabled(Set<String> ids) {
+        Job job = active;
+        if (job != null) IO.execute(() -> job.restoreEnabled(ids));
+    }
     static void invalidateModel(long session, String id) {
         Job job = active;
         if (job == null) return;
@@ -263,7 +267,7 @@ final class RemoteModelSync {
                 }
                 ClientModelManager.remoteSyncProgress(catalogSession, count);
                 for (int i = 0; i < defaultCount; i++) ClientModelManager.remoteDefaultAvailable(catalogSession);
-                ClientModelManager.receiveRemotePacks(catalogSession, packs.toArray(ModelPackData[]::new));
+                ClientModelManager.receiveRemoteInventory(catalogSession, ids, packs.toArray(ModelPackData[]::new));
             });
             Map<UUID, List<Path>> legacy = null; List<RemoteModel> requested = new ArrayList<>();
             List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
@@ -274,19 +278,7 @@ final class RemoteModelSync {
                 setProgress("Cache index: validating", model.id, "Java");
                 if (!model.hasEnabledId()) { finishModel(model); continue; }
                 recordDisabledModels(model);
-                boolean hit = false; var entry = index.get(model.hash, model.format);
-                if (entry != null) {
-                    try {
-                        var source = LocalModelRepository.CACHE_STORE.object(entry.object);
-                        if (LocalModelRepository.CACHE_STORE.verify(source) != entry.format)
-                            throw new IllegalArgumentException("Cached model format mismatch");
-                        if (model.hasEnabledId()) {
-                            model.cachedInfo = entry.metadata.restore();
-                            appendInstallations(ready, model, model.cachedInfo, source);
-                        }
-                        hit = true;
-                    } catch (Exception error) { index.remove(model.hash, model.format); }
-                }
+                boolean hit = restoreIndexed(model, ready);
                 if (!hit) {
                     if (isPreferred(model) && legacy == null) {
                         setProgress("Legacy cache: scanning", model.id, "Java");
@@ -334,6 +326,42 @@ final class RemoteModelSync {
             sendRequests(requested);
             if (pending == 0) complete();
         }
+        boolean restoreIndexed(RemoteModel model, List<ClientModelManager.RemoteInstallation> ready) {
+            var entry = index.get(model.hash, model.format);
+            if (entry == null) return false;
+            try {
+                var source = LocalModelRepository.CACHE_STORE.object(entry.object);
+                if (LocalModelRepository.CACHE_STORE.verify(source) != entry.format)
+                    throw new IllegalArgumentException("Cached model format mismatch");
+                if (model.hasEnabledId()) {
+                    model.cachedInfo = entry.metadata.restore();
+                    appendInstallations(ready, model, model.cachedInfo, source);
+                }
+                return true;
+            } catch (Exception error) {
+                index.remove(model.hash, model.format);
+                return false;
+            }
+        }
+        void restoreEnabled(Set<String> ids) {
+            if (!current() || step != 3) return;
+            List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
+            List<ClientModelManager.RemoteCatalogModel> catalog = new ArrayList<>();
+            for (RemoteModel model : ids.stream().map(modelsById::get).filter(Objects::nonNull).distinct().toList()) {
+                List<RemoteModel> enabled = new ArrayList<>(model.aliases);
+                enabled.add(model);
+                enabled.removeIf(entry -> !ids.contains(entry.id) || ClientModelBlacklist.isDisabled(entry.id));
+                if (enabled.isEmpty()) continue;
+                enabled.forEach(entry -> model.accountedIds.remove(entry.id));
+                if (restoreIndexed(model, ready)) continue;
+                model.downloadable = true;
+                for (RemoteModel entry : enabled)
+                    catalog.add(new ClientModelManager.RemoteCatalogModel(entry.id, entry.authorized, null));
+            }
+            install(ready);
+            flushInstallations();
+            Minecraft.getInstance().execute(() -> { if (current()) ClientModelManager.receiveRemoteCatalog(session, catalog); });
+        }
         void requestModel(String id) {
             if (!current() || step != 3 || ClientModelBlacklist.isDisabled(id)) return;
             RemoteModel model = modelsById.get(id);
@@ -341,11 +369,13 @@ final class RemoteModelSync {
             if (restoreLegacy(model)) {
                 finishModel(model);
                 saveIndex(true);
+                flushInstallations();
                 return;
             }
             model.requested = true;
             model.finished = false;
-            pending++;
+            pending += 1 + model.aliases.size();
+            lastNetworkProgress = System.nanoTime();
             completed = false;
             try { sendRequests(List.of(model)); }
             catch (Exception error) { fail(this, error); }

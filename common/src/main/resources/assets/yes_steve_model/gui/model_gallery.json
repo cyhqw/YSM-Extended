@@ -32,7 +32,9 @@
     "text": "FFF0F0F0", "muted": "FFB8B8B8", "hover": "FF363636",
     "selected": "FF4A4A4A", "focus": "FFE0E0E0", "button": "FF414141",
     "danger": "FF383838", "dangerFocus": "FFFFFFFF", "error": "FFFF8888",
-    "disabled": "FF666666"
+    "disabled": "FF666666",
+    "treeGuide": "FF555B60", "treeSource": "FFBACAD3",
+    "treeFolder": "FFE3C287", "treeFolderShade": "FF957746"
   },
   "motion": { "enabled": true, "view": 240, "hover": 120, "lock": 520, "unlock": 260, "chainFade": 700 }
 }

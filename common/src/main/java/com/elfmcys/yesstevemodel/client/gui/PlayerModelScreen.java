@@ -107,6 +107,10 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         addRenderableWidget(widget);
     }
 
+    void removeGalleryWidget(AbstractWidget widget) {
+        removeWidget(widget);
+    }
+
     private int uiX(String region) { return frame.x(galleryStyle.rect(region).x()); }
     private int uiY(String region) { return frame.y(galleryStyle.rect(region).y()); }
     private int uiWidth(String region) { return frame.size(galleryStyle.rect(region).width()); }
@@ -238,7 +242,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         this.suggestions = new SearchSuggestions(this.font, this.searchBox, this.modelPackMap, this.suggestions);
         this.suggestions.refresh();
         addWidget(this.searchBox);
-        if (StringUtils.isNotBlank(currentPath)) {
+        if (category == Category.ALL && StringUtils.isNotBlank(currentPath)) {
             addRenderableWidget(new IconButton(uiX("up"), uiY("up"), uiWidth("up"), uiHeight("up"), 0, 32, button3 -> {
                 navigateUp();
             }).setTooltipText("gui.back"));
@@ -256,7 +260,8 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
                 resetCurrentPage();
                 init();
             }
-        }).setTooltipText("gui.yes_steve_model.auth_models"));
+        }).setTooltipLines(List.of(Component.translatable("gui.yes_steve_model.auth_models"),
+                Component.translatable(ClientOnlyMode.isActive() ? "gui.yes_steve_model.auth_models.local_tip" : "gui.yes_steve_model.auth_models.tip"))));
         addRenderableWidget(new IconButton(uiX("star"), uiY("star"), uiWidth("star"), uiHeight("star"), 0, 0, button6 -> {
             if (this.category != Category.STAR) {
                 this.category = Category.STAR;
@@ -364,7 +369,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
                 });
             }
         }).setTooltipText("gui.yes_steve_model.model.texture"));
-        ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"));
+        ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"), this::onFavoritesChanged);
         modIcon.setWidth(uiWidth("mod"));
         modIcon.setHeight(uiHeight("mod"));
         addSharedWidget(modIcon);
@@ -399,7 +404,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         if (!switching) releaseInactiveMode();
         fillRegion(guiGraphics, "directory", "directory");
         fillRegion(guiGraphics, "browser", "browser");
-        boolean occluded = !disableMode && this.suggestions != null && this.suggestions.isOccluding(mouseX, mouseY);
+        boolean occluded = disableMode ? disableView.hasTreeMenu() : this.suggestions != null && this.suggestions.isOccluding(mouseX, mouseY);
         int hoverX = switching || occluded ? -1000 : mouseX;
         int hoverY = switching || occluded ? -1000 : mouseY;
         if (progress < 1) {
@@ -417,11 +422,12 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         for (AbstractWidget widget : sharedWidgets) {
             boolean toggle = widget == modeButton && !occluded;
             widget.extractRenderState(guiGraphics, toggle ? mouseX : hoverX, toggle ? mouseY : hoverY, partialTick);
-            if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, this, hoverX, hoverY);
-            if (widget == modeButton) modeButton.renderTooltip(guiGraphics, this, hoverX, hoverY);
+            if (widget instanceof FlatColorButton button) button.renderTooltip(guiGraphics, this, hoverX, hoverY);
         }
-        if (disableMode) disableView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
-        else renderSelectionControls(guiGraphics, hoverX, hoverY, partialTick, switching);
+        if (disableMode) {
+            disableView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
+            disableView.renderTreeMenu(guiGraphics, mouseX, mouseY, partialTick);
+        } else renderSelectionControls(guiGraphics, hoverX, hoverY, partialTick, switching);
     }
 
     private void renderModeGrid(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, double progress) {
@@ -490,7 +496,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
 
     private List<BreadcrumbSegment> buildBreadcrumb() {
         List<BreadcrumbSegment> segments = Lists.newArrayList();
-        if (StringUtils.isBlank(currentPath)) {
+        if (category != Category.ALL || StringUtils.isBlank(currentPath)) {
             return segments;
         }
         int x = uiX("breadcrumb");
@@ -543,6 +549,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
         String packPath = this.suggestions.consumePendingPackPath();
         if (packPath != null) {
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+            category = Category.ALL;
             currentPath = packPath;
             clearSearch();
         }
@@ -652,7 +659,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (disableView != null && (disableMode || isSwitchingMode())) {
             if (isSwitchingMode()) return true;
-            boolean handled = super.mouseClicked(event, doubleClick);
+            boolean handled = disableView.treeMenuClicked(event, doubleClick) || super.mouseClicked(event, doubleClick);
             if (disableView != null) disableView.reconcileFocus();
             return handled;
         }
@@ -679,7 +686,7 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
             }
         }
         boolean zMouseClicked = super.mouseClicked(event, doubleClick);
-        if (!zMouseClicked && button == 1 && StringUtils.isNotBlank(currentPath)) {
+        if (!zMouseClicked && category == Category.ALL && button == 1 && StringUtils.isNotBlank(currentPath)) {
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             navigateUp();
             zMouseClicked = true;
@@ -831,6 +838,14 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     @Override
     public boolean isPauseScreen() {
         return false;
+    }
+
+    public void onFavoritesChanged() {
+        if (!disableMode && category == Category.STAR) init();
+    }
+
+    public void onAuthorizationChanged() {
+        if (!disableMode) init();
     }
 
     @Override

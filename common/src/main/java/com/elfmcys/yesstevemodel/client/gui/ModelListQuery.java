@@ -161,12 +161,12 @@ final class ModelListQuery {
 
     private static boolean matchesModel(String id, ModelAssembly model, Filters filters) {
         String search = filters.search();
+        var location = FileTypeUtil.splitFileNameAndParentDir(id);
+        if (filters.hiddenModels().contains(id) || filters.hiddenModels().contains(location.left())) return false;
         if (StringUtils.isBlank(search)) {
-            var location = FileTypeUtil.splitFileNameAndParentDir(id);
-            // Browsing uses hidden basenames; search retains the existing full-ID matching rule.
-            return !filters.hiddenModels().contains(location.left()) && location.right().equals(filters.path());
+            return filters.category() != Category.ALL || location.right().equals(filters.path());
         }
-        if (filters.hiddenModels().contains(id) || search.startsWith(TAG_SEARCH_PREFIX)) return false;
+        if (search.startsWith(TAG_SEARCH_PREFIX)) return false;
         Metadata metadata = model.getModelData().getExtraInfo();
         if (search.startsWith(AUTHOR_SEARCH_PREFIX)) {
             return metadata != null && matchesAuthor(model, metadata, filters.locale(), search.substring(AUTHOR_SEARCH_PREFIX.length()));

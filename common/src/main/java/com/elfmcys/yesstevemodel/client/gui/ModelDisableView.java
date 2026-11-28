@@ -4,6 +4,8 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
+import com.elfmcys.yesstevemodel.client.gui.GallerySelection.Branch;
+import com.elfmcys.yesstevemodel.client.gui.GallerySelection.TreeRow;
 import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
 import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
 import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
@@ -13,6 +15,7 @@ import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -24,6 +27,7 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
+import org.lwjgl.glfw.GLFW;
 
 import java.util.*;
 
@@ -31,8 +35,6 @@ import java.util.*;
 final class ModelDisableView implements AutoCloseable {
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
     private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}, {80, 0}};
-    private static final int[] TREE_EXPANDED_ICON = {160, 0};
-    private static final int[] TREE_COLLAPSED_ICON = {176, 0};
     private static final int[] CHECK_ICON = {192, 0};
     private static final Component WATERMARK_BRAND = Component.literal("YSME");
     private static final int WATERMARK_ROW_STEP = 16;
@@ -52,6 +54,8 @@ final class ModelDisableView implements AutoCloseable {
     private GalleryStyle.Frame frame;
     private Font font;
     private EditBox search;
+    private TreeMenu treeMenu;
+    private Branch revealBranch;
     private Component status;
     private boolean failed, refreshing;
     private int pageSize;
@@ -72,6 +76,10 @@ final class ModelDisableView implements AutoCloseable {
         }
     }
     void init(GalleryStyle.Frame frame, GalleryStyle.Grid cardGrid) {
+        if (treeMenu != null) {
+            treeMenu = null;
+            owner.setFocused(null);
+        }
         widgets.clear(); treeWidgets.clear(); cards.clear();
         font = Minecraft.getInstance().font;
         this.frame = frame;
@@ -86,25 +94,35 @@ final class ModelDisableView implements AutoCloseable {
         if (focused) owner.setFocused(search);
         var directory = style.rect("disableTree");
         int row = style.integer("treeRowHeight"), padding = style.integer("padding");
-        treeWidgets.add(button(directory.x() + padding, directory.y() + style.number("treeAllY"), directory.width() - padding * 2, row,
-                text("all", selection.all().size()), () -> { selection.source = selection.path = ""; selection.page = selection.treeScroll = 0; rebuild(); },
-                selection.path.isEmpty() && selection.source.isEmpty()));
+        int treeLeft = frame.x(directory.x() + padding), treeWidth = frame.size(directory.width() - padding * 2);
+        var all = new ActionButton(treeLeft, frame.y(directory.y() + style.number("treeAllY")), treeWidth, frame.size(row),
+                text("all", selection.size()), () -> navigate(Branch.ALL)) {
+            @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+                drawTreeRowBackground(graphics, this);
+                int middle = getY() + getHeight() / 2;
+                GalleryTreeArt.library(graphics, getX() + 3, middle - 4, style.color("treeSource"));
+                graphics.text(font, treeLabel(getMessage(), getWidth() - 19), getX() + 16, middle - 4, style.color("text"), false);
+            }
+        };
+        all.selected = selection.current().equals(Branch.ALL);
+        treeWidgets.add(all); add(all);
         float treeY = directory.y() + style.number("treeStartY");
-        List<TreeEntry> tree = new ArrayList<>();
-        for (String source : List.of("builtin", "custom", "server", "unavailable")) {
-            long total = selection.all().stream().filter(model -> source.equals(model.source())).count();
-            if (total > 0) tree.add(new TreeEntry("source:" + source, source, 0,
-                    (int) selection.all().stream().filter(model -> source.equals(model.source()) && model.disabled()).count(), (int) total, false));
-        }
-        selection.folders().forEach(folder -> tree.add(new TreeEntry(folder.path(), ModelDisableCatalog.basename(folder.path()),
-                folder.depth(), folder.disabled(), folder.total(), folder.expandable())));
+        List<TreeRow> tree = selection.treeRows();
         int capacity = Math.max(1, (int) (directory.height() - style.number("treeStartY") - style.number("treeBottomReserve")) / row);
+        if (revealBranch != null) {
+            for (int index = 0; index < tree.size(); index++) {
+                TreeRow target = tree.get(index);
+                if (!target.branch().equals(revealBranch)) continue;
+                int wanted = target.expanded() && capacity > 1 ? 2 : 1;
+                selection.treeScroll = Math.clamp(selection.treeScroll, index + wanted - capacity, index);
+                break;
+            }
+            revealBranch = null;
+        }
         selection.treeScroll = Math.clamp(selection.treeScroll, 0, Math.max(0, tree.size() - capacity));
         for (int i = selection.treeScroll; i < Math.min(tree.size(), selection.treeScroll + capacity); i++) {
-            TreeEntry entry = tree.get(i);
-            float x = directory.x() + padding + entry.depth * style.integer("treeIndent");
             float y = treeY + (i - selection.treeScroll) * row;
-            TreeButton item = new TreeButton(frame.x(x), frame.y(y), frame.size(directory.width() - padding * 2 - entry.depth * style.integer("treeIndent")), frame.size(row), entry);
+            TreeButton item = new TreeButton(treeLeft, frame.y(y), treeWidth, Math.max(1, frame.y(y + row) - frame.y(y)), tree.get(i));
             treeWidgets.add(item);
             add(item);
         }
@@ -124,15 +142,15 @@ final class ModelDisableView implements AutoCloseable {
         var folderButton = style.rect("folder");
         ActionButton up = button(folderButton.x(), folderButton.y(), folderButton.width(), folderButton.height(),
                 Component.translatable("gui.yes_steve_model.config.model_blacklist.parent"),
-                () -> { selection.path = ModelListQuery.parentPath(selection.path); selection.page = 0; rebuild(); }, false);
-        up.icon = 4; up.active = !selection.path.isEmpty();
+                () -> navigate(selection.current().parent()), false);
+        up.icon = 4; up.active = !selection.current().equals(Branch.ALL);
         pageSize = cardGrid.pageSize();
         var visible = selection.page(pageSize);
         Set<String> visibleIds = new HashSet<>();
         Set<String> previewIds = new HashSet<>();
         for (int i = 0; i < visible.size(); i++) {
             var model = visible.get(i); visibleIds.add(model.id());
-            if (!model.disabled() && ClientModelManager.getCatalogDisplayModels().containsKey(model.id())) previewIds.add(model.id());
+            if (!model.disabled() && ClientModelManager.getCatalogEntries().containsKey(model.id())) previewIds.add(model.id());
             UiMotion lock = locks.computeIfAbsent(model.id(), id -> new UiMotion(model.disabled() ? 1 : 0));
             lock.to(model.disabled() ? 1 : 0, style.duration(model.disabled() ? "lock" : "unlock"), Util.getMillis());
             ModelCard card = new ModelCard(cardGrid.cardX(i), cardGrid.cardY(i), cardGrid.cardWidth(), cardGrid.cardHeight(), model, lock);
@@ -152,6 +170,11 @@ final class ModelDisableView implements AutoCloseable {
         next.active = selection.page < selection.pages(pageSize) - 1;
     }
     private void rebuild() { captureSelectedVisible(); owner.init(); }
+    private void navigate(Branch branch) {
+        selection.navigate(branch);
+        revealBranch = branch;
+        rebuild();
+    }
     private void captureSelectedVisible() {
         for (AbstractWidget widget : widgets) {
             if (widget instanceof ModelCard card && selection.selected.contains(card.model.id())) card.captureLastFrame();
@@ -190,6 +213,7 @@ final class ModelDisableView implements AutoCloseable {
             for (AbstractWidget widget : treeWidgets) {
                 if (widget.getBottom() - offset > top) {
                     ScreenRenderHelper.extractScrolledWidget(widget, graphics, mouseX, mouseY, partialTick, 0, offset);
+                    if (treeMenu != null && treeMenu.row == widget) outline(graphics, widget.getX(), widget.getY() - offset, widget.getWidth(), widget.getHeight(), style.color("focus"));
                 }
             }
             if (offset > 0) graphics.fill(left, bottom - offset - 1, right, bottom - offset, style.color("muted"));
@@ -208,6 +232,7 @@ final class ModelDisableView implements AutoCloseable {
         }
     }
     boolean scroll(double x, double y, double delta) {
+        if (treeMenu != null) return true;
         if (delta == 0) return false;
         if (style.rect("disableTree").contains(frame.localX(x), frame.localY(y))) selection.treeScroll += delta > 0 ? -3 : 3;
         else if (style.rect("browser").contains(frame.localX(x), frame.localY(y))) selection.page += delta > 0 ? -1 : 1;
@@ -215,15 +240,26 @@ final class ModelDisableView implements AutoCloseable {
         rebuild(); return true;
     }
     boolean key(KeyEvent event) {
+        if (treeMenu != null) {
+            if (event.isEscape()) closeTreeMenu();
+            else if (event.isUp() || event.isDown() || event.isCycleFocus()) treeMenu.cycleFocus(event.isUp() || (event.isCycleFocus() && event.hasShiftDown()));
+            else if (owner.getFocused() instanceof TreeMenuItem item) item.keyPressed(event);
+            return true;
+        }
+        if ((event.key() == GLFW.GLFW_KEY_MENU || (event.key() == GLFW.GLFW_KEY_F10 && event.hasShiftDown()))
+                && owner.getFocused() instanceof AbstractWidget row && treeWidgets.contains(row)) {
+            openTreeMenu(row, row.getX(), row.getBottom());
+            treeMenu.cycleFocus(false);
+            return true;
+        }
         if (event.key() == 256) { owner.leaveModelDisableMode(); return true; }
         if (event.hasControlDownWithQuirk() && event.key() == 70) { owner.setFocused(search); search.setFocused(true); return true; }
         if (!search.isFocused() && event.hasControlDownWithQuirk() && event.key() == 65) { selection.selectVisible(); rebuild(); return true; }
         if (!search.isFocused() && (event.key() == 266 || event.key() == 267)) {
             selection.page += event.key() == 266 ? -1 : 1; rebuild(); return true;
         }
-        if (owner.getFocused() instanceof TreeButton tree && tree.entry.expandable && (event.key() == 263 || event.key() == 262)) {
-            if (event.key() == 263) selection.collapsed.add(tree.entry.path); else selection.collapsed.remove(tree.entry.path);
-            rebuild(); return true;
+        if (owner.getFocused() instanceof TreeButton tree && tree.entry.expandable() && (event.isLeft() || event.isRight())) {
+            tree.expand(event.isRight()); return true;
         }
         return false;
     }
@@ -231,6 +267,7 @@ final class ModelDisableView implements AutoCloseable {
         if (overwrite) search.setValue(text); else search.insertText(text);
     }
     void reconcileFocus() {
+        if (treeMenu != null) return;
         if (!(owner.getFocused() instanceof AbstractWidget old) || widgets.contains(old)) return;
         AbstractWidget replacement = widgets.stream().filter(widget -> sameControl(old, widget)).findFirst().orElse(null);
         owner.setFocused(replacement);
@@ -238,7 +275,7 @@ final class ModelDisableView implements AutoCloseable {
     }
     private boolean sameControl(AbstractWidget before, AbstractWidget after) {
         if (before instanceof ModelCard a && after instanceof ModelCard b) return a.model.id().equals(b.model.id());
-        if (before instanceof TreeButton a && after instanceof TreeButton b) return a.entry.path.equals(b.entry.path);
+        if (before instanceof TreeButton a && after instanceof TreeButton b) return a.entry.branch().equals(b.entry.branch());
         return before.getClass() == after.getClass() && before.getMessage().equals(after.getMessage());
     }
     private void disable() {
@@ -258,44 +295,20 @@ final class ModelDisableView implements AutoCloseable {
         } catch (RuntimeException error) { failure(error); }
         rebuild();
     }
-    private void toggleTreeEntry(TreeEntry entry) {
-        List<GallerySelection.Model> matching = selection.all().stream().filter(model -> {
-            if (entry.path.startsWith("source:")) return entry.path.substring(7).equals(model.source());
-            return model.id().startsWith(entry.path);
-        }).toList();
-        List<String> enabled = matching.stream().filter(model -> !model.disabled() && !model.protectedModel())
-                .map(GallerySelection.Model::id).toList();
-        if (!enabled.isEmpty()) {
-            disable(enabled);
-            return;
-        }
-        List<GallerySelection.Model> disabled = matching.stream().filter(GallerySelection.Model::disabled).toList();
-        if (disabled.isEmpty()) return;
-        List<String> ids = disabled.stream().map(GallerySelection.Model::id).toList();
+    private void restore(List<GallerySelection.Model> models) {
         try {
-            for (GallerySelection.Model model : disabled) {
-                if (model.legacyDisabled() && !catalog.enableLegacy(model.id())) {
-                    failed = true; status = text("legacy_rule"); rebuild(); return;
-                }
+            List<String> ids = new ArrayList<>();
+            for (var model : models) {
+                if (!model.legacyDisabled() || catalog.enableLegacy(model.id())) ids.add(model.id());
             }
-            ClientModelBlacklist.enableModels(ids);
-            selection.setDisabled(ids, false);
-            failed = false; status = text("restored_count", ids.size());
-            refreshing = true;
-            try { ClientModelManager.onModelsEnabled(ids); } finally { refreshing = false; }
-        } catch (Exception error) { failure(error); }
-        rebuild();
-    }
-    private void restore(GallerySelection.Model model) {
-        try {
-            if (model.legacyDisabled() && !catalog.enableLegacy(model.id())) {
-                failed = true; status = text("legacy_rule"); rebuild(); return;
+            failed = ids.size() != models.size();
+            status = failed ? text("legacy_rule") : models.size() == 1 ? text("restored", models.getFirst().name()) : text("restored_count", ids.size());
+            if (!ids.isEmpty()) {
+                ClientModelBlacklist.enableModels(ids);
+                selection.setDisabled(ids, false);
+                refreshing = true;
+                try { ClientModelManager.onModelsEnabled(ids); } finally { refreshing = false; }
             }
-            ClientModelBlacklist.enableModels(List.of(model.id()));
-            selection.setDisabled(List.of(model.id()), false);
-            failed = false; status = text("restored", model.name());
-            refreshing = true;
-            try { ClientModelManager.onModelsEnabled(List.of(model.id())); } finally { refreshing = false; }
         } catch (Exception error) { failure(error); }
         rebuild();
     }
@@ -332,46 +345,153 @@ final class ModelDisableView implements AutoCloseable {
                     getY() + (getHeight() - 8) / 2, style.color(active ? "text" : "disabled"));
         }
     }
-    private record TreeEntry(String path, String label, int depth, int disabled, int total, boolean expandable) {}
-    private final class TreeButton extends ActionButton {
-        private final TreeEntry entry;
-        TreeButton(int x, int y, int w, int h, TreeEntry entry) {
-            super(x, y, w, h, Component.literal(entry.label + " " + entry.disabled + "/" + entry.total), () -> {});
-            this.entry = entry;
-            selected = entry.path.startsWith("source:") ? selection.source.equals(entry.path.substring(7)) : selection.path.equals(entry.path);
-        }
-        @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-            if (event.button() == 1) {
-                toggleTreeEntry(entry);
-                return true;
+    boolean hasTreeMenu() { return treeMenu != null; }
+
+    boolean treeMenuClicked(MouseButtonEvent event, boolean doubleClick) {
+        boolean wasOpen = treeMenu != null;
+        if (wasOpen) {
+            for (TreeMenuItem item : treeMenu.items) {
+                if (item.getRectangle().containsPoint((int) event.x(), (int) event.y())) {
+                    if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) item.mouseClicked(event, doubleClick);
+                    return true;
+                }
             }
-            return super.mouseClicked(event, doubleClick);
+            closeTreeMenu();
+        }
+        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+            for (AbstractWidget row : treeWidgets) {
+                if (row.isMouseOver(event.x(), event.y())) {
+                    openTreeMenu(row, (int) event.x(), (int) event.y());
+                    return true;
+                }
+            }
+        }
+        return wasOpen;
+    }
+
+    private void openTreeMenu(AbstractWidget row, int x, int y) {
+        var actions = selection.treeActions(row instanceof TreeButton tree ? tree.entry.branch() : Branch.ALL);
+        treeMenu = new TreeMenu(row, x, y, actions);
+        owner.setFocused(null);
+    }
+
+    private void closeTreeMenu() {
+        treeMenu.items.forEach(owner::removeGalleryWidget);
+        owner.setFocused(treeMenu.row);
+        treeMenu = null;
+    }
+
+    void renderTreeMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        if (treeMenu == null) return;
+        graphics.nextStratum();
+        var first = treeMenu.items.getFirst();
+        var last = treeMenu.items.getLast();
+        graphics.fill(first.getX() - 1, first.getY() - 1, last.getRight() + 1, last.getBottom() + 1, style.color("muted"));
+        for (TreeMenuItem item : treeMenu.items) item.extractRenderState(graphics, mouseX, mouseY, partialTick);
+    }
+
+    private final class TreeMenu {
+        final AbstractWidget row;
+        final List<TreeMenuItem> items;
+
+        TreeMenu(AbstractWidget row, int x, int y, GallerySelection.TreeActions actions) {
+            this.row = row;
+            Component enable = text("enable_all"), disable = text("disable_all");
+            int width = Math.min(owner.width - 2, Math.max(font.width(enable), font.width(disable)) + 16);
+            int height = Math.max(font.lineHeight + 6, frame.size(style.integer("treeRowHeight")));
+            int left = Math.clamp(x, 1, owner.width - width - 1);
+            int top = Math.clamp(y, 1, Math.max(1, owner.height - height * 2 - 1));
+            TreeMenuItem enableButton = new TreeMenuItem(left, top, width, height, enable, () -> restore(actions.toEnable()));
+            TreeMenuItem disableButton = new TreeMenuItem(left, top + height, width, height, disable, () -> disable(actions.toDisable()));
+            enableButton.active = !actions.toEnable().isEmpty();
+            disableButton.active = !actions.toDisable().isEmpty();
+            items = List.of(enableButton, disableButton);
+            items.forEach(owner::addGalleryWidget);
+        }
+
+        void cycleFocus(boolean backwards) {
+            var order = backwards ? items.reversed() : items;
+            int start = owner.getFocused() instanceof TreeMenuItem focused ? order.indexOf(focused) + 1 : 0;
+            for (int step = 0; step < order.size(); step++) {
+                var item = order.get((start + step) % order.size());
+                if (item.active) { owner.setFocused(item); return; }
+            }
+        }
+    }
+
+    private final class TreeMenuItem extends Button {
+        TreeMenuItem(int x, int y, int width, int height, Component label, Runnable action) {
+            super(x, y, width, height, label, button -> { closeTreeMenu(); action.run(); }, DEFAULT_NARRATION);
+        }
+        @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            graphics.fill(getX(), getY(), getRight(), getBottom(), style.color(active && isHoveredOrFocused() ? "selected" : "browser"));
+            if (isFocused()) outline(graphics, getX(), getY(), getWidth(), getHeight(), style.color("focus"));
+            graphics.text(font, getMessage(), getX() + 8, getY() + (getHeight() - font.lineHeight) / 2, style.color(active ? "text" : "muted"), false);
+        }
+    }
+
+    private void drawTreeRowBackground(GuiGraphicsExtractor graphics, ActionButton row) {
+        graphics.fill(row.getX(), row.getY(), row.getRight(), row.getBottom(), style.color(row.selected ? "selected" : row.isHovered() ? "hover" : "directory"));
+        if (row.isFocused()) outline(graphics, row.getX(), row.getY(), row.getWidth(), row.getHeight(), style.color("focus"));
+    }
+    private String treeLabel(Component label, int width) {
+        String name = label.getString();
+        if (font.width(name) <= width) return name;
+        int ellipsis = font.width("…");
+        return width < ellipsis ? "" : font.plainSubstrByWidth(name, width - ellipsis) + "…";
+    }
+    private final class TreeButton extends ActionButton {
+        private final TreeRow entry;
+        private final Component label;
+        private final String count;
+        private final int indent, maxInset;
+        TreeButton(int x, int y, int width, int height, TreeRow entry) {
+            this(x, y, width, height, entry, entry.branch().path().isEmpty() ? text(entry.branch().source()) : Component.literal(ModelDisableCatalog.basename(entry.branch().path())),
+                    entry.disabled() + "/" + entry.total());
+        }
+        TreeButton(int x, int y, int width, int height, TreeRow entry, Component label, String count) {
+            super(x, y, width, height, label.copy().append(" " + count), () -> {});
+            this.entry = entry;
+            this.label = label;
+            this.count = count;
+            indent = frame.size(style.integer("treeIndent"));
+            maxInset = Math.max(0, width - font.width(count) - 44);
+            selected = selection.current().equals(entry.branch());
+            if (!entry.branch().path().isEmpty()) setTooltip(Tooltip.create(text(entry.branch().source()).copy().append(" / " + entry.branch().path()).append("\n" + count)));
+        }
+        private int disclosureX(int depth) { return getX() + 4 + Math.min(maxInset, depth * indent); }
+        private void expand(boolean open) {
+            selection.setExpanded(entry.branch(), open);
+            revealBranch = entry.branch();
+            rebuild();
         }
         @Override public void onClick(MouseButtonEvent event, boolean doubleClick) {
-            if (entry.expandable && event.x() < getX() + frame.size(10)) {
-                if (!selection.collapsed.remove(entry.path)) selection.collapsed.add(entry.path);
-            } else if (entry.path.startsWith("source:")) {
-                selection.source = entry.path.substring(7); selection.path = ""; selection.treeScroll = 0;
-            } else selection.path = entry.path;
-            selection.page = 0; rebuild();
+            int disclosure = disclosureX(entry.followingSiblings().size());
+            if (entry.expandable() && event.x() >= disclosure - 4 && event.x() < disclosure + 4) expand(!entry.expanded());
+            else navigate(entry.branch());
         }
-        @Override public void onPress(InputWithModifiers input) {
-            if (entry.path.startsWith("source:")) { selection.source = entry.path.substring(7); selection.path = ""; }
-            else selection.path = entry.path;
-            selection.page = 0; rebuild();
-        }
-        @Override public void extractContents(GuiGraphicsExtractor g, int mx, int my, float pt) {
-            g.fill(getX(), getY(), getRight(), getBottom(), style.color(selected ? "selected" : isHoveredOrFocused() ? "hover" : "directory"));
-            if (isFocused()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color("focus"));
-            int inset = frame.size(10), y = getY() + (getHeight() - 8) / 2;
-            String count = entry.disabled + "/" + entry.total;
-            Component label = entry.path.startsWith("source:") ? text(entry.label) : Component.literal(entry.label);
-            g.text(font, font.plainSubstrByWidth(label.getString(), Math.max(1, getWidth() - font.width(count) - inset - 8)), getX() + inset, y, style.color("text"), false);
-            g.text(font, count, getRight() - font.width(count) - 3, y, style.color("muted"), false);
-            if (entry.expandable) {
-                int[] arrow = selection.collapsed.contains(entry.path) ? TREE_COLLAPSED_ICON : TREE_EXPANDED_ICON;
-                g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + 2, y, arrow[0], arrow[1], 8, 8, 16, 16, 256, 256);
+        @Override public void onPress(InputWithModifiers input) { navigate(entry.branch()); }
+        @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            drawTreeRowBackground(graphics, this);
+            int middle = getY() + getHeight() / 2;
+            var siblings = entry.followingSiblings();
+            int disclosure = disclosureX(siblings.size()), guide = style.color("treeGuide");
+            for (int level = 0; level < siblings.size(); level++) {
+                int column = disclosureX(level);
+                if (column >= disclosure) break;
+                boolean elbow = level == siblings.size() - 1;
+                if (elbow || siblings.get(level)) graphics.fill(column, getY(), column + 1, siblings.get(level) ? getBottom() : middle + 1, guide);
+                int end = disclosure - (entry.expandable() ? 3 : 0);
+                if (elbow && end > column) graphics.fill(column, middle, end, middle + 1, guide);
             }
+            if (entry.expanded()) graphics.fill(disclosure, middle + 3, disclosure + 1, getBottom(), guide);
+            if (entry.expandable()) GalleryTreeArt.disclosure(graphics, disclosure, middle, entry.expanded(), style.color("muted"));
+            int icon = disclosure + 5;
+            if (entry.branch().path().isEmpty()) GalleryTreeArt.source(graphics, icon, middle - 4, entry.branch().source(), style.color("treeSource"));
+            else GalleryTreeArt.folder(graphics, icon, middle - 4, entry.expanded(), style.color("treeFolder"), style.color("treeFolderShade"));
+            int nameX = icon + 12, countX = getRight() - font.width(count) - 3;
+            graphics.text(font, treeLabel(label, countX - nameX - 3), nameX, middle - 4, style.color("text"), false);
+            graphics.text(font, count, countX, middle - 4, style.color("muted"), false);
         }
     }
     private final class ModelCard extends ActionButton {
@@ -384,7 +504,7 @@ final class ModelDisableView implements AutoCloseable {
             setTooltip(Tooltip.create(Component.literal(model.id()).append("\n").append(text(model.disabled() ? "restore" : model.protectedModel() ? "required" : "select"))));
         }
         @Override public void onPress(InputWithModifiers input) {
-            if (model.disabled()) restore(model);
+            if (model.disabled()) restore(List.of(model));
             else {
                 boolean selected = selection.selected.contains(model.id());
                 selection.toggle(model.id());
@@ -428,7 +548,10 @@ final class ModelDisableView implements AutoCloseable {
             } else if (hasThumbnail) {
                 g.blit(RenderPipelines.GUI_TEXTURED, thumbnail.getResourceLocation().get(), x + 1, y + 1, 0, 0, w - 2, h - labelHeight - 1, w - 2, h - labelHeight - 1);
             } else if (!model.disabled()) {
-                ModelButton.drawLoading(g, x + w / 2.0f, (y + previewBottom) / 2.0f, 8.0f);
+                var entry = ClientModelManager.getCatalogEntries().get(model.id());
+                if (entry == null || entry.state() == ModelCatalogEntry.State.FAILED)
+                    g.centeredText(font, text("unavailable"), x + w / 2, (y + previewBottom - font.lineHeight) / 2, style.color("muted"));
+                else ModelButton.drawLoading(g, x + w / 2.0f, (y + previewBottom) / 2.0f, 8.0f);
             }
             if (textures != null && textures.foreground != null && textures.foreground.getResourceLocation().isPresent()) {
                 g.nextStratum();

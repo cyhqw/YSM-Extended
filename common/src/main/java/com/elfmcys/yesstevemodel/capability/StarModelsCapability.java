@@ -36,7 +36,7 @@ public class StarModelsCapability {
     }
 
     private void save() {
-        if (!localPersistence || com.elfmcys.yesstevemodel.network.NetworkHandler.isClientConnected()) return;
+        if (!localPersistence) return;
         java.nio.file.Path file = localFile();
         try {
             java.nio.file.Files.createDirectories(file.getParent());

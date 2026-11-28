@@ -77,15 +77,14 @@ public final class CapabilityEvent {
                 Objects.requireNonNull(modelInfoCap);
                 optional.ifPresentOrElse(consumer, modelInfoCap::markDirty);
             });
-            getAuthModelsCap(player).ifPresent(authModelsCap -> {
-                for (String modelId : ServerModelManager.getAuthModels()) {
-                    authModelsCap.addModel(modelId);
-                }
-                NetworkHandler.sendToClientPlayer(new S2CSyncAuthModelsPacket(authModelsCap.getAuthModels()), player);
-            });
-            getStarModelsCap(player).ifPresent(starModelsCap -> NetworkHandler.sendToClientPlayer(new S2CSyncStarModelsPacket(starModelsCap.getStarModels()), player));
+            syncPlayerModelLists(player);
         }
         return EventResult.pass();
+    }
+
+    public static void syncPlayerModelLists(ServerPlayer player) {
+        getAuthModelsCap(player).ifPresent(cap -> NetworkHandler.sendToClientPlayer(new S2CSyncAuthModelsPacket(cap.getAuthModels()), player));
+        getStarModelsCap(player).ifPresent(cap -> NetworkHandler.sendToClientPlayer(new S2CSyncStarModelsPacket(cap.getStarModels()), player));
     }
 
     private static void onServerTick(MinecraftServer server) {

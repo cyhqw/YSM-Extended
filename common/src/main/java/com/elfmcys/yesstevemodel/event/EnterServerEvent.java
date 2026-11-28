@@ -1,10 +1,7 @@
 package com.elfmcys.yesstevemodel.event;
 
-import com.elfmcys.yesstevemodel.model.ServerModelManager;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.S2CSetModelAndTexturePacket;
-import com.elfmcys.yesstevemodel.network.message.S2CSyncAuthModelsPacket;
-import com.elfmcys.yesstevemodel.network.message.S2CSyncStarModelsPacket;
 import com.elfmcys.yesstevemodel.network.message.S2CVersionCheckPacket;
 import dev.architectury.event.events.common.PlayerEvent;
 
@@ -34,13 +31,7 @@ public final class EnterServerEvent {
                 Objects.requireNonNull(modelInfoCap);
                 optional.ifPresentOrElse(consumer, modelInfoCap::markDirty);
             });
-            CapabilityEvent.getAuthModelsCap(player).ifPresent(authModelsCap -> {
-                for (String modelId : ServerModelManager.getAuthModels()) {
-                    authModelsCap.addModel(modelId);
-                }
-                NetworkHandler.sendToClientPlayer(new S2CSyncAuthModelsPacket(authModelsCap.getAuthModels()), player);
-            });
-            CapabilityEvent.getStarModelsCap(player).ifPresent(starModelsCap -> NetworkHandler.sendToClientPlayer(new S2CSyncStarModelsPacket(starModelsCap.getStarModels()), player));
+            CapabilityEvent.syncPlayerModelLists(player);
         });
     }
 }

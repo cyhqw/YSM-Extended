@@ -1,6 +1,8 @@
 package com.elfmcys.yesstevemodel.network.message;
 
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
+import com.elfmcys.yesstevemodel.client.ClientStarModels;
+import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
 import com.google.common.collect.Sets;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
@@ -16,7 +18,7 @@ public class S2CSyncStarModelsPacket {
     private final Set<String> starModels;
 
     public S2CSyncStarModelsPacket(Set<String> starModels) {
-        this.starModels = starModels;
+        this.starModels = Set.copyOf(starModels);
     }
 
     public static void encode(S2CSyncStarModelsPacket message, FriendlyByteBuf buf) {
@@ -50,8 +52,12 @@ public class S2CSyncStarModelsPacket {
     private static final class ClientHandler {
         private static void handle(S2CSyncStarModelsPacket message) {
             Minecraft minecraft = Minecraft.getInstance();
-            if (minecraft.player != null) {
-                StarModelsCapability.get(minecraft.player).ifPresent(cap -> cap.setStarModels(message.starModels));
+            if (minecraft.player != null && ClientStarModels.usesServer()) {
+                StarModelsCapability.get(minecraft.player).ifPresent(cap -> {
+                    if (cap.getStarModels().equals(message.starModels)) return;
+                    cap.setStarModels(message.starModels);
+                    if (minecraft.gui.screen() instanceof PlayerModelScreen gallery) gallery.onFavoritesChanged();
+                });
             }
         }
     }

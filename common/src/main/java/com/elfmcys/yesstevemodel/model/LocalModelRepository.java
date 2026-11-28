@@ -98,15 +98,27 @@ public final class LocalModelRepository {
                                  CachedModelMetadata metadata) {}
     private static final java.util.concurrent.atomic.AtomicLong discoveryGeneration = new java.util.concurrent.atomic.AtomicLong();
     private static volatile Map<String, ModelCatalogEntry> discoveredCatalog = Map.of();
+    private static volatile Set<String> localModelIds = Set.of();
 
     public static Map<String, ModelCatalogEntry> getDiscoveredCatalog() { return discoveredCatalog; }
+    public static Set<String> getLocalModelIds() { return localModelIds; }
 
     /** Enumeration only: no hashes, decryption, model deserialization or cache generation. */
     public static Map<String, ModelCatalogEntry> discoverModels(boolean force, @Nullable String selected,
                                                                Consumer<ModelCatalogEntry> selectedFound) throws IOException {
+        return discoverModels(force, selected, selectedFound, null);
+    }
+
+    public static Map<String, ModelCatalogEntry> discoverEnabledModels(Set<String> ids) throws IOException {
+        return discoverModels(false, null, entry -> {}, ids);
+    }
+
+    private static Map<String, ModelCatalogEntry> discoverModels(boolean force, @Nullable String selected,
+            Consumer<ModelCatalogEntry> selectedFound, @Nullable Set<String> requestedIds) throws IOException {
         long generation = discoveryGeneration.incrementAndGet();
         Map<String, ModelCatalogEntry> result = new LinkedHashMap<>();
         Set<String> discoveredKeys = new HashSet<>();
+        Set<String> localIds = new HashSet<>();
         Set<String> disabledIds = Set.copyOf(GeneralConfig.disabledModels());
         boolean complete = true;
         // A direct folder/file lookup can release the selected model before the full inventory.
@@ -121,7 +133,7 @@ public final class LocalModelRepository {
             }
         }
         BuiltinModelSource builtins = BuiltinModelSource.open(FOLDER, force);
-        packs.clear();
+        if (requestedIds == null) packs.clear();
         for (Path base : List.of(CUSTOM, builtins.root())) {
             Path root = base.toAbsolutePath().normalize();
             BuiltinModelSource builtin = base.equals(CUSTOM) ? null : builtins;
@@ -142,6 +154,8 @@ public final class LocalModelRepository {
                     new ModelSourceTraversal.Visitor() {
                         @Override
                         public void model(ModelSource source) {
+                            if (requestedIds != null && !requestedIds.contains(source.id())) return;
+                            if (builtin == null) localIds.add(source.id());
                             discoveredKeys.add(catalogKey(group, source.id()));
                             if (disabledIds.contains(source.id())) return;
                             result.putIfAbsent(source.id(), discovered(new DiscoveredSource(source.id(), group,
@@ -150,7 +164,7 @@ public final class LocalModelRepository {
 
                         @Override
                         public void pack(Path directory, String folderPath) {
-                            readPack(directory, folderPath);
+                            if (requestedIds == null) readPack(directory, folderPath);
                         }
 
                         @Override
@@ -160,6 +174,13 @@ public final class LocalModelRepository {
                     });
             if (selected != null && result.containsKey(selected)) selectedFound.accept(result.get(selected));
         }
+        if (requestedIds != null) {
+            var merged = new LinkedHashMap<>(discoveredCatalog);
+            merged.putAll(result);
+            discoveredCatalog = Collections.unmodifiableMap(merged);
+            return result;
+        }
+        localModelIds = Set.copyOf(localIds);
         discoveredCatalog = Collections.unmodifiableMap(new LinkedHashMap<>(result));
         if (complete) {
             try { pruneCatalog(discoveredKeys); collectUnusedCaches(); }
@@ -457,6 +478,7 @@ public final class LocalModelRepository {
                 return null;
             }).get();
 
+            localModelIds = Set.copyOf(load.localIds);
             nextCatalog.models.putAll(load.next);
             boolean complete = load.complete && snapshots.complete() && builtins.scan().complete() && load.failures.isEmpty();
             if (!complete) previousCatalog.models.forEach(nextCatalog.models::putIfAbsent);
@@ -518,6 +540,7 @@ public final class LocalModelRepository {
         final Map<String, ServerModelData> loaded = new ConcurrentHashMap<>();
         final Map<String, CachedModelMetadata> next = new ConcurrentHashMap<>();
         final Set<String> validCaches = ConcurrentHashMap.newKeySet();
+        final Set<String> localIds = ConcurrentHashMap.newKeySet();
         final Set<String> failures = ConcurrentHashMap.newKeySet();
         boolean complete = true;
 
@@ -550,6 +573,7 @@ public final class LocalModelRepository {
             @Override
             public void model(ModelSource source) {
                 try {
+                    if ("custom".equals(group)) localIds.add(source.id());
                     String key = catalogKey(group, source.id());
                     if (disabledIds.contains(source.id())) {
                         CachedModelMetadata existing = CatalogLoad.this.previous.models.get(key);
