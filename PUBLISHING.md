@@ -90,9 +90,9 @@ remain in effect.
   make the client tick clock visible to audio workers. Retain existing network
   and decoder-pool synchronization and keyframe endpoint tolerances.
 - Move 24 pairs of identical compatibility wrappers into common code, removing
-  48 loader implementations. Retain actual platform differences and document
-  the shared configuration API exception, client/server boundary and MoLang
-  adapter/engine layers in `CONTRIBUTING.md`.
+  48 loader implementations. Retain actual platform differences, the shared
+  configuration API exception, the client/server boundary and the separation
+  between the MoLang adapter and parser engine.
 - Bind optional Motion calls by exact parameter signatures. Validate and
   isolate Better Combat / First Person proxy registration failures, and use
   the normal item-rendering fallback instead of obsolete SlashBlade APIs.

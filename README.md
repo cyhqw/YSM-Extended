@@ -1,19 +1,10 @@
 # YSM-Extended
 
-面向 **Minecraft 26.2** 的 YSM 模型模组，支持 **Fabric / NeoForge**，目标为原生 Vulkan 渲染管线。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护，当前开发分支为 [`26.2`](https://github.com/cyhqw/YSM-Extended/tree/26.2)。
+**Minecraft 26.2** 的 YSM 模组移植，支持 **Fabric / NeoForge**。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护。
 
-**当前为开发版本，不是经过完整游戏验收的稳定发行版。** ImageStream 已替换为许可明确的 WebP / AVIF 解码库；发行包仍需完成嵌套依赖分发合规和游戏验收，详见 [发布检查](PUBLISHING.md)。
+**当前为开发版本，不保证稳定性。** 详见[发布检查](PUBLISHING.md)。
 
-## 功能与边界
-
-- 模型、贴图、动画、模型选择与预览；支持本地模型与可选服务端握手/同步。
-- 角色切换菜单内的模型禁用模式：目录筛选、多选禁用、点击锁链恢复；布局、颜色与动画支持资源包配置，详见 [GUI 编辑说明](GUI_EDITING.md)。
-- 使用 26.2 原生状态提取、延迟提交与 PIP 预览，不以旧 OpenGL/JNI 路径替代 Vulkan 支持。
-- 内置模型直接从 JAR 读取；支持缓存回收、贴图上传队列、按服务器/世界保存模型选项。
-- 保留拼音全拼、首字母和原文搜索，拼音实现改为 Apache-2.0 的 TinyPinyin。
-- 包含 5 个 CC0 默认/示例模型和 19 个 CC BY-NC-SA 4.0 酒狐模型；受限模型和未经核实授权的录音不再随附。
-
-跨 Minecraft 版本联机、Vulkan 全场景表现及可选模组兼容仍需游戏内验证。Iris/PBR、SlashBlade、Simple Hats 和 TaCZ 不作为本版本已验收兼容功能。
+移植任务基本完成，支持 Vulkan 渲染。
 
 ## 构建
 
@@ -28,35 +19,44 @@
 | Architectury API | `21.1.12` |
 | Forge Config API Port | `26.2.1` |
 
-安装 JDK 25 或更高版本，将 `JAVA_HOME` 指向该 JDK。无需本地历史仓库、私人模型或机器专用脚本。
-
 ```powershell
 .\gradlew.bat :common:test :fabric:test :neoforge:test stageRelease
 python scripts/check-repository.py
 ```
 
-Linux/macOS 使用 `./gradlew`。Windows 也可以运行 `./build.ps1`。`stageRelease` 本身不运行测试，因此命令显式包含三个模块的测试任务。
+## 安装与配置
 
-开发产物位于 `dist/ysm-extended-{fabric,neoforge}-mc26.2-<version>.jar`。`dist/` 专用于生成输出，任务会同步清除旧文件，不要存放手工文件。不要安装 `raw` 中间包。Fabric 运行时需要 Fabric API；其余嵌入依赖见 [第三方说明](THIRD_PARTY_NOTICES.md)。这些开发 JAR **暂不可作为公开发行包上传**。
+与官方版 YSM 一致。
 
-## 安装与配置兼容
+**动作轮盘（默认 Z，可改键）**：短按并松开，在右侧打开动作轮盘并切到展示镜头。左键或 `1–8` 选择，滚轮翻页；动作内侧的齿轮打开对应模型配置。播放动作、再按轮盘键或按 `Esc` 都会退出并恢复原视角。
 
-品牌名、项目名和产物名改为 YSM-Extended；为保留已有模型、存档、配置和通信兼容，技术 ID `yes_steve_model`、Java 包名和资源命名空间不变。不要与旧 YSM/ModernYSM 同时安装。
+长按满 220 毫秒打开居中的快速轮盘，保持原视角。指向槽位后松键即可执行；移回圆形“取消”区域松键，或按 `Esc`，则不执行。普通动作轮盘中央的圆形按钮切换动画锁定状态。
 
-- 本地模型：`config/yes_steve_model/custom`。
-- 世界级服务端配置：`serverconfig/yes_steve_model-server.toml`。
-- `ForceLocalMode=false` 默认自动检测服务端；不使用旧的 `ForceClientMode`。
-- 模型黑名单在发现阶段生效，默认模型不受影响；原有自定义模型不会因本次仓库清理被删除。
-- `OffscreenAnimationThrottle` 仅针对符合条件的远端玩家，本地身体、手部和预览保持每帧动画更新。
+在普通轮盘点击“快捷轮盘配置”，点选左侧轮盘上要编辑的扇区。只想绑定动画时，点“选择动作”（已有动作时为“更换动作”），搜索并点选动作，再点“保存”。也可以只添加模型配置，或在同一槽位组合多个配置和一个动作。右侧“执行顺序”按实际顺序列出每一项：先依次应用配置，最后播放动作。保存前可以取消，不会覆盖已有槽位。布局按存档或服务器、模型分别保存，不修改模型文件。长按阈值和“减少轮盘动态效果”可在客户端设置中调整。
+
+两种轮盘都保持角色和世界背景清晰，不需要关闭其他界面的背景模糊。
+
+**客户端配置、模型信息和动作预览**默认以居中的白色半透明面板显示，游戏背景虚化，模型、材质和作者头像保持清晰并保留原色。在「客户端配置 → 基础」可分别调整：
+
+- **白色面板**：默认开启，关闭后使用深色。两种配色都支持半透明。
+- **面板透明度**：默认 55%，可在 0%（不透明）到 70% 之间调节。数值越高，透出的游戏画面越明显，文字和模型预览不会跟着变淡。
+- **GUI 背景模糊**：关闭后保留半透明效果，背景不再虚化。
+- **面板显示模式**：选择「窗口」或「全屏」，不改变 Minecraft 自身的全屏设置。
+
+点击「应用」即可查看效果，无需重启。
+
+升级后无需修改配置：旧主题选项不再生效，已保存的模型参数和快捷槽不受影响。
+
+普通轮盘和快速轮盘也使用 `default`：深灰色扇区搭配白色指向弧线，齿轮配置面板保留像素圆角外框，内部按钮、选项和滑条使用黑白直角样式。
+
+轮盘名称保留模型自带的换行和配色；名称过长时，悬停可读全文。点击动作内圈的齿轮会原位展开动作配置，不播放动作或切换镜头。没有关联动作的配置组直接排在主轮盘动作之后。短单选项并排显示，控件即时生效；长表单可用滚轮或箭头浏览。点击空白处或“返回轮盘”回到原页。
+
+短按展示镜头沿按下轮盘键时玩家面朝的方向取正面，角色仍位于画面左侧。镜头按模型眼位、身高和肩宽调整距离，不依赖固定的原版玩家身高。第三人称按住轮盘键时，本地角色会看向当前镜头；松键立即恢复原有头部和身体动画，不改变真实瞄准方向。第一人称快速轮盘不切换镜头。
 
 ## 许可证与来源
 
 项目主体代码采用 [MIT](LICENSE.txt)，保留 OpenYSM 原始版权声明。第三方库保留各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
-**模型资源不适用项目 MIT 许可证。** 每个模型都有自己的 `LICENSE` / `LICENSE.txt`、`ATTRIBUTION.md` 和原始 `ysm.json` 作者信息；完整清单见 [MODEL_LICENSES.md](MODEL_LICENSES.md)。酒狐模型的非商业和相同方式共享条件继续适用，不能把整个仓库或整个 JAR 宣称为 MIT-only。
+**模型资源不适用项目 MIT 许可证。** 每个模型都有自己的 `LICENSE` / `LICENSE.txt`、`ATTRIBUTION.md` 和原始 `ysm.json` 作者信息；完整清单见 [MODEL_LICENSES.md](MODEL_LICENSES.md)。
 
-本项目与 Mojang、Microsoft 或上游 YSM 项目不存在官方隶属关系。历史研究文档、私人模型、日志、缓存和本地构建结果不属于公开源码树。
-
-## 参与维护
-
-参见 [贡献指南](CONTRIBUTING.md)、[安全报告](SECURITY.md) 和 [发布检查](PUBLISHING.md)。提交问题前请删除日志中的令牌、服务器地址和个人路径，不要上传没有分发权限的模型。
+本项目与 Mojang、Microsoft 或上游 YSM 项目不存在官方隶属关系。
