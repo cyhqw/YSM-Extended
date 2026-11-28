@@ -3,16 +3,16 @@ package com.elfmcys.yesstevemodel.gui;
 import net.minecraft.client.input.MouseButtonEvent;
 
 import com.elfmcys.yesstevemodel.client.gui.ScreenRenderHelper;
-
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.gpu.BlurStack;
 import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
 import com.elfmcys.yesstevemodel.gui.components.buttons.TabButton;
 
@@ -35,6 +35,9 @@ public abstract class OptionScreen extends Screen {
     protected int panelTop;
     protected int panelRight;
     protected int panelBottom;
+    private ScreenRectangle frame;
+    protected boolean windowed;
+    protected DefaultUiTheme theme;
 
     protected int tabAreaLeft;
     protected int tabAreaTop;
@@ -80,20 +83,25 @@ public abstract class OptionScreen extends Screen {
 
     @Override
     protected void init() {
+        theme = DefaultUiTheme.configured();
         tabButtons.clear();
         activeRows.clear();
         // Resizing/reinitializing the same screen must preserve edits until Save or Cancel.
         if (groups.isEmpty()) registerGroups();
 
-        int totalWidth = computePanelWidth();
-        int totalHeight = computePanelHeight();
-        panelLeft = (this.width - totalWidth) / 2;
-        panelTop = (this.height - totalHeight) / 2;
-        panelRight = panelLeft + totalWidth;
-        panelBottom = panelTop + totalHeight;
+        windowed = GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED;
+        int frameWidth = windowed ? Math.clamp(width * 7 / 8, 1, 800) : width;
+        int frameHeight = windowed ? Math.clamp(height * 7 / 8, 1, 420) : height;
+        frame = new ScreenRectangle((width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+        int inset = frameWidth < 500 ? 6 : 10;
+        panelLeft = frame.left() + inset;
+        panelTop = frame.top() + 6;
+        panelRight = frame.right() - inset;
+        panelBottom = frame.bottom() - 6;
 
-        compactTabs = shouldUseCompactTabs();
+        compactTabs = shouldUseCompactTabs(frameWidth);
         boolean tabs = showTabs();
+        rowAreaBottom = defaultBodyBottom();
 
         if (!tabs) {
             tabAreaLeft = panelLeft;
@@ -104,7 +112,6 @@ public abstract class OptionScreen extends Screen {
             rowAreaLeft = panelLeft;
             rowAreaTop = panelTop + 6 + 18;
             rowAreaRight = computeRowAreaRight();
-            rowAreaBottom = panelBottom - 60;
         } else if (compactTabs) {
             tabAreaLeft = panelLeft;
             tabAreaRight = panelRight;
@@ -114,17 +121,15 @@ public abstract class OptionScreen extends Screen {
             rowAreaLeft = panelLeft;
             rowAreaTop = tabAreaBottom + 4;
             rowAreaRight = computeRowAreaRight();
-            rowAreaBottom = panelBottom - 60;
         } else {
             tabAreaLeft = panelLeft;
             tabAreaTop = panelTop + 6 + 18;
             tabAreaRight = panelLeft + 110;
-            tabAreaBottom = panelBottom - 60;
+            tabAreaBottom = rowAreaBottom;
 
             rowAreaLeft = panelLeft + 110 + 6;
             rowAreaTop = panelTop + 6 + 18;
             rowAreaRight = computeRowAreaRight();
-            rowAreaBottom = panelBottom - 60;
         }
 
         tabContentHeight = 0;
@@ -134,7 +139,7 @@ public abstract class OptionScreen extends Screen {
             for (OptionGroup g : groups) {
                 int textW = this.font.width(g.getTitle());
                 int w = Mth.clamp(textW + 16, 60, 140);
-                TabButton tb = new TabButton(tabX, tabAreaTop, w, 22, g, this::selectGroup);
+                TabButton tb = new TabButton(tabX, tabAreaTop, w, 22, theme, g, this::selectGroup);
                 tb.setHorizontal(true);
                 tabButtons.add(tb);
                 tabX += w + 2;
@@ -144,28 +149,32 @@ public abstract class OptionScreen extends Screen {
         } else if (tabs) {
             int tabY = tabAreaTop;
             for (OptionGroup g : groups) {
-                TabButton tb = new TabButton(tabAreaLeft, tabY, 110, 22, g, this::selectGroup);
+                TabButton tb = new TabButton(tabAreaLeft, tabY, 110, 22, theme, g, this::selectGroup);
                 tabButtons.add(tb);
-                tabY += 22;
+                tabY += tb.getHeight() + 2;
             }
-            tabContentHeight = tabY - tabAreaTop;
+            tabContentHeight = Math.max(0, tabY - tabAreaTop - 2);
             maxTabScroll = Math.max(0, tabContentHeight - (tabAreaBottom - tabAreaTop));
         }
         tabScrollOffset = 0;
         tabScrollDisplay = 0;
 
-        int footerY = panelBottom - 56;
-        int btnW = 70;
-        int btnH = 20;
+        int btnH = 18;
+        int footerY = panelBottom - btnH;
+        int btnW = Math.min(64, (panelRight - panelLeft - 16) / 4);
         int gap = 4;
-        cancelBtn = new FooterButton(panelRight - btnW, footerY, btnW, btnH, Component.translatable("gui.yes_steve_model.config.cancel"), this::onCancel);
-        saveBtn = new FooterButton(cancelBtn.getX() - btnW - gap, footerY, btnW, btnH, Component.translatable("gui.yes_steve_model.config.save"), this::onSave);
-        applyBtn = new FooterButton(saveBtn.getX() - btnW - gap, footerY, btnW, btnH, Component.translatable("gui.yes_steve_model.config.apply"), this::onApply);
-        undoBtn = new FooterButton(panelLeft, footerY, btnW, btnH, Component.translatable("gui.yes_steve_model.config.undo"), this::onUndo);
+        undoBtn = new FooterButton(panelLeft, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.undo"), this::onUndo);
+        applyBtn = new FooterButton(undoBtn.getRight() + gap, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.apply"), () -> {
+            onApply();
+            if (!theme.equals(DefaultUiTheme.configured()) || windowed != (GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED)) rebuildWidgets();
+        });
+        saveBtn = new FooterButton(panelRight - btnW, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.save"), this::onSave);
+        cancelBtn = new FooterButton(saveBtn.getX() - btnW - gap, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.cancel"), this::onCancel);
+        saveBtn.setPrimary(true);
         addRenderableWidget(undoBtn);
         addRenderableWidget(applyBtn);
-        addRenderableWidget(saveBtn);
         addRenderableWidget(cancelBtn);
+        addRenderableWidget(saveBtn);
 
         if (!groups.isEmpty()) {
             OptionGroup toSelect = groups.get(0);
@@ -182,25 +191,19 @@ public abstract class OptionScreen extends Screen {
         }
     }
 
-    protected int computePanelWidth() {
-        return Math.min(this.width - 40, 540);
-    }
-
-    protected int computePanelHeight() {
-        return Math.min(this.height - 40, 320);
-    }
-
     protected int computeRowAreaRight() {
         return panelRight;
     }
 
-    protected boolean shouldUseCompactTabs() {
-        return this.width < 500;
+    protected boolean shouldUseCompactTabs(int frameWidth) {
+        return frameWidth < 500;
     }
 
     protected boolean showTabs() {
         return true;
     }
+
+    protected int defaultBodyBottom() { return panelBottom - (showTabs() ? 60 : 26); }
 
     protected void selectGroup(OptionGroup group) {
         if (activeGroup == group && !activeRows.isEmpty()) return;
@@ -223,8 +226,8 @@ public abstract class OptionScreen extends Screen {
                 if (btnLeft < tabScrollOffset) tabScrollOffset = btnLeft;
                 else if (btnRight > tabScrollOffset + viewW) tabScrollOffset = btnRight - viewW;
             } else {
-                int btnTop = selectedIndex * 22;
-                int btnBot = btnTop + 22;
+                int btnTop = sel.getY() - tabAreaTop;
+                int btnBot = btnTop + sel.getHeight();
                 int viewH = tabAreaBottom - tabAreaTop;
                 if (btnTop < tabScrollOffset) tabScrollOffset = btnTop;
                 else if (btnBot > tabScrollOffset + viewH) tabScrollOffset = btnBot - viewH;
@@ -235,6 +238,7 @@ public abstract class OptionScreen extends Screen {
         int rowY = rowAreaTop;
         int rowW = rowAreaRight - rowAreaLeft;
         for (OptionRow<?> template : group.getRows()) {
+            template.theme = theme;
             template.setX(rowAreaLeft);
             template.setY(rowY);
             template.setWidth(rowW);
@@ -276,10 +280,12 @@ public abstract class OptionScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        renderPanelBackdrop(g);
-
-        g.fill(panelLeft, panelTop, panelRight, panelTop + 18, 0x90000000);
-        g.text(this.font, this.title, panelLeft + 6, panelTop + 5, 0xFFFFFFFF, false);
+        g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
+        g.fill(frame.left(), frame.top(), frame.right(), frame.bottom(), theme.surface());
+        g.fill(frame.left(), frame.top(), frame.right(), panelTop + 18, theme.cell());
+        g.fill(frame.left(), panelBottom - 23, frame.right(), frame.bottom(), theme.toolbar());
+        if (windowed) g.outline(frame.left(), frame.top(), frame.width(), frame.height(), theme.softEdge());
+        g.text(this.font, this.title, panelLeft + 6, panelTop + 5, theme.ink(), false);
 
         long now = System.nanoTime();
         if (lastFrameNanos == 0L) lastFrameNanos = now;
@@ -291,7 +297,7 @@ public abstract class OptionScreen extends Screen {
         tabScrollDisplay += (tabScrollOffset - tabScrollDisplay) * lerp;
         if (Math.abs(tabScrollOffset - tabScrollDisplay) < 0.5f) tabScrollDisplay = tabScrollOffset;
 
-        int descY = panelBottom - 32;
+        int descY = panelBottom - 54;
 
         boolean inRowArea = mouseX >= rowAreaLeft && mouseX < rowAreaRight && mouseY >= rowAreaTop && mouseY < rowAreaBottom;
         int adjMouseY = inRowArea ? mouseY + Math.round(rowScrollDisplay) : Integer.MIN_VALUE;
@@ -322,8 +328,10 @@ public abstract class OptionScreen extends Screen {
         }
 
         g.enableScissor(rowAreaLeft, rowAreaTop, rowAreaRight, rowAreaBottom);
+        int rowOffset = Math.round(rowScrollDisplay);
         for (OptionRow<?> row : activeRows) {
-            ScreenRenderHelper.extractScrolledWidget(row, g, mouseX, mouseY, partialTick, 0, Math.round(rowScrollDisplay));
+            if (row.getBottom() - rowOffset <= rowAreaTop || row.getY() - rowOffset >= rowAreaBottom) continue;
+            ScreenRenderHelper.extractScrolledWidget(row, g, mouseX, mouseY, partialTick, 0, rowOffset);
         }
         g.disableScissor();
         if (maxRowScroll > 0) renderRowScrollbar(g);
@@ -335,9 +343,10 @@ public abstract class OptionScreen extends Screen {
         g.nextStratum();
         for (OptionRow<?> row : activeRows) {
             if (row.isOverlayOpen()) {
-                row.renderOverlay(g, mouseX, mouseY, partialTick, rowScrollDisplay);
+                row.renderOverlay(g, mouseX, mouseY, partialTick, rowScrollDisplay, frame);
             }
         }
+        g.disableScissor();
     }
 
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
@@ -348,58 +357,6 @@ public abstract class OptionScreen extends Screen {
         undoBtn.active = activeGroup != null && activeGroup.isDirty();
     }
 
-    protected void collectBlurRegions(List<int[]> out) {
-        out.add(new int[]{panelLeft, panelTop, panelRight - panelLeft, 18});
-        int tabScroll = Math.round(tabScrollDisplay);
-        for (TabButton tb : tabButtons) {
-            if (compactTabs) {
-                int x = tb.getX() - tabScroll;
-                int xRight = x + tb.getWidth();
-                int left = Math.max(x, tabAreaLeft);
-                int right = Math.min(xRight, tabAreaRight);
-                if (right > left) out.add(new int[]{left, tb.getY(), right - left, tb.getHeight()});
-            } else {
-                int y = tb.getY() - tabScroll;
-                int yBot = y + tb.getHeight();
-                int top = Math.max(y, tabAreaTop);
-                int bot = Math.min(yBot, tabAreaBottom);
-                if (bot > top) out.add(new int[]{tb.getX(), top, tb.getWidth(), bot - top});
-            }
-        }
-        int rowScroll = Math.round(rowScrollDisplay);
-        for (OptionRow<?> row : activeRows) {
-            int y = row.getY() - rowScroll;
-            int yBot = y + row.getHeight();
-            int top = Math.max(y, rowAreaTop);
-            int bot = Math.min(yBot, rowAreaBottom);
-            if (bot > top) out.add(new int[]{row.getX(), top, row.getWidth(), bot - top});
-        }
-        addFooterRect(out, applyBtn);
-        addFooterRect(out, undoBtn);
-        addFooterRect(out, saveBtn);
-        addFooterRect(out, cancelBtn);
-        if (hoveredRow != null) {
-            int descY = panelBottom - 32;
-            out.add(new int[]{panelLeft, descY, panelRight - panelLeft, 28});
-        }
-    }
-
-    private void addFooterRect(List<int[]> out, FooterButton btn) {
-        if (btn == null || !btn.visible) return;
-        out.add(new int[]{btn.getX(), btn.getY(), btn.getWidth(), btn.getHeight()});
-    }
-
-    private void renderPanelBackdrop(GuiGraphicsExtractor g) {
-        if (GeneralConfig.BLUR_GUI == null || !GeneralConfig.BLUR_GUI.get()) return;
-        List<int[]> regions = new ArrayList<>();
-        collectBlurRegions(regions);
-        for (int[] r : regions) {
-            if (r[2] <= 0 || r[3] <= 0) continue;
-            BlurStack.pushBlur(r[0], r[1], r[2], r[3], 0.0f, 24.0f);
-        }
-        BlurStack.flush(g);
-    }
-
     private void renderRowScrollbar(GuiGraphicsExtractor g) {
         int trackX = rowAreaRight - 1;
         int trackTop = rowAreaTop + 1;
@@ -408,7 +365,7 @@ public abstract class OptionScreen extends Screen {
         int areaH = rowAreaBottom - rowAreaTop;
         int thumbH = Math.max(16, trackH * areaH / Math.max(1, rowContentHeight));
         int thumbY = trackTop + (int) ((trackH - thumbH) * rowScrollDisplay / Math.max(1, maxRowScroll));
-        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingRowScrollbar ? 0xFFFFFFFF : 0xFFAAAAAA);
+        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingRowScrollbar ? theme.accent() : theme.muted());
     }
 
     private void renderTabScrollbar(GuiGraphicsExtractor g) {
@@ -420,7 +377,7 @@ public abstract class OptionScreen extends Screen {
             int areaW = tabAreaRight - tabAreaLeft;
             int thumbW = Math.max(16, trackW * areaW / Math.max(1, tabContentWidth));
             int thumbX = trackLeft + (int) ((trackW - thumbW) * tabScrollDisplay / Math.max(1, maxTabScroll));
-            g.fill(thumbX, trackY, thumbX + thumbW, trackY + 1, draggingTabScrollbar ? 0xFFFFFFFF : 0xFFAAAAAA);
+            g.fill(thumbX, trackY, thumbX + thumbW, trackY + 1, draggingTabScrollbar ? theme.accent() : theme.muted());
             return;
         }
         int trackX = tabAreaRight - 1;
@@ -430,15 +387,15 @@ public abstract class OptionScreen extends Screen {
         int areaH = tabAreaBottom - tabAreaTop;
         int thumbH = Math.max(16, trackH * areaH / Math.max(1, tabContentHeight));
         int thumbY = trackTop + (int) ((trackH - thumbH) * tabScrollDisplay / Math.max(1, maxTabScroll));
-        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingTabScrollbar ? 0xFFFFFFFF : 0xFFAAAAAA);
+        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingTabScrollbar ? theme.accent() : theme.muted());
     }
 
     protected void renderDescription(GuiGraphicsExtractor g, int descY) {
         if (hoveredRow == null || hoveredRow.getOption() == null) return;
-        g.fill(panelLeft, descY, panelRight, descY + 28, 0x80000000);
+        g.fill(panelLeft, descY, panelRight, descY + 28, theme.cell());
         Option<?> opt = hoveredRow.getOption();
         Component title = opt.getLabel();
-        g.text(this.font, title, panelLeft + 6, descY + 4, -1, false);
+        g.text(this.font, title, panelLeft + 6, descY + 4, theme.ink(), false);
 
         Component desc = opt.getDescription();
         int maxWidth = panelRight - panelLeft - 6 * 2;
@@ -446,7 +403,7 @@ public abstract class OptionScreen extends Screen {
         int lineY = descY + 16;
         int max = Math.min(lines.size(), (28 - 16) / 10);
         for (int i = 0; i < max; i++) {
-            g.text(this.font, lines.get(i), panelLeft + 6, lineY, 0xFFCCCCCC, false);
+            g.text(this.font, lines.get(i), panelLeft + 6, lineY, theme.muted(), false);
             lineY += 10;
         }
     }
@@ -457,7 +414,7 @@ public abstract class OptionScreen extends Screen {
         double mouseY = event.y();
         int button = event.button();
         for (OptionRow<?> row : activeRows) {
-            if (row.isOverlayOpen() && row.overlayMouseClicked(mouseX, mouseY, button, rowScrollDisplay)) {
+            if (row.isOverlayOpen() && row.overlayMouseClicked(mouseX, mouseY, button, rowScrollDisplay, frame)) {
                 return true;
             }
         }
@@ -540,7 +497,7 @@ public abstract class OptionScreen extends Screen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         for (OptionRow<?> row : activeRows) {
-            if (row.isOverlayOpen() && row.overlayMouseScrolled(mouseX, mouseY, delta, rowScrollDisplay)) {
+            if (row.isOverlayOpen() && row.overlayMouseScrolled(mouseX, mouseY, delta, rowScrollDisplay, frame)) {
                 return true;
             }
         }

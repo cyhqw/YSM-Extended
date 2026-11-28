@@ -38,11 +38,11 @@ public final class TipsRow extends OptionRow<Object> {
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         recomputeLines();
-        g.fill(getX(), getY(), getX() + width, getY() + height, 0x90000000);
+        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
         Font font = Minecraft.getInstance().font;
         int y = getY() + 4;
         for (FormattedCharSequence line : cachedLines) {
-            g.text(font, line, getX() + 8, y, 0xFFEEEEEE, false);
+            g.text(font, line, getX() + 8, y, theme.ink(), false);
             y += 10;
         }
     }

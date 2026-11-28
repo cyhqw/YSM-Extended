@@ -29,11 +29,10 @@ public final class AnimationRow extends OptionRow<Object> {
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         boolean selected = animKey.equals(owner.currentAnimation());
-        int bg = selected ? 0x90333333 : (isHovered() ? 0x90171717 : 0x90000000);
-        g.fill(getX(), getY(), getX() + width, getY() + height, bg);
-        if (selected) g.fill(getX(), getY(), getX() + 2, getY() + height, -1);
+        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
+        if (selected) g.outline(getX(), getY(), width, height, theme.accent());
         int textY = getY() + (height - 8) / 2;
-        g.text(Minecraft.getInstance().font, getMessage(), getX() + 8, textY, -1, false);
+        g.text(Minecraft.getInstance().font, getMessage(), getX() + 8, textY, theme.ink(), false);
     }
 
     @Override

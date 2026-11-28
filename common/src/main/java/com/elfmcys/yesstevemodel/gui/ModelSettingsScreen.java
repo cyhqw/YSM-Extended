@@ -64,18 +64,8 @@ public class ModelSettingsScreen extends OptionScreen {
     }
 
     @Override
-    protected int computePanelWidth() {
-        return Math.max(1, this.width - 16);
-    }
-
-    @Override
-    protected int computePanelHeight() {
-        return Math.max(1, this.height - 16);
-    }
-
-    @Override
-    protected boolean shouldUseCompactTabs() {
-        return this.width < 760;
+    protected boolean shouldUseCompactTabs(int frameWidth) {
+        return frameWidth < 760;
     }
 
     @Override
@@ -109,7 +99,6 @@ public class ModelSettingsScreen extends OptionScreen {
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
         saveBtn.setX(panelRight - saveBtn.getWidth());
-        saveBtn.setY(panelBottom - saveBtn.getHeight() - 6);
         previewLeft = panelRight - previewWidth();
         previewTop = rowAreaTop;
         previewRight = panelRight;
@@ -127,12 +116,6 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public void onClose() {
         if (this.minecraft != null) this.minecraft.gui.setScreen(parentScreen);
-    }
-
-    @Override
-    protected void collectBlurRegions(List<int[]> out) {
-        super.collectBlurRegions(out);
-        out.add(new int[]{previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop});
     }
 
     @Override
@@ -181,7 +164,7 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        g.fill(previewLeft, previewTop, previewRight, previewBottom, 0x66000000);
+        g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
         renderPreview(g, partialTick);
     }
 
@@ -190,13 +173,13 @@ public class ModelSettingsScreen extends OptionScreen {
         if (hoveredRow == null || hoveredRow.getOption() == null) return;
         int descLeft = rowAreaLeft;
         int descRight = rowAreaRight;
-        g.fill(descLeft, descY, descRight, descY + 28, 0x80000000);
+        g.fill(descLeft, descY, descRight, descY + 28, theme.cell());
         Option<?> option = hoveredRow.getOption();
-        g.text(this.font, option.getLabel(), descLeft + 6, descY + 4, -1, false);
+        g.text(this.font, option.getLabel(), descLeft + 6, descY + 4, theme.ink(), false);
 
         List<FormattedCharSequence> lines = this.font.split(option.getDescription(), descRight - descLeft - 12);
         if (!lines.isEmpty()) {
-            g.text(this.font, lines.get(0), descLeft + 6, descY + 16, 0xFFCCCCCC, false);
+            g.text(this.font, lines.get(0), descLeft + 6, descY + 16, theme.muted(), false);
         }
     }
 
@@ -209,7 +192,8 @@ public class ModelSettingsScreen extends OptionScreen {
         try {
             float cx = (previewLeft + previewRight) / 2.0f + offsetX;
             float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
-            ModelPreviewRenderer.renderPlayerPreview(g, cx, cy, zoom, pitch, yaw, partialTick, player, renderer);
+            float scale = windowed ? zoom * Math.min(90.0f, Math.min((previewBottom - previewTop) * 0.37f, (previewRight - previewLeft) * 0.43f)) / 90.0f : zoom;
+            ModelPreviewRenderer.renderPlayerPreview(g, cx, cy, scale, pitch, yaw, partialTick, player, renderer);
         } finally {
             g.disableScissor();
         }

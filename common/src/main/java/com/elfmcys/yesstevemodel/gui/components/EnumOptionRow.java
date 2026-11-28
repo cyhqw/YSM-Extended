@@ -4,12 +4,12 @@ import net.minecraft.client.input.MouseButtonEvent;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
 
-import java.awt.*;
 import java.util.function.Function;
 
 public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
@@ -41,17 +41,17 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
         int ch = controlHeight();
         boolean hover = isMouseOverControl(mouseX, mouseY);
 
-        g.fill(cx, cy, cx + cw, cy + ch, blendBg(hover, 0x3EC8C8C8));
-        g.outline(cx, cy, cw, ch, 0x60FFFFFF);
+        g.fill(cx, cy, cx + cw, cy + ch, hover || open ? theme.selected() : theme.surface());
+        g.outline(cx, cy, cw, ch, theme.edge());
 
         Component text = valueLabel.apply(option.get());
-        g.text(Minecraft.getInstance().font, text, cx + 6, cy + (ch - 8) / 2, 0xFFFFFFFF, false);
+        g.text(Minecraft.getInstance().font, text, cx + 6, cy + (ch - 8) / 2, theme.ink(), false);
 
         int arrowX = cx + cw - 10;
         int arrowY = cy + ch / 2 - 1;
-        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, 0xFFCCCCCC);
-        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, 0xFFCCCCCC);
-        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, 0xFFCCCCCC);
+        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, theme.muted());
+        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, theme.muted());
+        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, theme.muted());
     }
 
     @Override
@@ -80,18 +80,16 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
     }
 
     @Override
-    public void renderOverlay(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick, float scrollDisplay) {
+    public void renderOverlay(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick, float scrollDisplay, ScreenRectangle frame) {
         if (!open) return;
         int cx = controlX();
         int cw = controlWidth();
-        int cy = controlY() - Math.round(scrollDisplay);
-        int ch = controlHeight();
         int visible = Math.min(8, values.length);
         int listH = visible * 14 + 2;
         int listX = cx;
-        int listY = cy + ch;
+        int listY = overlayY(scrollDisplay, listH, frame);
         g.nextStratum();
-        g.fill(listX, listY, listX + cw, listY + listH, 0xFF111111);
+        g.fill(listX, listY, listX + cw, listY + listH, theme.popup());
         int first = (int) (listScroll / 14);
         first = Math.max(0, Math.min(first, Math.max(0, values.length - visible)));
         for (int i = 0; i < visible; i++) {
@@ -100,9 +98,8 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
             int itemY = listY + 1 + i * 14;
             boolean hover = mouseX >= listX && mouseX < listX + cw && mouseY >= itemY && mouseY < itemY + 14;
             boolean selected = idx == currentIndex();
-            int bg = selected ? new Color(255,255,255,60).getRGB() : (hover ? 0xFF333333 : 0);
-            if (bg != 0) g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, bg);
-            g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + (14 - 8) / 2, -1, true);
+            g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, theme.cell(selected, hover));
+            g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + (14 - 8) / 2, theme.ink(), false);
         }
         if (values.length > visible) {
             int trackX = listX + cw - 3;
@@ -111,22 +108,20 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
             int trackH = trackBot - trackTop;
             int thumbH = Math.max(8, trackH * visible / values.length);
             int thumbY = trackTop + (int) ((trackH - thumbH) * listScroll / Math.max(1, (values.length - visible) * 14));
-            g.fill(trackX, trackTop, trackX + 2, trackBot, 0x80444444);
-            g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, 0xFFAAAAAA);
+            g.fill(trackX, trackTop, trackX + 2, trackBot, theme.control());
+            g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, theme.muted());
         }
     }
 
     @Override
-    public boolean overlayMouseClicked(double mouseX, double mouseY, int button, float scrollDisplay) {
+    public boolean overlayMouseClicked(double mouseX, double mouseY, int button, float scrollDisplay, ScreenRectangle frame) {
         if (!open) return false;
         int cx = controlX();
         int cw = controlWidth();
-        int cy = controlY() - Math.round(scrollDisplay);
-        int ch = controlHeight();
         int visible = Math.min(8, values.length);
         int listH = visible * 14 + 2;
         int listX = cx;
-        int listY = cy + ch;
+        int listY = overlayY(scrollDisplay, listH, frame);
         if (mouseX < listX || mouseX >= listX + cw || mouseY < listY || mouseY >= listY + listH) return false;
         int first = (int) (listScroll / 14);
         first = Math.max(0, Math.min(first, Math.max(0, values.length - visible)));
@@ -140,16 +135,14 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
     }
 
     @Override
-    public boolean overlayMouseScrolled(double mouseX, double mouseY, double delta, float scrollDisplay) {
+    public boolean overlayMouseScrolled(double mouseX, double mouseY, double delta, float scrollDisplay, ScreenRectangle frame) {
         if (!open) return false;
         int cx = controlX();
         int cw = controlWidth();
-        int cy = controlY() - Math.round(scrollDisplay);
-        int ch = controlHeight();
         int visible = Math.min(8, values.length);
         int listH = visible * 14 + 2;
         int listX = cx;
-        int listY = cy + ch;
+        int listY = overlayY(scrollDisplay, listH, frame);
         if (mouseX < listX || mouseX >= listX + cw || mouseY < listY || mouseY >= listY + listH) return false;
         int max = Math.max(0, (values.length - visible) * 14);
         listScroll = (float) Math.max(0, Math.min(max, listScroll - delta * 14));

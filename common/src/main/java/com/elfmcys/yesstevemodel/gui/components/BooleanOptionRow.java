@@ -12,18 +12,17 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
     }
 
     @Override
-    protected void renderControl(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        int size = Math.min(controlHeight(), 14);
-        int cx = controlX() + controlWidth() - size;
-        int cy = controlY() + (controlHeight() - size) / 2;
-        boolean value = option.get();
-        boolean hover = isMouseOverControl(mouseX, mouseY);
+    protected int controlWidth() { return 24; }
 
-        g.fill(cx, cy, cx + size, cy + size, blendBg(hover, 0xFF1A1A1A));
-        g.outline(cx, cy, size, size, -1);
-        if (value) {
-            g.fill(cx + 3, cy + 3, cx + size - 3, cy + size - 3, -1);
-        }
+    @Override
+    protected void renderControl(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        boolean value = option.get();
+        boolean highlight = isMouseOverControl(mouseX, mouseY) || isFocused();
+        int left = controlX(), top = getY() + (height - 12) / 2, right = left + controlWidth();
+        g.fill(left, top, right, top + 12, value ? theme.primary() : theme.toolbar());
+        g.outline(left, top, controlWidth(), 12, highlight ? theme.accent() : value ? theme.primary() : theme.edge());
+        int thumb = value ? right - 10 : left + 2;
+        g.fill(thumb, top + 2, thumb + 8, top + 10, value ? theme.onPrimary() : theme.muted());
     }
 
     @Override

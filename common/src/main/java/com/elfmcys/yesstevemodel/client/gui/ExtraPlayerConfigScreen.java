@@ -33,6 +33,14 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
     @Override
     protected void registerGroups() {
         OptionGroup general = new OptionGroup("general")
+                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("default_ui_mode", GeneralConfig.DEFAULT_UI_MODE),
+                        GeneralConfig.DefaultUiMode.values(), mode -> Component.translatable(switch (mode) {
+                            case WINDOWED -> "gui.yes_steve_model.config.default_ui_mode.windowed";
+                            case FULLSCREEN -> "gui.yes_steve_model.config.default_ui_mode.fullscreen";
+                        })))
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("white_panels", GeneralConfig.WHITE_PANELS)))
+                .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("panel_transparency", GeneralConfig.PANEL_TRANSPARENCY), 0, GeneralConfig.MAX_PANEL_TRANSPARENCY, 1, "%"))
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("blur_gui", GeneralConfig.BLUR_GUI)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("sound_volume", GeneralConfig.SOUND_VOLUME), 0.0d, 100.0d, 1.0d, "%"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_model", GeneralConfig.DISABLE_SELF_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_other_model", GeneralConfig.DISABLE_OTHER_MODEL)))
@@ -55,11 +63,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
         OptionGroup misc = new OptionGroup("misc")
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("print_animation_roulette_msg", GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_loading_state_screen", LoadingStateConfig.DISABLE_LOADING_STATE_SCREEN)))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("loading_state_position", LoadingStateConfig.LOADING_STATE_POSITION), LoadingStateConfig.Position.values()))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("roulette_settings_mode", GeneralConfig.ROULETTE_SETTINGS_MODE), GeneralConfig.RouletteSettingsMode.values()))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("texture_screen_mode", GeneralConfig.TEXTURE_SCREEN_MODE), GeneralConfig.TextureScreenMode.values()))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("model_info_screen_mode", GeneralConfig.MODEL_INFO_SCREEN_MODE), GeneralConfig.ModelInfoScreenMode.values()))
-                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("blur_gui", GeneralConfig.BLUR_GUI)));
+                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("loading_state_position", LoadingStateConfig.LOADING_STATE_POSITION), LoadingStateConfig.Position.values()));
 
         groups.add(general);
         groups.add(rendering);

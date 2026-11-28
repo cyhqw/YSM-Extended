@@ -60,23 +60,6 @@ public final class TextureGrid extends OptionRow<Object> {
         this.height = rows() * (TEX_BTN_H + TEX_GAP) - TEX_GAP;
     }
 
-    public void collectBlurRegions(List<int[]> out, int rowScroll, int areaTop, int areaBottom) {
-        int c = cols();
-        int slotW = TEX_BTN_W + TEX_GAP;
-        int slotH = TEX_BTN_H + TEX_GAP;
-        for (int i = 0; i < textureNames.size(); i++) {
-            int col = i % c;
-            int row = i / c;
-            int x = getX() + col * slotW;
-            int y = getY() + row * slotH - rowScroll;
-            int yBot = y + TEX_BTN_H;
-            if (yBot <= areaTop || y >= areaBottom) continue;
-            int top = Math.max(y, areaTop);
-            int bot = Math.min(yBot, areaBottom);
-            out.add(new int[]{x, top, TEX_BTN_W, bot - top});
-        }
-    }
-
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         int c = cols();
@@ -97,16 +80,15 @@ public final class TextureGrid extends OptionRow<Object> {
         String currentTex = currentTextureName();
         boolean selected = name.equals(currentTex);
         boolean hover = mx >= x && mx < x + TEX_BTN_W && my >= y && my < y + TEX_BTN_H;
-        int bg = selected ? 0x90333333 : (hover ? 0x90171717 : 0x90000000);
-        g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, bg);
+        g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, theme.cell(selected, hover));
         renderHolderPreview(g, x, y, holder, pt);
         g.nextStratum();
         Component label = Component.literal(ModelMetadataPresenter.getLocalizedModelString(owner.renderContext, "files.player.texture.%s".formatted(name), name));
         int textY = y + TEX_BTN_H - 12;
         int tw = Minecraft.getInstance().font.width(label);
-        g.text(Minecraft.getInstance().font, label, x + (TEX_BTN_W - tw) / 2, textY, 0xFFFFFFFF, true);
+        g.text(Minecraft.getInstance().font, label, x + (TEX_BTN_W - tw) / 2, textY, theme.ink(), false);
         if (selected || hover) {
-            int border = selected ? 0xFFFFFFFF : 0xFFAAAAAA;
+            int border = selected ? theme.accent() : theme.muted();
             g.fill(x, y, x + TEX_BTN_W, y + 1, border);
             g.fill(x, y + TEX_BTN_H - 1, x + TEX_BTN_W, y + TEX_BTN_H, border);
             g.fill(x, y, x + 1, y + TEX_BTN_H, border);

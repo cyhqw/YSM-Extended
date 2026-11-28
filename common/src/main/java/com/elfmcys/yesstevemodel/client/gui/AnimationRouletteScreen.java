@@ -475,11 +475,7 @@ public class AnimationRouletteScreen extends Screen {
             if (str2.startsWith(SUBMENU_PREFIX)) {
                 String strSubstring = str2.substring(SUBMENU_PREFIX.length());
                 if (this.renderGroups.containsKey(strSubstring)) {
-                    if (GeneralConfig.ROULETTE_SETTINGS_MODE.get() == GeneralConfig.RouletteSettingsMode.CLASSIC) {
-                        showConfigGroup(strSubstring);
-                    } else {
-                        Minecraft.getInstance().gui.setScreen(new com.elfmcys.yesstevemodel.gui.ModelSettingsScreen(this.renderContext, this.animatableModel, this, strSubstring));
-                    }
+                    Minecraft.getInstance().gui.setScreen(new com.elfmcys.yesstevemodel.gui.ModelSettingsScreen(this.renderContext, this.animatableModel, this, strSubstring));
                 }
             }
         }
@@ -506,13 +502,6 @@ public class AnimationRouletteScreen extends Screen {
             return true;
         }
         return super.keyPressed(event);
-    }
-
-    private void showConfigGroup(String str) {
-        this.currentConfigGroup = this.renderGroups.get(str);
-        this.configScrollOffset = 0;
-        this.maxConfigScroll = 0;
-        init();
     }
 
     private void playAnimation(String str) {

@@ -170,17 +170,11 @@ public class PlayerModelScreen extends Screen implements IGuiWidget {
     }
 
     public Screen createTextureScreen(PlayerModelScreen other, String str, ModelAssembly modelAssembly) {
-        if (GeneralConfig.TEXTURE_SCREEN_MODE != null && GeneralConfig.TEXTURE_SCREEN_MODE.get() == GeneralConfig.TextureScreenMode.MODERN) {
-            return new com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen(other, str, modelAssembly);
-        }
-        return new PlayerTextureScreen(other, str, modelAssembly);
+        return new com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen(other, str, modelAssembly);
     }
 
     public Screen createModelInfoScreen(PlayerModelScreen other, ModelAssembly modelAssembly) {
-        if (GeneralConfig.MODEL_INFO_SCREEN_MODE != null && GeneralConfig.MODEL_INFO_SCREEN_MODE.get() == GeneralConfig.ModelInfoScreenMode.MODERN) {
-            return new com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen(other, modelAssembly);
-        }
-        return new ModelInfoScreen(other, modelAssembly);
+        return new com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen(other, modelAssembly);
     }
 
     private ModelListQuery.Page refreshModelList(int pageSize) {

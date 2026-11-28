@@ -17,7 +17,6 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.network.chat.Component;
 import org.apache.commons.lang3.StringUtils;
 import com.elfmcys.yesstevemodel.gui.components.*;
-import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
 import com.elfmcys.yesstevemodel.gui.components.groups.InfoGroup;
 
 import java.util.ArrayList;
@@ -39,22 +38,13 @@ public class ModernModelInfoScreen extends OptionScreen {
 
     private void resolveAvatarTextures() {
         avatarLocatables.clear();
+        if (modelData.getExtraInfo() == null) return;
         List<AuthorInfo> authors = modelData.getExtraInfo().getAuthors();
         Map<String, OuterFileTexture> avatars = renderContext.getTextureRegistry().getAuthorAvatars();
         for (AuthorInfo author : authors) {
             OuterFileTexture avatar = avatars.get(author.getName());
             avatarLocatables.add(avatar != null ? UploadManager.getOrCreateLocatable(avatar, false) : null);
         }
-    }
-
-    @Override
-    protected int computePanelWidth() {
-        return Math.min(this.width - 40, 640);
-    }
-
-    @Override
-    protected int computePanelHeight() {
-        return Math.min(this.height - 40, 380);
     }
 
     @Override
@@ -119,21 +109,8 @@ public class ModernModelInfoScreen extends OptionScreen {
     }
 
     @Override
-    protected void collectBlurRegions(List<int[]> out) {
-        out.add(new int[]{panelLeft, panelTop, panelRight - panelLeft, 18});
-        int rowScroll = Math.round(rowScrollDisplay);
-        for (OptionRow<?> row : activeRows) {
-            int y = row.getY() - rowScroll;
-            int yBot = y + row.getHeight();
-            if (yBot <= rowAreaTop || y >= rowAreaBottom) continue;
-            int top = Math.max(y, rowAreaTop);
-            int bot = Math.min(yBot, rowAreaBottom);
-            out.add(new int[]{row.getX(), top, row.getWidth(), bot - top});
-        }
-        FooterButton btn = saveBtn;
-        if (btn != null && btn.visible) {
-            out.add(new int[]{btn.getX(), btn.getY(), btn.getWidth(), btn.getHeight()});
-        }
+    protected void renderExtras(net.minecraft.client.gui.GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        if (activeRows.isEmpty()) graphics.text(font, Component.translatable("gui.yes_steve_model.model_info.empty"), rowAreaLeft + 6, rowAreaTop + 6, theme.muted(), false);
     }
 
     public void openUrlWithConfirm(String url) {

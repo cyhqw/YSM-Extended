@@ -18,7 +18,7 @@ public final class ActionOptionRow extends OptionRow<Object> {
     @Override
     protected void renderControl(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.text(Minecraft.getInstance().font, ">", getX() + getWidth() - 14,
-                getY() + (getHeight() - 8) / 2, -1, false);
+                getY() + (getHeight() - 8) / 2, theme.ink(), false);
     }
 
     @Override

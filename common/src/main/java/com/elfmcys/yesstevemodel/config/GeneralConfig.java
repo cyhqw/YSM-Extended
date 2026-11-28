@@ -48,28 +48,14 @@ public class GeneralConfig {
 
     public static ModConfigSpec.DoubleValue SEARCH_SUGGESTION_COUNT;
 
-    public static ModConfigSpec.EnumValue<RouletteSettingsMode> ROULETTE_SETTINGS_MODE;
-
     public static ModConfigSpec.BooleanValue BLUR_GUI;
+    public static ModConfigSpec.BooleanValue WHITE_PANELS;
+    public static ModConfigSpec.DoubleValue PANEL_TRANSPARENCY;
+    public static final int MAX_PANEL_TRANSPARENCY = 70;
 
-    public static ModConfigSpec.EnumValue<TextureScreenMode> TEXTURE_SCREEN_MODE;
+    public enum DefaultUiMode { WINDOWED, FULLSCREEN }
 
-    public static ModConfigSpec.EnumValue<ModelInfoScreenMode> MODEL_INFO_SCREEN_MODE;
-
-    public enum RouletteSettingsMode {
-        MODERN,
-        CLASSIC
-    }
-
-    public enum TextureScreenMode {
-        MODERN,
-        CLASSIC
-    }
-
-    public enum ModelInfoScreenMode {
-        MODERN,
-        CLASSIC
-    }
+    public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
     public static boolean canDisableModel(String id) {
         return id != null && !id.isBlank() && !"default".equals(id);
@@ -141,10 +127,13 @@ public class GeneralConfig {
         HANDSHAKE_TIMEOUT = builder.defineInRange("HandshakeTimeout", 5.0d, 1.0d, 60.0d);
         builder.comment("Maximum entries shown at search list.");
         SEARCH_SUGGESTION_COUNT = builder.defineInRange("SearchSuggestionCount", 8.0d, 1.0d, 30.0d);
-        ROULETTE_SETTINGS_MODE = builder.defineEnum("RouletteSettingsMode", RouletteSettingsMode.MODERN);
         BLUR_GUI = builder.define("BlurGui", true);
-        TEXTURE_SCREEN_MODE = builder.defineEnum("TextureScreenMode", TextureScreenMode.MODERN);
-        MODEL_INFO_SCREEN_MODE = builder.defineEnum("ModelInfoScreenMode", ModelInfoScreenMode.MODERN);
+        builder.comment("Use white settings, animation preview and model info panels instead of dark panels.");
+        WHITE_PANELS = builder.define("WhitePanels", true);
+        builder.comment("Background transparency in percent for both panel colors. Zero makes the panels opaque.");
+        PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
+        builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
+        DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
         builder.comment("The amount of volume when the animation is played.");
         SOUND_VOLUME = builder.defineInRange("SoundVolume", 100.0d, 0.0d, 100.0d);
         builder.comment("Whether to display model ID first in the model selection screen, instead of the model name filled in by the model author.");
