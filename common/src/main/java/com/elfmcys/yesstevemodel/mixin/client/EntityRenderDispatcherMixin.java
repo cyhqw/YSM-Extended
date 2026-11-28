@@ -6,6 +6,7 @@ import com.elfmcys.yesstevemodel.client.renderer.CustomVehicleRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmRenderState;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
@@ -32,6 +33,7 @@ public abstract class EntityRenderDispatcherMixin {
     @Inject(method = "getRenderer(Lnet/minecraft/world/entity/Entity;)Lnet/minecraft/client/renderer/entity/EntityRenderer;",
             at = @At("HEAD"), cancellable = true)
     private void ysm$selectRenderer(Entity entity, CallbackInfoReturnable<EntityRenderer<?, ?>> callback) {
+        if (!RenderSystem.isOnRenderThread()) return;
         if (entity instanceof Player player && ReplacePlayerRenderEvent.shouldReplace(player)) {
             callback.setReturnValue(RendererManager.getPlayerRenderer());
             return;

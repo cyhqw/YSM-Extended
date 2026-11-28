@@ -21,7 +21,6 @@ import com.elfmcys.yesstevemodel.client.input.AnimationRouletteKey;
 import com.elfmcys.yesstevemodel.client.input.ExtraAnimationKey;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
@@ -29,7 +28,6 @@ import com.elfmcys.yesstevemodel.mixin.client.ScreenAccessor;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.C2SPlayAnimationPacket;
-import com.elfmcys.yesstevemodel.network.message.C2SRequestExecuteMolangPacket;
 import com.elfmcys.yesstevemodel.resource.models.ModelProperties;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import com.google.common.collect.Lists;
@@ -114,6 +112,14 @@ public class AnimationRouletteScreen extends Screen {
     private final AnimatableEntity<?> animatableModel;
 
     private final ModelAssembly renderContext;
+    private Screen configParent;
+    private int formGeneration;
+
+    public AnimationRouletteScreen(String modelId, ModelAssembly assembly, AnimatableEntity<?> model, String group, Screen parent) {
+        this(modelId, assembly, model);
+        this.configParent = parent;
+        this.currentConfigGroup = renderGroups.get(group);
+    }
 
     public AnimationRouletteScreen(Map<String, ExtraAnimationButtons> map, Map<String, OrderedStringMap<String, String>> map2, ModelAssembly modelAssembly, AnimatableEntity<?> animatableEntity) {
         super(Component.literal("Animation Roulette GUI"));
@@ -170,6 +176,7 @@ public class AnimationRouletteScreen extends Screen {
 
     public void init() {
         clearWidgets();
+        formGeneration++;
         this.centerX = (this.width / 2) - 70;
         this.centerY = (this.height / 2) - 8;
         if (this.currentProperties.size() < (this.currentNavEntry.getRight().intValue() * 8) + 1) {
@@ -177,6 +184,13 @@ public class AnimationRouletteScreen extends Screen {
         }
         if (this.currentProperties.size() <= this.hoveredIndex) {
             this.hoveredIndex = 0;
+        }
+        if (configParent != null) {
+            centerX = width - 278;
+            centerY = Math.max(104, Math.min(height / 2, height - 112));
+            addRenderableWidget(new FlatColorButton(centerX + 125, centerY - 70, 145, 22, Component.translatable("gui.yes_steve_model.model.return"), button -> minecraft.gui.setScreen(configParent)));
+            addConfigWidgets();
+            return;
         }
         if (this.animatableModel.getEntity() instanceof Player) {
             addRenderableWidget(new FlatColorButton(this.centerX - 20, this.centerY - 10, 40, 20, Component.empty(), button -> {
@@ -206,6 +220,12 @@ public class AnimationRouletteScreen extends Screen {
             navigateBack();
         }));
         if (this.currentConfigGroup != null) {
+            addConfigWidgets();
+        }
+    }
+
+    private void addConfigWidgets() {
+        {
             this.scrollUpButton = new FlatColorButton(this.centerX + 242, this.centerY - 46, 28, 60, Component.literal("↑"), button6 -> {
                 scrollConfigUp(50);
                 if (this.configScrollOffset == 0 && this.scrollUpButton != null) {
@@ -235,9 +255,11 @@ public class AnimationRouletteScreen extends Screen {
     }
 
     private void renderConfigFormItem(AbstractConfig abstractConfig, int[] iArr, int[] iArr2) {
+        int generation = formGeneration;
         if (abstractConfig instanceof CheckboxConfig config) {
             executeExpression(abstractConfig.getValue(), str -> {
                 this.minecraft.execute(() -> {
+                    if (generation != formGeneration || minecraft.gui.screen() != this) return;
                     addRenderableWidget(createCheckbox(config, str, iArr, iArr2));
                     iArr[0] = iArr[0] + 14;
                     iArr2[0] = iArr2[0] + 1;
@@ -248,6 +270,7 @@ public class AnimationRouletteScreen extends Screen {
         if (abstractConfig instanceof RangeConfig config) {
             executeExpression(abstractConfig.getValue(), str2 -> {
                 this.minecraft.execute(() -> {
+                    if (generation != formGeneration || minecraft.gui.screen() != this) return;
                     addRenderableWidget(createSlider(config, str2, iArr, iArr2));
                     iArr[0] = iArr[0] + 17;
                     iArr2[0] = iArr2[0] + 1;
@@ -258,6 +281,7 @@ public class AnimationRouletteScreen extends Screen {
         if (abstractConfig instanceof RadioConfig config) {
             executeExpression(abstractConfig.getValue(), str3 -> {
                 this.minecraft.execute(() -> {
+                    if (generation != formGeneration || minecraft.gui.screen() != this) return;
                     renderRadioGroup(config, str3, iArr, iArr2);
                 });
             });
@@ -298,9 +322,6 @@ public class AnimationRouletteScreen extends Screen {
             int iRound2 = Math.round(110.0f / iMax2);
             ConfigCheckBox configCheckBox = new ConfigCheckBox(this.centerX + 127 + (iRound2 * (idx % iMax2)), this.centerY + rowY, iRound2, mutableComponentLiteral2, bool -> {
                 executeExpression(str4, null);
-                if (!GeckoLibCache.isRoamingVariableAssignment(str4) && NetworkHandler.isClientConnected() && !ServerConfig.LOW_BANDWIDTH_USAGE.get().booleanValue()) {
-                    NetworkHandler.sendToServer(new C2SRequestExecuteMolangPacket(str4, this.animatableModel.getEntity().getId()));
-                }
                 init();
             });
             configCheckBox.setStateTriggered(isSelected);
@@ -336,9 +357,6 @@ public class AnimationRouletteScreen extends Screen {
         ConfigCheckBox configCheckBox = new ConfigCheckBox(this.centerX + 125, this.centerY + iArr[0], mutableComponentLiteral, bool -> {
             String str2 = checkboxConfig.getValue() + "=" + (bool.booleanValue() ? "1" : "0");
             executeExpression(str2, null);
-            if (!GeckoLibCache.isRoamingVariableAssignment(str2) && NetworkHandler.isClientConnected() && !ServerConfig.LOW_BANDWIDTH_USAGE.get().booleanValue()) {
-                NetworkHandler.sendToServer(new C2SRequestExecuteMolangPacket(str2, this.animatableModel.getEntity().getId()));
-            }
         }) {
             @Override
             public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
@@ -370,12 +388,16 @@ public class AnimationRouletteScreen extends Screen {
     }
 
     public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+        if (configParent == null) {
         guiGraphics.centeredText(this.font, Component.translatable("gui.yes_steve_model.roulette.path", StringUtils.joinWith(" > ", navigationStack.stream().map((v0) -> {
             return v0.getLeft();
         }).toArray())), this.centerX + 195, this.centerY - 100, 0xFFFFFFFF);
         renderRadialBackground(guiGraphics, mouseX, mouseY);
         renderRadialButtons(guiGraphics);
         renderPageInfo(guiGraphics);
+        } else {
+            guiGraphics.centeredText(font, currentConfigGroup.getName(), centerX + 197, centerY - 88, 0xFFF3EFE0);
+        }
         for (Renderable renderable : ((ScreenAccessor) this).ysm$getRenderables()) {
             if (!(renderable instanceof ISpecialWidget)) {
                 renderable.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
@@ -403,7 +425,7 @@ public class AnimationRouletteScreen extends Screen {
     private void executeExpression(String str, @Nullable Consumer<String> consumer) {
         try {
             if (consumer == null) {
-                ClientModelSettings.execute(this.animatableModel, str);
+                ClientModelSettings.applyControl(this.animatableModel, str);
             } else {
                 this.animatableModel.executeExpression(GeckoLibCache.parseSimpleExpression(str), true, false, consumer);
             }

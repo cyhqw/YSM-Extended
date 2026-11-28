@@ -44,7 +44,7 @@ public final class FirstPersonHeadVisibility implements AutoCloseable {
 
         // Other body-view mods need not expose FirstPersonAPI. AnimationEvent's
         // first-person flag also describes async/world evaluation, so do not use it here.
-        return minecraft.options.getCameraType().isFirstPerson() || FirstPersonCompat.isFirstPersonActive();
+        return !com.elfmcys.yesstevemodel.client.wheel.WheelCamera.showingBody() && (minecraft.options.getCameraType().isFirstPerson() || FirstPersonCompat.isFirstPersonActive());
     }
 
     public static FirstPersonHeadVisibility hide(AnimatableEntity<?> animatable, AnimatedGeoModel model,

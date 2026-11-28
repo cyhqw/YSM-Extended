@@ -6,6 +6,8 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.elfmcys.yesstevemodel.client.wheel.WheelPreset;
+import java.util.List;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -27,6 +29,7 @@ final class ClientProfileStore {
     private static final long SAVE_INTERVAL_NANOS = 1_000_000_000L;
     private final Path root;
     private final Map<String, Map<String, Float>> models = new HashMap<>();
+    private final Map<String, List<WheelPreset>> wheels = new HashMap<>();
     private String scope;
     private String context;
     private Path file;
@@ -58,6 +61,12 @@ final class ClientProfileStore {
             if (existing) {
                 forceDisabled = bool(json, "force_disabled");
                 animationLocked = bool(json, "animation_locked");
+                if (json.get("quick_wheels") instanceof JsonObject layouts) {
+                    layouts.entrySet().forEach(entry -> {
+                        try { wheels.put(entry.getKey(), List.of(GSON.fromJson(entry.getValue(), WheelPreset[].class))); }
+                        catch (RuntimeException error) { YesSteveModel.LOGGER.warn("Invalid quick wheel for {}", entry.getKey(), error); }
+                    });
+                }
                 if (json.has("models")) {
                     for (var model : json.getAsJsonObject("models").entrySet()) {
                         Map<String, Float> values = new HashMap<>();
@@ -90,6 +99,15 @@ final class ClientProfileStore {
         file = null;
         forceDisabled = animationLocked = dirty = preserveOriginal = false;
         models.clear();
+        wheels.clear();
+    }
+
+    synchronized List<WheelPreset> wheel(String model) { return wheels.get(model); }
+
+    synchronized void saveWheel(String expectedContext, String model, List<WheelPreset> slots) {
+        if (context == null || !context.equals(expectedContext)) return;
+        if (slots == null) wheels.remove(model); else wheels.put(model, List.copyOf(slots));
+        dirty = true;
     }
 
     synchronized String contextKey() { return context; }
@@ -159,6 +177,7 @@ final class ClientProfileStore {
             json.addProperty("force_disabled", forceDisabled);
             json.addProperty("animation_locked", animationLocked);
             json.add("models", GSON.toJsonTree(models));
+            if (!wheels.isEmpty()) json.add("quick_wheels", GSON.toJsonTree(wheels));
             temporary = Files.createTempFile(file.getParent(), file.getFileName().toString(), ".tmp");
             Files.writeString(temporary, GSON.toJson(json), StandardCharsets.UTF_8);
             try {

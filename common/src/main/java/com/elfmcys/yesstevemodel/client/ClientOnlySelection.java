@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
+import com.elfmcys.yesstevemodel.client.wheel.WheelPreset;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
@@ -10,6 +11,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import java.net.InetSocketAddress;
 import java.nio.file.Path;
 import java.util.Locale;
+import java.util.List;
 import java.util.Map;
 
 /** Connection-scoped, local-only player preferences. */
@@ -48,6 +50,10 @@ public final class ClientOnlySelection {
     public static void tick() { Holder.STORE.tick(); }
     public static void flush() { Holder.STORE.flush(); }
     public static String contextKey() { return Holder.STORE.contextKey(); }
+    public static List<WheelPreset> wheel(String model) { return Holder.STORE.wheel(model); }
+    public static void saveWheel(String context, String model, List<WheelPreset> slots) {
+        Holder.STORE.saveWheel(context, model, slots);
+    }
     public static void save(String model, String texture) { Holder.STORE.saveSelection(model, texture); }
     public static String getModelId() { return Holder.STORE.getModelId(); }
     public static String getTextureId() { return Holder.STORE.getTextureId(); }

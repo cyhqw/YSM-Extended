@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.mixin.client;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.client.wheel.RouletteSessionController;
 import com.elfmcys.yesstevemodel.gpu.BlurStack;
 import com.elfmcys.yesstevemodel.gpu.GpuCapability;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -19,6 +20,7 @@ public abstract class ScreenBackgroundBlurMixin {
     private void ysm$blurScreenBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
                                           float partialTick, CallbackInfo ci) {
         if (!this.getClass().getName().startsWith("com.elfmcys.yesstevemodel.")
+                || RouletteSessionController.keepsWorldSharp((Screen)(Object)this)
                 || GeneralConfig.BLUR_GUI == null
                 || !GeneralConfig.BLUR_GUI.get() || !GpuCapability.isAvailable()) {
             return;

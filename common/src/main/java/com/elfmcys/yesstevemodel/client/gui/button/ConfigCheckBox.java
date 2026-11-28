@@ -13,6 +13,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.locale.Language;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.resources.Identifier;
 
 
@@ -26,6 +29,8 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
     private final Consumer<Boolean> consumer2;
 
     private final Component component2;
+    private int labelWidth = -1;
+    private FormattedCharSequence displayLabel;
 
     private boolean isStateTriggered;
 
@@ -41,8 +46,24 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
     }
 
     public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), this.isStateTriggered ? 128 : 0, isHoveredOrFocused() ? 12 : 0, 12, 12, 256, 256);
-        guiGraphics.text(Minecraft.getInstance().font, this.component2, getX() + 14, getY() + 2, -1, false);
+        int tint = Math.round(alpha * 255) << 24 | (active ? 0xFFFFFF : disabledTextColor());
+        drawIndicator(guiGraphics, isStateTriggered, tint);
+        var font = Minecraft.getInstance().font;
+        int available = Math.max(1, getWidth() - 16);
+        if (available != labelWidth) {
+            labelWidth = available;
+            var lines = font.splitIgnoringLanguage(component2, available);
+            FormattedText label = lines.isEmpty() ? FormattedText.EMPTY : lines.getFirst();
+            if (lines.size() > 1) label = FormattedText.composite(font.substrByWidth(label, Math.max(0, available - font.width("…"))), Component.literal("…"));
+            displayLabel = Language.getInstance().getVisualOrder(label);
+        }
+        guiGraphics.text(font, displayLabel, getX() + 14, getY() + 2, tint, false);
+    }
+
+    protected int disabledTextColor() { return 0xA1ABAF; }
+
+    protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {
+        graphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), checked ? 128 : 0, isHoveredOrFocused() ? 12 : 0, 12, 12, 256, 256, tint);
     }
 
     public void onPress(InputWithModifiers input) {

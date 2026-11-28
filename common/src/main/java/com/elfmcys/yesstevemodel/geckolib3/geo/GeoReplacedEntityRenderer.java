@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.capability.VehicleCapability;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
+import com.elfmcys.yesstevemodel.client.wheel.WheelCamera;
 import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewOptions;
@@ -119,8 +120,9 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         boolean livePose = preview == null || !preview.overridesPose();
         if (preview != null) applyPreview(state, preview);
         if (normalizeScale) normalizePreviewScale(state);
+        var heldLook = state.fireRenderEvents && !state.disableCulling ? WheelCamera.heldLook(entity, partialTick) : null;
         AnimationEvent<?> event = animatable.processAnimationImpl(partialTick,
-                ModelPreviewRenderer.isFirstPersonOnRenderThread(), livePose ? null : data -> {
+                ModelPreviewRenderer.isFirstPersonOnRenderThread(), livePose ? heldLook : data -> {
                     data.lerpBodyRot = preview.bodyYaw();
                     data.rawNetHeadYaw = preview.headYaw() - preview.bodyYaw();
                     data.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(data.rawNetHeadYaw), -85.0f, 85.0f);
@@ -138,7 +140,7 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         // YSM owns death/spin animation; never temporarily mutate the live entity.
         state.deathTime = 0;
         state.isAutoSpinAttack = false;
-        if (livePose && entity.onClimbable()) {
+        if (livePose && heldLook == null && entity.onClimbable()) {
             entity.getLastClimbablePos().flatMap(pos -> entity.level().getBlockState(pos)
                     .getOptionalValue(HorizontalDirectionalBlock.FACING))
                     .ifPresent(facing -> state.bodyRot = facing.getOpposite().get2DDataValue() * 90);

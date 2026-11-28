@@ -8,6 +8,7 @@
     "defaultRequire": 1
   },
   "client": [
+    "client.WheelKeyboardMixin", "client.WheelMouseMixin", "client.WheelCameraMixin",
     "client.AvatarRendererHandMixin", "client.FirstPersonGameRendererMixin", "client.FirstPersonItemInHandRendererMixin", "client.GameRendererAccessor",
     "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.EntityRenderDispatcherMixin", "client.EntityWalkDistanceMixin",
     "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",

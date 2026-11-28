@@ -57,6 +57,9 @@ public class GeneralConfig {
 
     public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
+    public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
+    public static ModConfigSpec.BooleanValue WHEEL_REDUCE_MOTION;
+
     public static boolean canDisableModel(String id) {
         return id != null && !id.isBlank() && !"default".equals(id);
     }
@@ -134,6 +137,8 @@ public class GeneralConfig {
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
+        WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
+        WHEEL_REDUCE_MOTION = builder.define("WheelReduceMotion", false);
         builder.comment("The amount of volume when the animation is played.");
         SOUND_VOLUME = builder.defineInRange("SoundVolume", 100.0d, 0.0d, 100.0d);
         builder.comment("Whether to display model ID first in the model selection screen, instead of the model name filled in by the model author.");

@@ -12,13 +12,13 @@ import com.elfmcys.yesstevemodel.compat.oculus.OculusCompat;
 public final class CameraUtil {    public static int getCameraType(IContext<? extends Entity> IContext) {
         if (IContext.entity() == Minecraft.getInstance().player && ModelPreviewRenderer.isFirstPerson()
                 && !OculusCompat.isRenderingShadowPass()) {
-            return IContext.mc().options.getCameraType().ordinal();
+            return com.elfmcys.yesstevemodel.client.wheel.WheelCamera.effective(IContext.mc().options.getCameraType()).ordinal();
         }
         return CameraType.THIRD_PERSON_FRONT.ordinal();
     }
 
     public static boolean isFirstPerson(AnimatableEntity<? extends Entity> animatableEntity) {
-        return animatableEntity.getEntity() == Minecraft.getInstance().player && ModelPreviewRenderer.isFirstPerson() && !OculusCompat.isRenderingShadowPass() && Minecraft.getInstance().options.getCameraType().ordinal() == CameraType.FIRST_PERSON.ordinal();
+        return animatableEntity.getEntity() == Minecraft.getInstance().player && ModelPreviewRenderer.isFirstPerson() && !OculusCompat.isRenderingShadowPass() && com.elfmcys.yesstevemodel.client.wheel.WheelCamera.effective(Minecraft.getInstance().options.getCameraType()).isFirstPerson();
     }
 
     public static boolean isThirdPerson(IContext<? extends Entity> IContext) {
