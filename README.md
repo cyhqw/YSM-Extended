@@ -2,7 +2,7 @@
 
 **Minecraft 26.2** 的 YSM 模组移植，支持 **Fabric / NeoForge**。基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护。
 
-**当前为开发版本，不保证稳定性。** 详见[发布检查](PUBLISHING.md)。
+**当前为开发版本，不保证稳定性。** 仓库公开须经所有者确认。在完成依赖再分发许可核对和 Fabric、NeoForge 的游戏内验证前，请勿发布构建产物。依赖的许可和对应源码要求见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 移植任务基本完成，支持 Vulkan 渲染。
 
@@ -19,14 +19,19 @@
 | Architectury API | `21.1.12` |
 | Forge Config API Port | `26.2.1` |
 
-```powershell
-.\gradlew.bat :common:test :fabric:test :neoforge:test stageRelease
-python scripts/check-repository.py
+使用 JDK 25 或更高版本，在仓库根目录运行 Gradle Wrapper：
+
+```sh
+./gradlew stageRelease
 ```
+
+Windows PowerShell 使用 `.\gradlew.bat stageRelease`。Fabric 和 NeoForge 的 JAR 均输出到 `dist/`。默认构建在受支持的主机上需要 Rust 工具链；如只需 Java 后端，可加 `-PmodelCpuNative=false`。工具链版本及原生库打包说明见[原生后端文档](native/README.md)。
 
 ## 安装与配置
 
 与官方版 YSM 一致。
+
+部分模组联动尚未适配 Minecraft 26.2，详见[暂停的模组联动](docs/DEFERRED-COMPATIBILITY.md)。
 
 **动作轮盘（默认 Z，可改键）**：短按并松开，在右侧打开动作轮盘并切到展示镜头。左键或 `1–8` 选择，滚轮翻页；动作内侧的齿轮打开对应模型配置。播放动作、再按轮盘键或按 `Esc` 都会退出并恢复原视角。
 
@@ -36,11 +41,11 @@ python scripts/check-repository.py
 
 两种轮盘都保持角色和世界背景清晰，不需要关闭其他界面的背景模糊。
 
-**客户端配置、模型信息和动作预览**默认以居中的白色半透明面板显示，游戏背景虚化，模型、材质和作者头像保持清晰并保留原色。在「客户端配置 → 基础」可分别调整：
+**客户端配置、模型信息和动作预览**默认以居中的深色半透明面板显示，游戏背景虚化，模型、材质和作者头像保持清晰并保留原色。在「客户端配置 → 基础」可分别调整：
 
-- **白色面板**：默认开启，关闭后使用深色。两种配色都支持半透明。
+- **白色面板**：默认关闭，开启后使用白色。两种配色都支持半透明；升级时保留已保存的选择。
 - **面板透明度**：默认 55%，可在 0%（不透明）到 70% 之间调节。数值越高，透出的游戏画面越明显，文字和模型预览不会跟着变淡。
-- **GUI 背景模糊**：关闭后保留半透明效果，背景不再虚化。
+- **GUI 背景模糊**：模型选择、设置和预览界面统一使用 Minecraft 的菜单背景模糊，强度跟随游戏设置。关闭此开关或将游戏的菜单背景模糊设为 0，世界背景会保持清晰，不改变面板透明度。
 - **面板显示模式**：选择「窗口」或「全屏」，不改变 Minecraft 自身的全屏设置。
 
 点击「应用」即可查看效果，无需重启。

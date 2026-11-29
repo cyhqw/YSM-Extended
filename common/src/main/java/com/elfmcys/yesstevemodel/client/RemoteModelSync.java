@@ -5,6 +5,7 @@ import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.model.cache.*;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
+import com.elfmcys.yesstevemodel.network.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.C2SModelSyncPayload;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
@@ -235,18 +236,15 @@ final class RemoteModelSync {
             lastInstallation = lastIndexSave = System.nanoTime();
             int defaults = 0; Set<String> ids = new HashSet<>();
             for (int i = 0; i < count; i++) {
-                UUID hash = new UUID(buffer.readVarLong(), buffer.readVarLong());
-                String contentId = buffer.readString();
-                if (!contentId.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid model content fingerprint");
-                String id = buffer.readString();
+                ModelCatalogEntry entry = ModelCatalogEntry.read(buffer, NetworkHandler.serverSupportsModelSyncFragments());
+                String id = entry.id();
                 setProgress("Catalog: reading model entry " + (i + 1) + "/" + count, id, "Java");
-                boolean authorized = buffer.readVarInt() == 1; buffer.readVarInt(); int format = buffer.readVarInt();
                 if (!ids.add(id)) throw new IllegalArgumentException("Duplicate remote model ID");
                 if ("default".equals(id)) { pending--; defaults++; continue; }
-                RemoteModel model = new RemoteModel(hash, contentId, id, authorized, format);
-                RemoteModel existing = models.putIfAbsent(hash, model);
+                RemoteModel model = new RemoteModel(entry.hash(), entry.legacyFingerprint(), id, entry.authorized(), entry.format());
+                RemoteModel existing = models.putIfAbsent(entry.hash(), model);
                 if (existing != null) {
-                    if (existing.format != format || !existing.contentId.equals(contentId)) throw new IllegalArgumentException("Conflicting model identity");
+                    if (existing.format != model.format || !Objects.equals(existing.contentId, model.contentId)) throw new IllegalArgumentException("Conflicting model identity");
                     existing.aliases.add(model);
                 }
             }

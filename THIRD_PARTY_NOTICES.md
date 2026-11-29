@@ -99,8 +99,9 @@ Linux ARM64 and other architectures are not included in this pinned artifact.
 Static WebP and AVIF textures use the native decoder where available and retain
 the ImageIO fallback for animated or unsupported WebP inputs. Both formats are
 read as a static first frame; this change
-does not add animated texture playback. CI still does not publish artifacts;
-the remaining release checks are listed in `PUBLISHING.md`.
+does not add animated texture playback. Do not publish development JARs until
+the dependency redistribution requirements above are met and both Fabric and
+NeoForge have been validated in-game, including native decoding on target platforms.
 
 ## Models
 

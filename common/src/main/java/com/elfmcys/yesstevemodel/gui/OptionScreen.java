@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.gui;
 
+import com.elfmcys.yesstevemodel.client.gui.ModelMenuScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 
 import com.elfmcys.yesstevemodel.client.gui.ScreenRenderHelper;
@@ -21,7 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-public abstract class OptionScreen extends Screen {
+public abstract class OptionScreen extends ModelMenuScreen {
     @Nullable
     protected final Screen parentScreen;
     protected final List<OptionGroup> groups = new ArrayList<>();
@@ -276,6 +277,7 @@ public abstract class OptionScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        extractBlurredBackground(graphics);
     }
 
     @Override

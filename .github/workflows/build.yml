@@ -80,7 +80,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
-      - run: python scripts/check-repository.py
+      - name: Reject tracked files covered by .gitignore
+        run: |
+          ignored=$(git ls-files --cached --ignored --exclude-per-directory=.gitignore)
+          if [ -n "$ignored" ]; then
+            printf 'Remove these files from the Git index:\n%s\n' "$ignored"
+            exit 1
+          fi
+      - run: python .github/scripts/check-repository.py
       - uses: gradle/actions/setup-gradle@v4
       - uses: actions/download-artifact@v4
         with:

@@ -23,7 +23,6 @@ public final class YesSteveModelNeoForgeClient {
 
     public static void register(IEventBus modBus) {
         CustomEntityTranslucentRenderType.registerPipelines();
-        com.elfmcys.yesstevemodel.gpu.BlurShader.registerPipelines();
         modBus.addListener(YesSteveModelNeoForgeClient::registerGuiLayers);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::registerClientCommands);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::clientTick);

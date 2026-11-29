@@ -15,8 +15,6 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.apache.commons.lang3.StringUtils;
-import com.elfmcys.yesstevemodel.gpu.BlurStack;
-import com.elfmcys.yesstevemodel.gpu.GpuCapability;
 import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
 
 import java.util.*;
@@ -319,14 +317,7 @@ public class SearchSuggestions {
         int height = Math.max(1, Math.round(fullHeight * openDisplay));
 
         guiGraphics.nextStratum();
-
-        boolean blurred = GeneralConfig.BLUR_GUI.get() && GpuCapability.isAvailable();
-        if (blurred) {
-            BlurStack.pushBlur(left, top, width, height, 3.0f, 16.0f, 0xFF4F4F4F);
-            BlurStack.flush(guiGraphics);
-        }
-
-        guiGraphics.fill(left, top, left + width, top + height, blurred ? 0x99000000 : 0xE6100010);
+        guiGraphics.fill(left, top, left + width, top + height, 0xE6100010);
 
         guiGraphics.enableScissor(left, top, left + width, top + height);
         float selectionY = top + (selectionDisplay - scrollDisplay) * 12;

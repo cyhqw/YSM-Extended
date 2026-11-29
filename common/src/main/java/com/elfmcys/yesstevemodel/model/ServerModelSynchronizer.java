@@ -6,6 +6,7 @@ import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.mixin.ServerCommonPacketListenerImplAccessor;
 import com.elfmcys.yesstevemodel.model.ServerModelManager.ServerPackData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelData;
+import com.elfmcys.yesstevemodel.network.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.S2CModelSyncPayload;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
@@ -193,15 +194,8 @@ final class ServerModelSynchronizer {
 
             outBuf.writeVarInt(state.allowedModels.size());
             for (ServerModelData model : state.allowedModels) {
-                String sha256 = model.getLoadedModelData().getModelHash();
-                long[] hashes = YsmCrypt.calculateModelHashes(sha256, state.catalog.serverKey());
-                outBuf.writeVarLong(hashes[0]);
-                outBuf.writeVarLong(hashes[1]);
-                outBuf.writeString(model.getLoadedModelData().getModelHash());
-                outBuf.writeString(model.getModelId());
-                outBuf.writeVarInt(model.isAuth() ? 1 : 0);
-                outBuf.writeVarInt(model.isCustomSkinModel() ? 1 : 0);
-                outBuf.writeVarInt(32); // format
+                long[] hashes = YsmCrypt.calculateModelHashes(model.getLoadedModelData().getModelHash(), state.catalog.serverKey());
+                ModelCatalogEntry.write(outBuf, hashes[0], hashes[1], model.getModelId(), model.isAuth(), model.isCustomSkinModel(), 32);
             }
 
             Collection<ServerPackData> visiblePacks = shouldHideModelsFrom(uuid) ? List.of() : state.catalog.packs();

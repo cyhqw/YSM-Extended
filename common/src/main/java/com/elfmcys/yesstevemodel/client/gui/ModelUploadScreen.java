@@ -15,7 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-public class ModelUploadScreen extends Screen implements ModelUploadSession.Listener {
+public class ModelUploadScreen extends ModelMenuScreen implements ModelUploadSession.Listener {
     private final Screen parentScreen;
     private long lastFlashTime = 0L;
     private String error = "";

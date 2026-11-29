@@ -114,9 +114,6 @@ public final class RouletteSessionController {
     }
     static void showChild(Screen screen) { child = screen; Minecraft.getInstance().gui.setScreen(screen); }
     static boolean owns(Screen screen) { return screen != null && wheel != null && (screen == wheel || screen == child); }
-    public static boolean keepsWorldSharp(Screen screen) {
-        return owns(screen) || screen instanceof com.elfmcys.yesstevemodel.client.gui.AnimationRouletteScreen;
-    }
     public static void close() {
         var client = Minecraft.getInstance();
         boolean dismiss = owns(client.gui.screen());

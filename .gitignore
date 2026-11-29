@@ -9,6 +9,7 @@ bin/
 gen/
 /target/
 /native/target/
+/native/staged/
 /dist/
 .gradle-user-home/
 .gradletasknamecache
@@ -31,13 +32,8 @@ gradle-app.setting
 *.dll
 *.so
 *.dylib
-# Wrapper and bundled runtime assets are part of the source distribution.
+# Keep the Wrapper; Gradle and Cargo produce the other build binaries.
 !/gradle/wrapper/gradle-wrapper.jar
-!**/src/main/resources/**/*.jar
-!**/src/main/resources/**/*.zip
-!**/src/main/resources/**/*.dll
-!**/src/main/resources/**/*.so
-!**/src/main/resources/**/*.dylib
 
 # Minecraft development instances, personal worlds and runtime diagnostics
 run/
@@ -60,7 +56,21 @@ replay_pid*
 *.jfr
 *.dmp
 
-# Keep all tests, fixtures, benchmarks and local verification tooling private.
+# Local launchers, work notes and verification tools (shared CI scripts live in .github/).
+/*.ps1
+/build.sh
+/build.bat
+/build.cmd
+/.budget
+/AGENTS.md
+/*_PLAN.md
+/PUBLISHING.md
+/scripts/
+/tools/
+/docs/*
+!/docs/DEFERRED-COMPATIBILITY.md
+
+# Local test suites, fixtures and reports
 test/
 tests/
 **/src/testFixtures/
@@ -68,14 +78,6 @@ tests/
 **/src/gameTest/
 **/src/gametest/
 **/src/jmh/
-/scripts/verification/
-/scripts/verification.gradle
-/scripts/isolated-build.gradle
-/scripts/model-build-benchmark.gradle
-/scripts/benchmark-model-retention.py
-/scripts/check-client-artifacts.ps1
-/scripts/check-compat-api.py
-/scripts/ARTIFACT-CHECKS.md
 coverage/
 .coverage
 .coverage.*
@@ -85,10 +87,6 @@ test-results/
 test-reports/
 playwright-report/
 blob-report/
-docs/
-!docs/
-docs/*
-!docs/DEFERRED-COMPATIBILITY.md
 
 # Never reintroduce quarantined or unlicensed model resources.
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/09_hailuo/
@@ -149,7 +147,6 @@ secrets.properties
 # Backups, editor swap files and scratch directories
 /backups/
 /backup/
-/tools/
 tmp/
 temp/
 *.tmp

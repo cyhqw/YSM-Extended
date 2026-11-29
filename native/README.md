@@ -37,9 +37,6 @@ independent-JVM comparisons (zero forces eligibility, Long.MAX_VALUE selects
 Java source parsing). Geometry and animation transfer tables use bounded Netty
 slices, so their temporary child byte arrays are avoided. JNI input/output arrays
 and final Java object assembly still copy or allocate; this is not zero-copy.
-Use `scripts/benchmark-model-cold-load.py` with a test runtime classpath for fresh
-JVM/application-cache CPU comparisons. It reports sampled heap/direct/budget and
-process RSS peaks; 2 ms samples are lower bounds, and OS file caches stay warm.
 
 The client setting `ModelCpuBackend=auto` tries this library; `java` selects the
 existing Java implementation. Unsupported hosts, missing libraries and ABI

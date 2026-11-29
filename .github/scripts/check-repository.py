@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BUILTIN = ROOT / "common/src/main/resources/assets/yes_steve_model/builtin"
 LICENSES = {"CC 0": "CC0-1.0", "CC BY-NC-SA 4.0": "CC-BY-NC-SA-4.0"}
 

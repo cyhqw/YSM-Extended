@@ -5,11 +5,10 @@ import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 
-public class OpenModelFolderScreen extends Screen {
+public class OpenModelFolderScreen extends ModelMenuScreen {
 
     private final PlayerModelScreen parentScreen;
 

@@ -5,11 +5,10 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 
-public class DownloadScreen extends Screen {
+public class DownloadScreen extends ModelMenuScreen {
 
     private final PlayerModelScreen parentScreen;
 

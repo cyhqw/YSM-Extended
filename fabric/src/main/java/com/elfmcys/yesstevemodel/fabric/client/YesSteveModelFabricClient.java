@@ -20,7 +20,6 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         CustomEntityTranslucentRenderType.registerPipelines();
-        com.elfmcys.yesstevemodel.gpu.BlurShader.registerPipelines();
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ClientCommands.register(
                 dispatcher,
                 (source, message) -> source.sendFeedback(message),

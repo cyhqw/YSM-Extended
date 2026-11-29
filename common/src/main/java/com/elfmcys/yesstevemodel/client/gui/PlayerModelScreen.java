@@ -56,7 +56,7 @@ import org.apache.commons.lang3.StringUtils;
 
 import java.util.*;
 
-public class PlayerModelScreen extends Screen implements IGuiWidget {
+public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
 
     private GalleryStyle galleryStyle;
     private GalleryStyle.Frame frame;

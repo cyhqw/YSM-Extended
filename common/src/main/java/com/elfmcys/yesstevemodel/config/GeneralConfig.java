@@ -22,8 +22,6 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue DISABLE_EXTERNAL_FP_ANIM;
 
-    public static ModConfigSpec.BooleanValue USE_COMPATIBILITY_RENDERER;
-
     public static ModConfigSpec.DoubleValue SOUND_VOLUME;
 
     public static ModConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
@@ -104,8 +102,6 @@ public class GeneralConfig {
         DISABLE_VEHICLE_MODEL = builder.define("DisableVehicleModel", false);
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
-        builder.comment("If rendering errors occur, try turning on this.");
-        USE_COMPATIBILITY_RENDERER = builder.define("UseCompatibilityRenderer", false);
         LAZY_MODEL_LOADING = builder.define("LazyModelLoading", true);
         builder.comment("Model CPU backend: auto prefers Rust on supported platforms; java uses the compatibility path.");
         MODEL_CPU_BACKEND = builder.define("ModelCpuBackend", "auto", value -> "auto".equals(value) || "java".equals(value));
@@ -132,7 +128,7 @@ public class GeneralConfig {
         SEARCH_SUGGESTION_COUNT = builder.defineInRange("SearchSuggestionCount", 8.0d, 1.0d, 30.0d);
         BLUR_GUI = builder.define("BlurGui", true);
         builder.comment("Use white settings, animation preview and model info panels instead of dark panels.");
-        WHITE_PANELS = builder.define("WhitePanels", true);
+        WHITE_PANELS = builder.define("WhitePanels", false);
         builder.comment("Background transparency in percent for both panel colors. Zero makes the panels opaque.");
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
