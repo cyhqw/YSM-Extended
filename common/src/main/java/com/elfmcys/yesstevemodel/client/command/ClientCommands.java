@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.client.command;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.animation.molang.MolangWatchRegistry;
@@ -193,12 +194,14 @@ public final class ClientCommands {
         private int selectModel(CommandContext<S> context, String texture) {
             String id = StringArgumentType.getString(context, "model_id");
             if (Minecraft.getInstance().player == null) return fail(context, "请先进入世界。");
-            var entry = ClientModelManager.getCatalogEntries().get(id);
             var assembly = ClientModelManager.getModelAssemblyMap().get(id);
-            if (entry == null && assembly == null) return fail(context, "没有可用模型：" + id);
+            if ((!ClientModelManager.hasCatalogEntry(id) && assembly == null)
+                    || ClientModelManager.modelState(id) == ModelCatalogEntry.State.FAILED) {
+                return fail(context, "没有可用模型：" + id);
+            }
             if (assembly == null) {
                 ClientModelManager.selectModel(id, "-".equals(texture) ? null : texture);
-                say(context, "Loading requested model: " + id);
+                say(context, "已请求切换模型：" + id);
                 return 1;
             }
             List<String> textures = textures(id);
@@ -215,8 +218,7 @@ public final class ClientCommands {
             }
             ClientOnlySelection.save(id, texture);
             ClientModelManager.applyClientOnlySelection();
-            boolean loading = ClientModelManager.isModelPending(id);
-            say(context, (loading ? "正在加载并切换本地模型：" : "已切换本地模型：") + id + " / " + texture);
+            say(context, "已切换本地模型：" + id + " / " + texture);
             return 1;
         }
 

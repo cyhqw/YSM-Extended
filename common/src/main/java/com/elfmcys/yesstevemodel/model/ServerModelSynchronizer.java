@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.mixin.ServerCommonPacketListenerImplAccessor;
 import com.elfmcys.yesstevemodel.model.ServerModelManager.ServerPackData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelData;
 import com.elfmcys.yesstevemodel.network.ModelCatalogEntry;
+import com.elfmcys.yesstevemodel.network.ModelSyncProtocol;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.S2CModelSyncPayload;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
@@ -28,12 +29,16 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.TimeUnit;
 
 /** Owns the connection-bound handshake and downloads, not the model repository. */
 final class ServerModelSynchronizer {
     private final Map<UUID, PlayerSyncState> syncStates = new ConcurrentHashMap<>();
+    private volatile Catalog latestCatalog;
+    private static final AtomicLong catalogVersions = new AtomicLong();
+    private final AtomicBoolean retiredCatalog = new AtomicBoolean();
     private final SecureRandom theRandom = new SecureRandom();
     private final ModelDownloadScheduler downloads = YSMThreadPool.downloads(
             () -> {
@@ -41,31 +46,39 @@ final class ServerModelSynchronizer {
                 return configured > 0 ? configured : Math.max(2, Runtime.getRuntime().availableProcessors() - 1);
             }, () -> Math.max(1L, ServerConfig.BANDWIDTH_LIMIT.get()) * 131072L);
 
-    record Catalog(byte[] serverKey, Path cacheDirectory, Collection<ServerModelData> models,
-                   Collection<ServerPackData> packs) {
-        Catalog {
-            serverKey = serverKey.clone();
-            models = List.copyOf(models);
-            packs = List.copyOf(packs);
+    record Catalog(long version, byte[] serverKey, Path cacheDirectory, List<ServerModelData> models,
+                   List<ServerPackData> packs, Set<String> cacheNames) {
+        Catalog(byte[] serverKey, Path cacheDirectory, Collection<ServerModelData> models, Collection<ServerPackData> packs) {
+            this(catalogVersions.incrementAndGet(), serverKey.clone(), cacheDirectory, List.copyOf(models), List.copyOf(packs),
+                    models.stream().map(model -> cacheName(model.getLoadedModelData().getModelHash(), serverKey))
+                            .collect(java.util.stream.Collectors.toUnmodifiableSet()));
         }
     }
 
-    static final class PlayerSyncState {
-        final Catalog catalog;
+    static String cacheName(String modelHash, byte[] key) {
+        long[] hash = YsmCrypt.calculateModelHashes(modelHash, key);
+        return cacheName(hash);
+    }
+
+    private static String cacheName(long[] hash) { return "%016x%016x".formatted(hash[0], hash[1]); }
+
+    private static final class PlayerSyncState {
+        final Object sendLock = new Object();
+        final Connection connection;
+        boolean canSwitchCatalog;
+        volatile Catalog catalog;
+        volatile Catalog offered;
         final byte[] clientKey;
         byte[] key1;
         byte[] clientNextKey;
         int step;
-        Connection connection;
-        volatile boolean downloading;
-        final AtomicInteger activeDownloads = new AtomicInteger();
-        volatile long lastActivity = System.nanoTime();
-        List<ServerModelData> allowedModels = new ArrayList<>();
-        final Set<String> requestedHashes = ConcurrentHashMap.newKeySet();
+        final long handshakeDeadline = System.nanoTime() + syncTimeout();
+        Set<String> requestedHashes = ConcurrentHashMap.newKeySet();
 
         // Stable across reconnects so a player's downloaded cache can be reused.
-        PlayerSyncState(UUID uuid, Catalog catalog) {
+        PlayerSyncState(UUID uuid, Connection connection, Catalog catalog) {
             this.catalog = catalog;
+            this.connection = connection;
             try {
                 MessageDigest digest = MessageDigest.getInstance("SHA-512");
                 digest.update(catalog.serverKey());
@@ -87,50 +100,44 @@ final class ServerModelSynchronizer {
     }
 
     private void processSyncPacket(UUID uuid, PlayerSyncState state, byte[] packetBytes) {
-        synchronized (state) {
-            try {
-                state.lastActivity = System.nanoTime();
-
-                if (state.step == 1) {
-                    // 等待Pong
-                    byte[] decrypted = YsmCrypt.decrypt(packetBytes, state.key1);
-                    if (decrypted == null || decrypted.length < 56) return;
-
-                    // 客戶端生成的密鑰
-                    state.clientNextKey = Arrays.copyOfRange(decrypted, decrypted.length - 56, decrypted.length);
-                    byte[] payload = Arrays.copyOfRange(decrypted, 0, decrypted.length - 56);
-
-                    try (YSMByteBuf buf = new YSMByteBuf(Unpooled.wrappedBuffer(payload))) {
-                        buf.skipGarbageHeader();
-                        if (buf.getRawBuf().readByte() != 0x02) return;
-                    }
-
-                    // 發送可用模型
-                    state.step = 2;
-                    sendPacket03(uuid, state);
-                } else if (state.step >= 2) {
-                    byte[] decrypted = YsmCrypt.decrypt(packetBytes, state.key1);
-                    if (decrypted == null) return;
-
-                    try (YSMByteBuf buf = new YSMByteBuf(Unpooled.wrappedBuffer(decrypted))) {
-                        buf.skipGarbageHeader();
-                        int packetType = buf.getRawBuf().readUnsignedByte();
-                        if (packetType == 0x04) {
-                            int numRequests = buf.readVarInt();
-                            if (numRequests < 0 || numRequests > state.allowedModels.size()) return;
-                            List<long[]> requestedHashes = new ArrayList<>();
-                            for (int i = 0; i < numRequests; i++) {
-                                requestedHashes.add(new long[]{buf.readVarLong(), buf.readVarLong()});
-                            }
-                            state.step = 3;
-                            sendPacket05(uuid, state, requestedHashes);
+        try {
+            if (state.step == 0) return;
+            byte[] decrypted = YsmCrypt.decrypt(packetBytes, state.key1);
+            if (state.step == 1) {
+                if (decrypted.length < 56) return;
+                int keyOffset = decrypted.length - 56;
+                try (YSMByteBuf buf = new YSMByteBuf(Unpooled.wrappedBuffer(decrypted, 0, keyOffset))) {
+                    buf.skipGarbageHeader();
+                    var inner = buf.getRawBuf();
+                    if (inner.readUnsignedByte() != 2) return;
+                    state.canSwitchCatalog = NetworkHandler.clientSupportsModelSyncFragments(uuid)
+                            && inner.readableBytes() == 5 && inner.readByte() == 0
+                            && inner.readInt() == ModelSyncProtocol.CATALOG_SWITCH_CAPABILITY;
+                }
+                state.clientNextKey = Arrays.copyOfRange(decrypted, keyOffset, decrypted.length);
+                state.step = 2;
+                sendCatalog(uuid, state, false);
+            } else {
+                try (YSMByteBuf buf = new YSMByteBuf(Unpooled.wrappedBuffer(decrypted))) {
+                    buf.skipGarbageHeader();
+                    int packetType = buf.getRawBuf().readUnsignedByte();
+                    if (packetType == ModelSyncProtocol.CATALOG_ACCEPT) {
+                        acceptCatalog(uuid, state, buf);
+                    } else if (packetType == 4 && state.offered == null) {
+                        int numRequests = buf.readVarInt();
+                        int available = shouldHideModelsFrom(uuid) ? 0 : state.catalog.models().size();
+                        if (numRequests < 0 || numRequests > available || numRequests > buf.getRawBuf().readableBytes() / 2) return;
+                        List<long[]> requestedHashes = new ArrayList<>(numRequests);
+                        for (int i = 0; i < numRequests; i++) {
+                            requestedHashes.add(new long[]{buf.readVarLong(), buf.readVarLong()});
                         }
+                        state.step = 3;
+                        if (!offerLatestCatalog(uuid, state)) sendPacket05(uuid, state, requestedHashes);
                     }
                 }
-            } catch (Exception e) {
-                syncStates.remove(uuid, state);
-                YesSteveModel.LOGGER.warn("[YSM] Rejected sync packet from {}: {}", uuid, e.toString());
             }
+        } catch (Exception e) {
+            YesSteveModel.LOGGER.warn("[YSM] Rejected sync packet from {}: {}", uuid, e.toString());
         }
     }
 
@@ -140,20 +147,22 @@ final class ServerModelSynchronizer {
 
     void beginSynchronization(Collection<ServerPlayer> players, Catalog catalog) {
         // Called on the server thread: retain this exact connection across queued work and reconnects.
+        latestCatalog = catalog;
         for (ServerPlayer player : players) {
             if (!NetworkHandler.isPlayerConnected(player)) continue;
             UUID uuid = player.getUUID();
-            PlayerSyncState state = new PlayerSyncState(uuid, catalog);
-            state.connection = ((ServerCommonPacketListenerImplAccessor) player.connection).ysm$getConnection();
-            if (!shouldHideModelsFrom(uuid)) state.allowedModels.addAll(catalog.models());
+            Connection connection = ((ServerCommonPacketListenerImplAccessor) player.connection).ysm$getConnection();
+            PlayerSyncState existing = syncStates.get(uuid);
+            if (existing != null && existing.connection == connection) {
+                YSMThreadPool.submitSync(() -> offerLatestCatalog(uuid, existing));
+                continue;
+            }
+            PlayerSyncState state = new PlayerSyncState(uuid, connection, catalog);
             syncStates.put(uuid, state);
             YSMThreadPool.submitSync(() -> {
                 if (syncStates.get(uuid) != state || !NetworkHandler.isConnectionValid(state.connection)) return;
                 try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
-                    int garbageLen = 16 + theRandom.nextInt(48);
-                    byte[] garbage = new byte[garbageLen];
-                    theRandom.nextBytes(garbage);
-                    outBuf.writeGarbageHeader(garbageLen, garbage);
+                    writeHeader(outBuf);
                     outBuf.writeByte((byte) 0x01);
                     YsmCrypt.EncryptedPacket result = YsmCrypt.encrypt(outBuf.toArray(), YsmCrypt.publicKey, true);
                     state.key1 = result.nextKey();
@@ -167,6 +176,54 @@ final class ServerModelSynchronizer {
         }
     }
 
+    private boolean offerLatestCatalog(UUID uuid, PlayerSyncState state) {
+        Catalog next = latestCatalog;
+        if (!state.canSwitchCatalog || state.step != 3 || state.offered != null || next == null
+                || next == state.catalog || !isValidState(uuid, state)) return false;
+        try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
+            writeHeader(output);
+            output.writeVarInt(ModelSyncProtocol.CATALOG_OFFER);
+            output.writeVarLong(next.version());
+            byte[] packet = YsmCrypt.encrypt(output.toArray(), state.key1, false).data();
+            // The offer is the last packet of the previous catalog. Download workers share this lock.
+            synchronized (state.sendLock) {
+                state.offered = next;
+                return sendModelData(uuid, state, packet);
+            }
+        } catch (Exception error) {
+            YesSteveModel.LOGGER.warn("[YSM] Could not offer a new catalog to {}", uuid, error);
+            return false;
+        }
+    }
+
+    private void acceptCatalog(UUID uuid, PlayerSyncState state, YSMByteBuf input) {
+        Catalog next = state.offered;
+        if (next == null || input.readVarLong() != next.version() || input.getRawBuf().isReadable()) return;
+        synchronized (state.sendLock) {
+            state.catalog = next;
+            state.requestedHashes = ConcurrentHashMap.newKeySet();
+            state.step = 2;
+            state.offered = null;
+        }
+        retiredCatalog.set(true);
+        sendCatalog(uuid, state, true);
+    }
+
+    boolean takeRetiredCatalog() { return retiredCatalog.getAndSet(false); }
+
+    Set<String> activeCacheNames() {
+        Set<Catalog> catalogs = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (PlayerSyncState state : syncStates.values()) {
+            synchronized (state.sendLock) {
+                catalogs.add(state.catalog);
+                if (state.offered != null) catalogs.add(state.offered);
+            }
+        }
+        Set<String> names = new HashSet<>();
+        catalogs.forEach(catalog -> names.addAll(catalog.cacheNames()));
+        return names;
+    }
+
     public static boolean isClientOnlyHost() {
         if (PlatformAPI.isServer()) {
             return false;
@@ -178,27 +235,26 @@ final class ServerModelSynchronizer {
         return isClientOnlyHost() && !ClientOnlyHostBridge.isLocalHost(uuid);
     }
 
-    private void sendPacket03(UUID uuid, PlayerSyncState state) {
-        int garbageLen = 16 + theRandom.nextInt(48);
-        byte[] garbage = new byte[garbageLen];
-        theRandom.nextBytes(garbage);
-
+    private void sendCatalog(UUID uuid, PlayerSyncState state, boolean update) {
         try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
-            outBuf.writeGarbageHeader(garbageLen, garbage);
+            writeHeader(outBuf);
 
-            outBuf.writeVarInt(3); // Type
+            outBuf.writeVarInt(update ? ModelSyncProtocol.CATALOG_UPDATE : 3);
+            if (update) outBuf.writeVarLong(state.catalog.version());
             outBuf.writeVarLong(0L); // 這個決定了cache資料夾的名稱
 
             outBuf.getRawBuf().writeBytes(state.catalog.serverKey());
             outBuf.getRawBuf().writeBytes(state.clientKey);
 
-            outBuf.writeVarInt(state.allowedModels.size());
-            for (ServerModelData model : state.allowedModels) {
+            boolean hidden = shouldHideModelsFrom(uuid);
+            List<ServerModelData> allowed = hidden ? List.of() : state.catalog.models();
+            outBuf.writeVarInt(allowed.size());
+            for (ServerModelData model : allowed) {
                 long[] hashes = YsmCrypt.calculateModelHashes(model.getLoadedModelData().getModelHash(), state.catalog.serverKey());
                 ModelCatalogEntry.write(outBuf, hashes[0], hashes[1], model.getModelId(), model.isAuth(), model.isCustomSkinModel(), 32);
             }
 
-            Collection<ServerPackData> visiblePacks = shouldHideModelsFrom(uuid) ? List.of() : state.catalog.packs();
+            Collection<ServerPackData> visiblePacks = hidden ? List.of() : state.catalog.packs();
             outBuf.writeVarInt(visiblePacks.size());
             for (ServerPackData pack : visiblePacks) {
                 outBuf.writeString(pack.folderPath);
@@ -233,7 +289,7 @@ final class ServerModelSynchronizer {
 
             outBuf.writeVarInt(0);  // \0
 
-            YsmCrypt.EncryptedPacket result = YsmCrypt.encrypt(outBuf.toArray(), state.clientNextKey, false);
+            YsmCrypt.EncryptedPacket result = YsmCrypt.encrypt(outBuf.toArray(), update ? state.key1 : state.clientNextKey, false);
             sendModelData(uuid, state, result.data());
         } catch (Exception e) {
             throw new RuntimeException(e);
@@ -241,117 +297,134 @@ final class ServerModelSynchronizer {
     }
 
     private void sendPacket05(UUID uuid, PlayerSyncState state, List<long[]> requestedHashes) {
-        if (shouldHideModelsFrom(uuid)) return;
-        Set<String> allowedHashes = new HashSet<>();
-        for (ServerModelData model : state.allowedModels) {
-            long[] hash = YsmCrypt.calculateModelHashes(model.getLoadedModelData().getModelHash(), state.catalog.serverKey());
-            allowedHashes.add(String.format("%016x%016x", hash[0], hash[1]));
-        }
+        if (requestedHashes.isEmpty() || shouldHideModelsFrom(uuid)) return;
+        Catalog catalog = state.catalog;
+        Set<String> reservations = state.requestedHashes;
         List<long[]> requested = new ArrayList<>();
         for (long[] hash : requestedHashes) {
-            String key = String.format("%016x%016x", hash[0], hash[1]);
-            if (allowedHashes.contains(key) && state.requestedHashes.add(key)) requested.add(hash);
+            String key = cacheName(hash);
+            if (catalog.cacheNames().contains(key) && reservations.add(key)) requested.add(hash);
         }
         if (requested.isEmpty()) return;
-        state.downloading = true;
-        state.activeDownloads.incrementAndGet();
         downloads.submit(new ModelDownloadScheduler.Transfer() {
             int modelIndex;
             int totalSize;
             int offset;
             int chunkSize;
             Path file;
-            boolean settled;
+            boolean lastChunk;
+            long deadline = System.nanoTime() + syncTimeout();
 
-            void settle() {
-                if (!settled) {
-                    settled = true;
-                    state.downloading = state.activeDownloads.decrementAndGet() > 0;
-                }
+            @Override
+            public boolean bandwidthLimited() {
+                return !state.connection.isMemoryConnection();
+            }
+
+            void releaseRemaining() {
+                while (modelIndex < requested.size()) reservations.remove(cacheName(requested.get(modelIndex++)));
             }
 
             @Override
             public boolean isValid() {
-                return syncStates.get(uuid) == state && NetworkHandler.isConnectionValid(state.connection);
+                return state.catalog == catalog && state.offered == null && isValidState(uuid, state);
             }
+
+            private boolean timedOut() { return System.nanoTime() - deadline >= 0; }
 
             @Override
             public byte[] prepareNext() throws Exception {
-                while (file == null || offset == totalSize) {
-                    if (file != null) modelIndex++;
-                    file = null;
-                    if (modelIndex >= requested.size()) {
-                        settle();
-                        return null;
-                    }
-                    long[] hash = requested.get(modelIndex);
-                    Path next = state.catalog.cacheDirectory().resolve(String.format("%016x%016x", hash[0], hash[1]));
-                    if (!Files.isRegularFile(next)) {
-                        modelIndex++;
-                        return unavailableModelPacket(hash, state.key1);
-                    }
-                    long size = Files.size(next);
-                    if (size <= 0 || size > Integer.MAX_VALUE) throw new IOException("Model cache size outside wire limits: " + size);
-                    totalSize = (int) size;
-                    long chunkCount = (size + 30719L) / 30720L;
-                    chunkSize = (int) ((size + chunkCount - 1L) / chunkCount);
-                    offset = 0;
-                    file = next;
-                }
-                int length = Math.min(chunkSize, totalSize - offset);
-                byte[] chunk = new byte[length];
-                try (FileChannel input = FileChannel.open(file, StandardOpenOption.READ)) {
-                    if (input.size() != totalSize) throw new IOException("Model cache changed during transfer");
-                    ByteBuffer target = ByteBuffer.wrap(chunk);
-                    while (target.hasRemaining()) {
-                        int read = input.read(target, offset + target.position());
-                        if (read < 0) throw new IOException("Truncated model cache");
-                    }
-                }
+                if (modelIndex >= requested.size()) return null;
                 long[] hash = requested.get(modelIndex);
-                int garbageLen = 16 + theRandom.nextInt(48);
-                byte[] garbage = new byte[garbageLen];
-                theRandom.nextBytes(garbage);
-                try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
-                    outBuf.writeGarbageHeader(garbageLen, garbage);
-                    outBuf.writeVarInt(5);
-                    outBuf.writeVarLong(hash[0]);
-                    outBuf.writeVarLong(hash[1]);
-                    outBuf.writeVarInt(totalSize);
-                    outBuf.writeVarInt(offset);
-                    outBuf.writeVarInt(length);
-                    outBuf.getRawBuf().writeBytes(chunk);
-                    byte[] packet = YsmCrypt.encrypt(outBuf.toArray(), state.key1, false).data();
-                    offset += length;
-                    return packet;
+                try {
+                    if (timedOut()) throw new IOException("Model download timed out");
+                    if (file == null) {
+                        file = catalog.cacheDirectory().resolve(cacheName(hash));
+                        long size = Files.size(file);
+                        if (size <= 0 || size > Integer.MAX_VALUE) throw new IOException("Model cache size outside wire limits: " + size);
+                        totalSize = (int) size;
+                        long chunkCount = (size + 30719L) / 30720L;
+                        chunkSize = (int) ((size + chunkCount - 1L) / chunkCount);
+                        offset = 0;
+                    }
+                    int length = Math.min(chunkSize, totalSize - offset);
+                    byte[] chunk = new byte[length];
+                    try (FileChannel input = FileChannel.open(file, StandardOpenOption.READ)) {
+                        if (input.size() != totalSize) throw new IOException("Model cache changed during transfer");
+                        ByteBuffer target = ByteBuffer.wrap(chunk);
+                        while (target.hasRemaining()) {
+                            int read = input.read(target, offset + target.position());
+                            if (read < 0) throw new IOException("Truncated model cache");
+                        }
+                    }
+                    try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
+                        writeHeader(outBuf);
+                        outBuf.writeVarInt(5);
+                        outBuf.writeVarLong(hash[0]);
+                        outBuf.writeVarLong(hash[1]);
+                        outBuf.writeVarInt(totalSize);
+                        outBuf.writeVarInt(offset);
+                        outBuf.writeVarInt(length);
+                        outBuf.getRawBuf().writeBytes(chunk);
+                        byte[] packet = YsmCrypt.encrypt(outBuf.toArray(), state.key1, false).data();
+                        offset += length;
+                        lastChunk = offset == totalSize;
+                        return packet;
+                    }
+                } catch (IOException error) {
+                    YesSteveModel.LOGGER.warn("[YSM] Model cache {} could not be sent to {}: {}", cacheName(hash), uuid, error.toString());
+                    lastChunk = true;
+                    return unavailableModelPacket(hash, state.key1);
                 }
             }
 
             @Override
             public boolean send(byte[] packet) {
-                return sendModelData(uuid, state, packet);
+                synchronized (state.sendLock) {
+                    if (!isValid()) return false;
+                    if (timedOut() && !lastChunk) {
+                        try {
+                            packet = unavailableModelPacket(requested.get(modelIndex), state.key1);
+                            lastChunk = true;
+                        } catch (Exception error) {
+                            failed(error);
+                            return false;
+                        }
+                    }
+                    if (!sendModelData(uuid, state, packet)) {
+                        releaseRemaining();
+                        return false;
+                    }
+                    deadline = System.nanoTime() + syncTimeout();
+                    if (lastChunk) {
+                        reservations.remove(cacheName(requested.get(modelIndex++)));
+                        file = null;
+                    }
+                    return true;
+                }
             }
 
             @Override
             public void failed(Exception error) {
-                settle();
-                syncStates.remove(uuid, state);
+                releaseRemaining();
                 YesSteveModel.LOGGER.warn("Failed to send model chunks to {}: {}", uuid, error.toString());
             }
         });
     }
 
     private byte[] unavailableModelPacket(long[] hash, byte[] key) throws Exception {
-        int garbageLen = 16 + theRandom.nextInt(48);
-        byte[] garbage = new byte[garbageLen];
-        theRandom.nextBytes(garbage);
         try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
-            output.writeGarbageHeader(garbageLen, garbage);
+            writeHeader(output);
             output.writeVarInt(9);
             output.writeVarLong(hash[0]);
             output.writeVarLong(hash[1]);
             return YsmCrypt.encrypt(output.toArray(), key, false).data();
         }
+    }
+
+    private void writeHeader(YSMByteBuf output) {
+        byte[] garbage = new byte[16 + theRandom.nextInt(48)];
+        theRandom.nextBytes(garbage);
+        output.writeGarbageHeader(garbage.length, garbage);
     }
 
     private boolean sendModelData(UUID uuid, PlayerSyncState state, byte[] data) {
@@ -361,24 +434,36 @@ final class ServerModelSynchronizer {
         if (player == null || !NetworkHandler.isPlayerConnected(player)
                 || ((ServerCommonPacketListenerImplAccessor) player.connection).ysm$getConnection() != state.connection) return false;
         NetworkHandler.sendToClientPlayer(new S2CModelSyncPayload(data), player);
-        state.lastActivity = System.nanoTime();
         return true;
     }
 
-    void expireSyncStates() {
+    private static long syncTimeout() {
         int configured = ServerConfig.PLAYER_SYNC_TIMEOUT.get();
-        long timeout = TimeUnit.SECONDS.toNanos(configured > 10 ? configured : 120);
-        long now = System.nanoTime();
-        syncStates.entrySet().removeIf(entry -> !NetworkHandler.isConnectionValid(entry.getValue().connection)
-                || (!entry.getValue().downloading && now - entry.getValue().lastActivity > timeout));
+        return TimeUnit.SECONDS.toNanos(configured > 10 ? configured : 120);
+    }
+
+    void expireSyncStates() {
+        YSMThreadPool.submitSync(() -> {
+            long now = System.nanoTime();
+            syncStates.entrySet().removeIf(entry -> {
+                PlayerSyncState state = entry.getValue();
+                boolean expired = !NetworkHandler.isConnectionValid(state.connection)
+                        || state.step < 2 && now - state.handshakeDeadline >= 0;
+                if (expired && state.catalog != latestCatalog) retiredCatalog.set(true);
+                return expired;
+            });
+        });
     }
 
     void clearSyncState() {
+        latestCatalog = null;
+        retiredCatalog.set(false);
         syncStates.clear();
         downloads.clear();
     }
 
     void removePlayer(UUID uuid) {
-        syncStates.remove(uuid);
+        PlayerSyncState removed = syncStates.remove(uuid);
+        if (removed != null && removed.catalog != latestCatalog) retiredCatalog.set(true);
     }
 }

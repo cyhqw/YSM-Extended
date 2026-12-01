@@ -28,7 +28,6 @@ public class YSMClientMapper {
     private static final ThreadLocal<BuildTextures> BUILD_TEXTURES = new ThreadLocal<>();
 
     private static final class BuildTextures {
-        final boolean nativeEnabled;
         final List<OuterFileTexture> owned = new ArrayList<>();
         final Map<RawYsmModel.RawTexture, OuterFileTexture> textures = new IdentityHashMap<>();
         final Map<OuterFileTexture, TranslucencyScanner.AlphaIndex> alpha = new IdentityHashMap<>();
@@ -38,7 +37,6 @@ public class YSMClientMapper {
         int analyzedTextures;
 
         BuildTextures(RawYsmModel raw) {
-            nativeEnabled = !raw.javaCpuOnly && com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available();
             Set<RawYsmModel.RawTexture> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             remember(raw.mainEntity.textures.values(), seen);
             for (var sub : raw.projectiles) remember(sub.textures.values(), seen);
@@ -86,11 +84,6 @@ public class YSMClientMapper {
         return buildParsedBundle(raw, modelId, revision, null);
     }
 
-    public static ClientModelInfo buildPreprocessedBundle(PreprocessedModel model, String modelId,
-                                                          String revision, String preferredTexture) {
-        return buildParsedBundle(model.runtime(), modelId, revision, preferredTexture);
-    }
-
     public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision, String preferredTexture) {
         Vector3v.beginConstantPooling();
         BuildTextures previousTextures = BUILD_TEXTURES.get();
@@ -130,7 +123,7 @@ public class YSMClientMapper {
 
             Map<String, AnimationFile> animations = new LinkedHashMap<>();
             for (var entry : raw.mainEntity.animationFiles.entrySet()) {
-                animations.put(entry.getKey(), new AnimationFile(ModelAnimationConverter.buildAnimations(entry.getValue(), raw.properties.mergeMultilineExpr, textures.nativeEnabled)));
+                animations.put(entry.getKey(), new AnimationFile(ModelAnimationConverter.buildAnimations(entry.getValue(), raw.properties.mergeMultilineExpr)));
             }
             List<AnimationControllerFile> controllers = new ArrayList<>();
             for (var file : raw.mainEntity.animationControllerFiles) {
@@ -257,11 +250,6 @@ public class YSMClientMapper {
         if (rawGeo == null || rawGeo.bones.isEmpty()) {
             return buildMesh(new GeoBone[0], Map.of(), context, new boolean[Math.max(1, textureCount)]);
         }
-        if (nativeEnabled()) {
-            GeoModel nativeMesh = NativeGeometryAssembler.build(rawGeo, context, textureCount, scanner, allCutout, previous, next);
-            if (nativeMesh != null) return nativeMesh;
-        }
-        for (var bone : rawGeo.bones) for (var cube : bone.cubes) cube.materializeFaces();
         GeoBone[] geoBones = new GeoBone[rawGeo.bones.size()];
         List<GeoModel.BakedBone> bakedBones = new ArrayList<>(geoBones.length);
         Map<String, String> parentMap = new HashMap<>(geoBones.length);
@@ -315,25 +303,16 @@ public class YSMClientMapper {
             }
             bakedBones.add(bb);
         }
+        int[] parents = previous != null ? previous.parents : next != null ? next.parents : new int[bakedBones.size()];
         for (int i = 0; i < bakedBones.size(); i++) {
             var bone = bakedBones.get(i);
-            if (previous != null) {
-                bone.parentIdx = previous.parents[i];
-                bone.partMask = previous.partMasks[i];
-            } else {
+            if (previous == null) {
                 String parent = parentMap.get(bone.name);
-                bone.parentIdx = parent == null || parent.isEmpty() ? -1 : boneIndices.getOrDefault(parent, -1);
-                if (bone.name.equals("LeftArm")) bone.partMask = 1;
-                else if (bone.name.equals("RightArm")) bone.partMask = 2;
-                else if (bone.name.equals("Background")) bone.partMask = 3;
-                else if (bone.parentIdx != -1) bone.partMask = bakedBones.get(bone.parentIdx).partMask;
-                if (next != null) {
-                    next.parents[i] = bone.parentIdx;
-                    next.partMasks[i] = bone.partMask;
-                }
+                parents[i] = parent == null || parent.isEmpty() ? -1 : boneIndices.getOrDefault(parent, -1);
             }
+            bone.parentIdx = parents[i];
         }
-        int[] calculationOrder = BoneHierarchy.calculationOrder(bakedBones.stream().mapToInt(b -> b.parentIdx).toArray());
+        int[] calculationOrder = BoneHierarchy.calculationOrder(parents);
         for (int index : calculationOrder) {
             var bone = bakedBones.get(index);
             bone.partMask = switch (bone.name) {
@@ -347,9 +326,6 @@ public class YSMClientMapper {
         if (next != null) System.arraycopy(translucent, 0, next.translucent, 0, translucent.length);
         GeoModel mesh = buildMesh(geoBones, parentMap, context, translucent);
         mesh.bakedBones = bakedBones;
-        if (nativeEnabled()) {
-            mesh.nativeGeometry = com.elfmcys.yesstevemodel.client.nativecpu.NativeGeometry.from(bakedBones);
-        }
         return mesh;
     }
 
@@ -366,11 +342,6 @@ public class YSMClientMapper {
             }
         }
         return true;
-    }
-
-    private static boolean nativeEnabled() {
-        BuildTextures building = BUILD_TEXTURES.get();
-        return building == null ? com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available() : building.nativeEnabled;
     }
 
     public static ServerModelInfo buildModelInfo(RawYsmModel raw/*, String modelId*/) {
@@ -448,7 +419,7 @@ public class YSMClientMapper {
         GeoModel mesh = buildPreparedMesh(sub.model, context, textureCount, scanner, false, cache, key, baked, cacheable);
         ModelLoadCheckpoint.check();
         Map<String, Animation> animations = new LinkedHashMap<>();
-        for (var file : sub.animationFiles.values()) animations.putAll(ModelAnimationConverter.buildAnimations(file, mergeMultilineExpr, nativeEnabled()));
+        for (var file : sub.animationFiles.values()) animations.putAll(ModelAnimationConverter.buildAnimations(file, mergeMultilineExpr));
         Map<String, AnimationController> controllers = new LinkedHashMap<>();
         if (sub.animationControllerFiles != null) {
             for (var file : sub.animationControllerFiles) {
@@ -478,13 +449,11 @@ public class YSMClientMapper {
     }
 
     private static String[] buildPath(String targetBone, Map<String, String> parentMap) {
-        if (!parentMap.containsKey(targetBone)) {
-            return new String[0];
-        }
         List<String> path = new ArrayList<>();
         Set<String> visited = new HashSet<>();
         String current = targetBone;
         while (current != null && !current.isEmpty()) {
+            if (!parentMap.containsKey(current)) return new String[0];
             if (!visited.add(current)) throw new IllegalArgumentException("Cyclic bone hierarchy: " + current);
             path.add(current);
             current = parentMap.get(current);

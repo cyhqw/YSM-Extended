@@ -32,7 +32,7 @@ public final class YSMServerMapper {
             for (RawYsmModel.RawBone bone : raw.mainEntity.mainModel.bones) {
                 cubes += bone.cubes.size();
                 for (RawYsmModel.RawCube cube : bone.cubes) {
-                    faces += cube.faceCount();
+                    faces += cube.faces.size();
                 }
             }
         }

@@ -31,8 +31,7 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue PARCOOL;
 
     public static ModConfigSpec.BooleanValue LAZY_MODEL_LOADING;
-
-    public static ModConfigSpec.ConfigValue<String> MODEL_CPU_BACKEND;
+    public static ModConfigSpec.BooleanValue ON_DEMAND_MODEL_TRANSFER;
 
     public static ModConfigSpec.IntValue MODEL_DECOMPRESSION_LIMIT_MIB;
     public static ModConfigSpec.IntValue RETAINED_MODEL_BUDGET_MIB;
@@ -47,7 +46,6 @@ public class GeneralConfig {
     public static ModConfigSpec.DoubleValue SEARCH_SUGGESTION_COUNT;
 
     public static ModConfigSpec.BooleanValue BLUR_GUI;
-    public static ModConfigSpec.BooleanValue WHITE_PANELS;
     public static ModConfigSpec.DoubleValue PANEL_TRANSPARENCY;
     public static final int MAX_PANEL_TRANSPARENCY = 70;
 
@@ -103,8 +101,8 @@ public class GeneralConfig {
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         LAZY_MODEL_LOADING = builder.define("LazyModelLoading", true);
-        builder.comment("Model CPU backend: auto prefers Rust on supported platforms; java uses the compatibility path.");
-        MODEL_CPU_BACKEND = builder.define("ModelCpuBackend", "auto", value -> "auto".equals(value) || "java".equals(value));
+        builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
+        ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
         MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 768, 1, 2047);
         builder.comment("Maximum estimated memory retained for complete models between worlds in MiB, limited to one quarter of the JVM maximum heap.",
@@ -127,9 +125,7 @@ public class GeneralConfig {
         builder.comment("Maximum entries shown at search list.");
         SEARCH_SUGGESTION_COUNT = builder.defineInRange("SearchSuggestionCount", 8.0d, 1.0d, 30.0d);
         BLUR_GUI = builder.define("BlurGui", true);
-        builder.comment("Use white settings, animation preview and model info panels instead of dark panels.");
-        WHITE_PANELS = builder.define("WhitePanels", false);
-        builder.comment("Background transparency in percent for both panel colors. Zero makes the panels opaque.");
+        builder.comment("Panel background transparency in percent. Zero makes the panels opaque.");
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);

@@ -50,6 +50,7 @@ final class FolderGeometryParser {
         }
 
         if (geoObj.has("bones") && geoObj.get("bones").isJsonArray()) {
+            CubeBaker baker = new CubeBaker();
             for (JsonElement boneElem : geoObj.getAsJsonArray("bones")) {
                 if (!boneElem.isJsonObject()) continue;
                 JsonObject bObj = boneElem.getAsJsonObject();
@@ -88,7 +89,7 @@ final class FolderGeometryParser {
                         float ch = size[1] + inflate * 2;
                         float cd = size[2] + inflate * 2;
 
-                        Matrix4f cubeBakeMat = new Matrix4f();
+                        Matrix4f cubeBakeMat = baker.pose.identity();
                         if (cObj.has("rotation") || cObj.has("pivot")) {
                             float[] cpvt = getFloatArray(cObj, "pivot", 3);
                             float[] crot = getFloatArray(cObj, "rotation", 3);
@@ -98,42 +99,11 @@ final class FolderGeometryParser {
                             cubeBakeMat.rotateX((float) -Math.toRadians(crot[0]));
                             cubeBakeMat.translate(cpvt[0] / 16f, -cpvt[1] / 16f, -cpvt[2] / 16f);
                         }
-                        Matrix3f cubeNormalMat = new Matrix3f();
-                        cubeBakeMat.normal(cubeNormalMat);
-
-                        if (cObj.has("uv")) {
-                            JsonElement uvElem = cObj.get("uv");
-                            if (uvElem.isJsonObject()) {
-                                JsonObject uvObj = uvElem.getAsJsonObject();
-                                bakeFaceToRaw(cube, uvObj, "north", "north", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, -1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "south", "south", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, 1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "east", mirror ? "west" : "east", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "west", mirror ? "east" : "west", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(-1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "up", "up", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 1, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, uvObj, "down", "down", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, -1, 0), cubeBakeMat, cubeNormalMat);
-                            } else if (uvElem.isJsonArray()) {
-                                JsonArray uvArr = uvElem.getAsJsonArray();
-                                float uvX = uvArr.get(0).getAsFloat();
-                                float uvY = uvArr.get(1).getAsFloat();
-                                float dx = (float) Math.floor(size[0]);
-                                float dy = (float) Math.floor(size[1]);
-                                float dz = (float) Math.floor(size[2]);
-
-                                JsonObject fakeUvObj = new JsonObject();
-                                fakeUvObj.add("north", createFaceUVNode(uvX + dz, uvY + dz, dx, dy));
-                                fakeUvObj.add("south", createFaceUVNode(uvX + dz + dx + dz, uvY + dz, dx, dy));
-                                fakeUvObj.add("east", createFaceUVNode(uvX, uvY + dz, dz, dy));
-                                fakeUvObj.add("west", createFaceUVNode(uvX + dz + dx, uvY + dz, dz, dy));
-                                fakeUvObj.add("up", createFaceUVNode(uvX + dz, uvY, dx, dz));
-                                fakeUvObj.add("down", createFaceUVNode(uvX + dz + dx, uvY + dz, dx, -dz));
-
-                                bakeFaceToRaw(cube, fakeUvObj, "north", "north", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, -1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "south", "south", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 0, 1), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "east", mirror ? "west" : "east", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "west", mirror ? "east" : "west", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(-1, 0, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "up", "up", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, 1, 0), cubeBakeMat, cubeNormalMat);
-                                bakeFaceToRaw(cube, fakeUvObj, "down", "down", mirror, cx, cy, cz, cw, ch, cd, geo.textureWidth, geo.textureHeight, new Vector3f(0, -1, 0), cubeBakeMat, cubeNormalMat);
-                            }
+                        JsonElement uv = cObj.get("uv");
+                        if (uv != null && (uv.isJsonObject() || uv.isJsonArray())) {
+                            baker.prepare(cx, cy, cz, cw, ch, cd);
+                            if (uv.isJsonObject()) baker.faces(cube, uv.getAsJsonObject(), mirror, geo);
+                            else baker.box(cube, uv.getAsJsonArray(), size, mirror, geo);
                         }
                         bone.cubes.add(cube);
                     }
@@ -144,66 +114,86 @@ final class FolderGeometryParser {
         return new Result(geo, legacyMetadata);
     }
 
-    private static void bakeFaceToRaw(RawYsmModel.RawCube cube, JsonObject uvObj, String faceType, String uvFaceName, boolean mirror, float x, float y, float z, float w, float h, float d, float tw, float th, Vector3f rawNormal, Matrix4f cubeBakeMat, Matrix3f cubeNormalMat) {
-        if (!uvObj.has(uvFaceName)) return;
-        JsonObject faceData = uvObj.getAsJsonObject(uvFaceName);
-        float[] uv = getFloatArray(faceData, "uv", 2);
-        float[] uvSize = getFloatArray(faceData, "uv_size", 2);
+    private enum Side {
+        NORTH("north", 0, 0, -1, 2, 6, 4, 0), SOUTH("south", 0, 0, 1, 7, 3, 1, 5),
+        EAST("east", 1, 0, 0, 6, 7, 5, 4), WEST("west", -1, 0, 0, 3, 2, 0, 1),
+        UP("up", 0, 1, 0, 3, 7, 6, 2), DOWN("down", 0, -1, 0, 0, 4, 5, 1);
 
-        float u0 = uv[0] / tw;
-        float v0 = uv[1] / th;
-        float u1 = (uv[0] + uvSize[0]) / tw;
-        float v1 = (uv[1] + uvSize[1]) / th;
+        static final Side[] ORDER = values();
+        final String key;
+        final int normalX, normalY, normalZ;
+        final int[] corners;
 
-        if (!mirror) {
-            float temp = u0; u0 = u1; u1 = temp;
+        Side(String key, int normalX, int normalY, int normalZ, int... corners) {
+            this.key = key;
+            this.normalX = normalX; this.normalY = normalY; this.normalZ = normalZ;
+            this.corners = corners;
         }
 
-        RawYsmModel.RawFace face = new RawYsmModel.RawFace();
-        Vector3f bakedNormal = new Vector3f(rawNormal).mul(cubeNormalMat).normalize();
-        face.normal = new float[]{bakedNormal.x, bakedNormal.y, bakedNormal.z};
-
-        float x1 = x / 16f, x2 = (x + w) / 16f;
-        float y1 = y / 16f, y2 = (y + h) / 16f;
-        float z1 = z / 16f, z2 = (z + d) / 16f;
-
-        Vector3f p1 = new Vector3f(x1, y1, z1);
-        Vector3f p2 = new Vector3f(x1, y1, z2);
-        Vector3f p3 = new Vector3f(x1, y2, z1);
-        Vector3f p4 = new Vector3f(x1, y2, z2);
-        Vector3f p5 = new Vector3f(x2, y1, z1);
-        Vector3f p6 = new Vector3f(x2, y1, z2);
-        Vector3f p7 = new Vector3f(x2, y2, z1);
-        Vector3f p8 = new Vector3f(x2, y2, z2);
-
-        Vector3f[] positions = switch (faceType) {
-            case "west" -> new Vector3f[]{p4, p3, p1, p2};
-            case "east" -> new Vector3f[]{p7, p8, p6, p5};
-            case "north" -> new Vector3f[]{p3, p7, p5, p1};
-            case "south" -> new Vector3f[]{p8, p4, p2, p6};
-            case "up" -> new Vector3f[]{p4, p8, p7, p3};
-            case "down" -> new Vector3f[]{p1, p5, p6, p2};
-            default -> null;
-        };
-
-        Vector4f tempPos = new Vector4f();
-        for (int i = 0; i < 4; i++) {
-            tempPos.set(positions[i].x(), positions[i].y(), positions[i].z(), 1.0f).mul(cubeBakeMat);
-            face.positions[i] = new float[]{tempPos.x(), tempPos.y(), tempPos.z()};
-        }
-
-        face.u = new float[]{u0, u1, u1, u0};
-        face.v = new float[]{v0, v0, v1, v1};
-        cube.faces.add(face);
+        Side uvSide(boolean mirror) { return mirror && this == EAST ? WEST : mirror && this == WEST ? EAST : this; }
     }
 
-    private static JsonObject createFaceUVNode(float u, float v, float w, float h) {
-        JsonObject node = new JsonObject();
-        JsonArray uv = new JsonArray(); uv.add(u); uv.add(v);
-        JsonArray size = new JsonArray(); size.add(w); size.add(h);
-        node.add("uv", uv);
-        node.add("uv_size", size);
-        return node;
+    private static final class CubeBaker {
+        final Matrix4f pose = new Matrix4f();
+        final Matrix3f normalMatrix = new Matrix3f();
+        final Vector3f normal = new Vector3f();
+        final Vector4f[] corners = new Vector4f[8];
+
+        CubeBaker() {
+            for (int index = 0; index < corners.length; index++) corners[index] = new Vector4f();
+        }
+
+        void prepare(float x, float y, float z, float width, float height, float depth) {
+            pose.normal(normalMatrix);
+            for (int index = 0; index < corners.length; index++) {
+                corners[index].set(((index & 4) == 0 ? x : x + width) / 16f,
+                        ((index & 2) == 0 ? y : y + height) / 16f,
+                        ((index & 1) == 0 ? z : z + depth) / 16f, 1f).mul(pose);
+            }
+        }
+
+        void faces(RawYsmModel.RawCube cube, JsonObject faces, boolean mirror, RawYsmModel.RawGeometry geo) {
+            for (Side side : Side.ORDER) {
+                JsonObject face = faces.getAsJsonObject(side.uvSide(mirror).key);
+                if (face == null) continue;
+                JsonArray uv = face.getAsJsonArray("uv"), size = face.getAsJsonArray("uv_size");
+                face(cube, side, mirror, geo, component(uv, 0), component(uv, 1), component(size, 0), component(size, 1));
+            }
+        }
+
+        private static float component(JsonArray values, int index) {
+            return values == null || index >= values.size() ? 0 : values.get(index).getAsFloat();
+        }
+
+        void box(RawYsmModel.RawCube cube, JsonArray origin, float[] size, boolean mirror, RawYsmModel.RawGeometry geo) {
+            float left = origin.get(0).getAsFloat(), top = origin.get(1).getAsFloat();
+            float width = (float) Math.floor(size[0]), height = (float) Math.floor(size[1]), depth = (float) Math.floor(size[2]);
+            float front = left + depth, right = front + width, middle = top + depth;
+            face(cube, Side.NORTH, mirror, geo, front, middle, width, height);
+            face(cube, Side.SOUTH, mirror, geo, right + depth, middle, width, height);
+            face(cube, Side.EAST, mirror, geo, mirror ? right : left, middle, depth, height);
+            face(cube, Side.WEST, mirror, geo, mirror ? left : right, middle, depth, height);
+            face(cube, Side.UP, mirror, geo, front, top, width, depth);
+            face(cube, Side.DOWN, mirror, geo, right, middle, width, -depth);
+        }
+
+        void face(RawYsmModel.RawCube cube, Side side, boolean mirror, RawYsmModel.RawGeometry geo,
+                  float left, float top, float width, float height) {
+            var face = new RawYsmModel.RawFace();
+            normal.set(side.normalX, side.normalY, side.normalZ).mul(normalMatrix).normalize();
+            face.normal[0] = normal.x; face.normal[1] = normal.y; face.normal[2] = normal.z;
+            for (int vertex = 0; vertex < 4; vertex++) {
+                var corner = corners[side.corners[vertex]];
+                float[] position = face.positions[vertex];
+                position[0] = corner.x; position[1] = corner.y; position[2] = corner.z;
+            }
+            float minU = left / geo.textureWidth, maxU = (left + width) / geo.textureWidth;
+            face.u[0] = face.u[3] = mirror ? minU : maxU;
+            face.u[1] = face.u[2] = mirror ? maxU : minU;
+            face.v[0] = face.v[1] = top / geo.textureHeight;
+            face.v[2] = face.v[3] = (top + height) / geo.textureHeight;
+            cube.faces.add(face);
+        }
     }
 
     private static String getStr(JsonObject obj, String key, String def) {

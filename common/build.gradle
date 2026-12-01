@@ -29,6 +29,7 @@ dependencies {
 sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    jvmArgs '--enable-native-access=ALL-UNNAMED'
     // Common's loader APIs are compile-only for packaging, but unit fixtures need their named classes.
     classpath += sourceSets.main.compileClasspath
     // Full Minecraft model fixtures and instrumented optional-renderer tests share the worker.
@@ -59,5 +60,3 @@ tasks.register('legacyCompatibilityTest', Test) {
 sourceSets.main.resources.exclude 'natives/**'
 // The former GL compute implementation is not part of the backend-neutral renderer.
 sourceSets.main.resources.exclude 'assets/yes_steve_model/shaders/compute/java_skinning.csh'
-
-apply from: rootProject.file('native/build.gradle')

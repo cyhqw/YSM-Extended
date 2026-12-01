@@ -30,8 +30,6 @@ public class YSMFolderDeserializer implements AutoCloseable {
     private final RawYsmModel model;
 
     private final Map<String, byte[]> inMemoryFiles;
-    private Map<String, byte[]> nativeReadCache;
-    private Map<byte[], ImageMeta> nativeImageMetadata;
 
     public YSMFolderDeserializer(Path sourcePath) throws IOException {
         if (!Files.exists(sourcePath)) {
@@ -63,20 +61,19 @@ public class YSMFolderDeserializer implements AutoCloseable {
                 relativePath = relativePath.substring(1);
             }
             String normalizedPath = relativePath.replace('\\', '/');
-            byte[] data = nativeReadCache == null ? null : nativeReadCache.get(normalizedPath);
+            byte[] data = null;
 
-            if (data == null && inMemoryFiles == null) {
+            if (inMemoryFiles == null) {
                 Path target = rootPath.resolve(relativePath);
                 if (Files.exists(target) && Files.isRegularFile(target)) {
                     data = Files.readAllBytes(target);
                 }
-            } else if (data == null) {
+            } else {
                 data = inMemoryFiles.get(normalizedPath);
             }
 
-            if (data != null) {
-                if (nativeReadCache != null) nativeReadCache.putIfAbsent(normalizedPath, data);
-                if (!readFilesMd5Map.containsKey(normalizedPath)) readFilesMd5Map.put(normalizedPath, md5Hex(data));
+            if (data != null && !readFilesMd5Map.containsKey(normalizedPath)) {
+                readFilesMd5Map.put(normalizedPath, md5Hex(data));
             }
             return data;
 
@@ -87,27 +84,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     public RawYsmModel deserialize() {
-        try {
-            return deserializeModel();
-        } finally {
-            nativeReadCache = null;
-            nativeImageMetadata = null;
-        }
-    }
-
-    private RawYsmModel deserializeModel() {
         byte[] ysmJsonBytes = readResource("ysm.json");
-        var preprocessing = ModelPreprocessing.CURRENT.get();
-        if (preprocessing != null && preprocessing.allowNative()) {
-            // Retain these reads through a Java fallback, then release the temporary maps.
-            nativeReadCache = new HashMap<>();
-            nativeImageMetadata = new IdentityHashMap<>();
-            var prepared = preprocessing.resources(resourceAccess(), ysmJsonBytes);
-            if (prepared != null) {
-                finalFolderHash = prepared.catalog().properties.sha256;
-                return prepared.catalog();
-            }
-        }
         if (ysmJsonBytes != null) {  // https://ysm.cfpa.team/wiki/struct/#%E6%96%87%E4%BB%B6%E7%9B%AE%E5%BD%95%E7%BB%93%E6%9E%84
             JsonObject ysmJson = parseJson(ysmJsonBytes);
             parseYsmJson(ysmJson);
@@ -119,44 +96,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         model.properties.sha256 = finalFolderHash;
 
         model.footer.version = 65535;
-        if (preprocessing != null) model.javaCpuOnly = !preprocessing.allowNative();
         return model;
-    }
-
-    private ModelPreprocessing.Resources resourceAccess() {
-        List<String> names;
-        if (inMemoryFiles != null) names = new ArrayList<>(inMemoryFiles.keySet());
-        else {
-            try (Stream<Path> files = Files.walk(rootPath)) {
-                names = files.filter(Files::isRegularFile).map(path -> rootPath.relativize(path).toString().replace('\\', '/')).toList();
-            } catch (IOException error) {
-                throw new java.io.UncheckedIOException("Failed to enumerate model resources", error);
-            }
-        }
-        List<String> resourceNames = names;
-        return new ModelPreprocessing.Resources() {
-            @Override public List<String> names() { return resourceNames; }
-            @Override public byte[] read(String path) { return readResource(path); }
-            @Override public byte[] global(String path) {
-                // Legacy memory archives historically hash only explicitly referenced resources.
-                return inMemoryFiles == null ? readResource(path) : inMemoryFiles.get(path);
-            }
-            @Override public int[] imageMetadata(byte[] data, String path) {
-                ImageMeta metadata = parseImageMeta(data, path);
-                return new int[]{metadata.width(), metadata.height(), metadata.format()};
-            }
-            @Override public String finishHash() {
-                if (inMemoryFiles == null) {
-                    byte[] buffer = new byte[8192];
-                    for (String path : resourceNames) {
-                        com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint.check();
-                        if (!readFilesMd5Map.containsKey(path)) hashUnreferencedFile(path, rootPath.resolve(path), buffer);
-                    }
-                }
-                finalFolderHash = calculateFinalFolderHash();
-                return finalFolderHash;
-            }
-        };
     }
 
     @Override
@@ -551,16 +491,6 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     private RawYsmModel.RawGeometry parseGeometry(byte[] data, int modelType) {
-        var preprocessing = ModelPreprocessing.CURRENT.get();
-        if (preprocessing != null) {
-            var geometry = preprocessing.geometry(data, modelType, sha256Hex(data));
-            if (geometry != null) {
-                if (geometry.legacyMetadata != null && !geometry.legacyMetadata.isEmpty()) {
-                    parseLegacyMetadata(JsonParser.parseString(geometry.legacyMetadata).getAsJsonObject(), false);
-                }
-                return geometry;
-            }
-        }
         var parsed = FolderGeometryParser.parse(parseJson(data), modelType, sha256Hex(data));
         parseLegacyMetadata(parsed.legacyMetadata(), false);
         return parsed.geometry();
@@ -568,11 +498,6 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     private RawYsmModel.RawAnimationFile parseAnimations(byte[] data, int type) {
         String hash = sha256Hex(data);
-        var preprocessing = ModelPreprocessing.CURRENT.get();
-        if (preprocessing != null && preprocessing.allowNative()) {
-            var prepared = preprocessing.animations(data, type, hash);
-            if (prepared != null) return prepared;
-        }
         var file = FolderAnimationParser.parseAnimations(parseJson(data));
         file.animType = type;
         file.fileHash = hash;
@@ -659,17 +584,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
     private record ImageMeta(int width, int height, int format) {}
 
 
-    private ImageMeta parseImageMeta(byte[] data, String path) {
-        if (nativeImageMetadata != null) {
-            ImageMeta cached = nativeImageMetadata.get(data);
-            if (cached != null) return cached;
-        }
-        ImageMeta metadata = inspectImageMeta(data, path);
-        if (nativeImageMetadata != null) nativeImageMetadata.put(data, metadata);
-        return metadata;
-    }
-
-    private static ImageMeta inspectImageMeta(byte[] data, String path) {
+    private static ImageMeta parseImageMeta(byte[] data, String path) {
         if (data == null || data.length < 8) {
             throw new RuntimeException("Invalid image data. File too small: " + path);
         }

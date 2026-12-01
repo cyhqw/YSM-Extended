@@ -33,7 +33,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.architectury.platform.Platform;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
 import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.client.Minecraft;
@@ -65,7 +64,15 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     private ModelDisableView disableView;
     private ModelDisableModeButton modeButton;
     private final List<AbstractWidget> sharedWidgets = new ArrayList<>();
-    private final List<AbstractWidget> selectionCards = new ArrayList<>();
+    private Map<String, SelectionCard> selectionCards = new LinkedHashMap<>();
+    private final Deque<PlayerPreviewEntity> availablePreviews = new ArrayDeque<>();
+    private Map<String, ModelPackData> publishedPacks = Map.of();
+    private boolean catalogDirty;
+    private boolean metadataDirty;
+    private boolean previewsDirty;
+    private String selectionLocale;
+
+    private record SelectionCard(ModelListQuery.Entry entry, ModelAssembly runtime, AbstractWidget widget) {}
 
     public void enterModelDisableMode() {
         setDisableMode(true);
@@ -94,7 +101,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     private void releaseInactiveMode() {
         if (disableMode) {
             if (!selectionCards.isEmpty()) {
-                selectionCards.clear();
+                clearSelectionCards();
                 ClientModelManager.setPreviewRequests(this, Set.of());
             }
         } else if (disableView != null) {
@@ -142,10 +149,6 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
 
     private Category category;
 
-    private static final List<PlayerPreviewEntity> previewHolders = new ArrayList<>();
-    private static final List<String> previewModelIds = new ArrayList<>();
-    private static final List<ModelAssembly> previewAssemblies = new ArrayList<>();
-
     private static final Object2IntMap<String> pageIndexMap = new Object2IntOpenHashMap();
 
     private static String currentPath = StringPool.EMPTY;
@@ -158,15 +161,15 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             this.hiddenModels.addAll(ServerConfig.CLIENT_NOT_DISPLAY_MODELS.get());
         }
         ClientModelManager.registerGuiWidget(this);
-        this.modelPackMap = new Object2ReferenceOpenHashMap<>(ClientModelManager.getModelPackMap());
+        this.modelPackMap = Map.of();
     }
 
     public ModelButton createModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity previewEntity, ModelAssembly modelAssembly) {
-        return new ModelButton(x, y, isAuthLocked, previewEntity, modelAssembly, previewEntity.getModelId());
+        return createModelButton(x, y, isAuthLocked, previewEntity, modelAssembly, previewEntity.getModelId());
     }
 
     public ModelButton createModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity previewEntity, ModelAssembly modelAssembly, String targetModelId) {
-        return new ModelButton(x, y, isAuthLocked, previewEntity, modelAssembly, targetModelId);
+        return new ModelButton(x, y, isAuthLocked, previewEntity, modelAssembly, targetModelId, galleryStyle.motionEnabled());
     }
 
     public Screen createTextureScreen(PlayerModelScreen other, String str, ModelAssembly modelAssembly) {
@@ -189,11 +192,16 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
                     ? StarModelsCapability.get(player).map(StarModelsCapability::getStarModels).orElse(Set.of())
                     : Set.of();
             access = new ModelListQuery.PlayerAccess(true, ClientOnlyMode.isActive(), authorized, starred);
-            models = ClientModelManager.getCatalogDisplayModels();
+            models = ClientModelManager.getCatalogListModels();
             locale = this.minecraft.getLanguageManager().getSelected();
         }
         var filters = new ModelListQuery.Filters(currentPath, this.category,
                 this.searchBox == null ? StringPool.EMPTY : this.searchBox.getValue(), locale, this.hiddenModels);
+        Map<String, ModelPackData> packs = ClientModelManager.getModelPackMap();
+        if (publishedPacks != packs) {
+            publishedPacks = packs;
+            modelPackMap = packs;
+        }
         var result = ModelListQuery.query(models, this.modelPackMap, filters, access,
                 Set.copyOf(com.elfmcys.yesstevemodel.client.ClientModelBlacklist.disabledModels()));
         this.modelPackMap = result.packCatalog();
@@ -216,12 +224,22 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         GalleryStyle.Grid grid = galleryStyle.grid(frame);
         initSharedWidgets();
         if (disableMode) disableView.init(frame, grid);
-        else initSelection(grid);
+        else {
+            initSelection(grid);
+            previewsDirty = false;
+            metadataDirty = false;
+            catalogDirty = false;
+        }
     }
 
     private void initSelection(GalleryStyle.Grid grid) {
-        selectionCards.clear();
-        ModelListQuery.Page page = refreshModelList(grid.pageSize());
+        String locale = this.minecraft.getLanguageManager().getSelected();
+        if (!Objects.equals(locale, selectionLocale)) {
+            clearSelectionCards();
+            this.suggestions = null;
+            selectionLocale = locale;
+        }
+        var entries = refreshModelList(grid.pageSize()).entries();
         String value = StringPool.EMPTY;
         boolean zIsFocused = false;
         if (this.searchBox != null) {
@@ -236,6 +254,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         this.suggestions = new SearchSuggestions(this.font, this.searchBox, this.modelPackMap, this.suggestions);
         this.suggestions.refresh();
         addWidget(this.searchBox);
+        if (zIsFocused) setFocused(this.searchBox);
         if (category == Category.ALL && StringUtils.isNotBlank(currentPath)) {
             addRenderableWidget(new IconButton(uiX("up"), uiY("up"), uiWidth("up"), uiHeight("up"), 0, 32, button3 -> {
                 navigateUp();
@@ -283,60 +302,127 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
                 init();
             }
         }));
-        if (this.minecraft == null || this.minecraft.player == null) {
-            return;
-        }
+        refreshSelectionCards(grid, entries, true);
+    }
+
+    private void refreshSelectionCards(GalleryStyle.Grid grid, List<ModelListQuery.Entry> entries, boolean registerAll) {
         Set<String> visibleModels = new HashSet<>();
-        while (previewHolders.size() < page.entries().size()) {
-            previewHolders.add(new PlayerPreviewEntity());
-            previewModelIds.add(null);
-            previewAssemblies.add(null);
+        Set<String> visibleIds = new HashSet<>();
+        for (var entry : entries) visibleIds.add(entry.id());
+        for (var previous : selectionCards.entrySet()) {
+            if (visibleIds.contains(previous.getKey())) continue;
+            AbstractWidget widget = previous.getValue().widget();
+            if (getFocused() == widget) setFocused(null);
+            removeWidget(widget);
+            recyclePreview(widget);
         }
-        for (int i = 0; i < page.entries().size(); i++) {
-            int slotX = grid.cardX(i);
-            int slotY = grid.cardY(i);
-            ModelListQuery.Entry entry = page.entries().get(i);
-            if (entry instanceof ModelListQuery.PackEntry pack) {
-                resetPreviewSlot(i);
-                addSelectionCard(new PackIconButton(slotX, slotY, grid.cardWidth(), grid.cardHeight(), pack.pack(), button12 -> {
-                    currentPath = pack.id();
-                    clearSearch();
-                    resetCurrentPage();
-                    init();
-                }));
-            } else if (entry instanceof ModelListQuery.ModelEntry model) {
-                visibleModels.add(model.id());
-                PlayerPreviewEntity previewEntity = previewHolders.get(i);
-                ModelAssembly assembly = model.model();
-                if (!model.id().equals(previewModelIds.get(i)) || assembly != previewAssemblies.get(i)) {
-                    previewEntity.resetModel();
-                    previewModelIds.set(i, model.id());
-                    previewAssemblies.set(i, assembly);
-                }
-                if (!ClientModelManager.isModelPending(model.id())
-                        && (previewEntity.getModelId() == null || !model.id().equals(previewEntity.getModelId()))) {
-                    previewEntity.initModelWithTexture(model.id(), assembly.getAnimationBundle().getDefaultTextureName());
-                    previewEntity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
-                }
-                ModelButton card = createModelButton(slotX, slotY, model.authLocked(), previewEntity, assembly, model.id());
-                card.setWidth(grid.cardWidth());
-                card.setHeight(grid.cardHeight());
-                addSelectionCard(card);
+        Map<String, ModelAssembly> runtime = ClientModelManager.getModelAssemblyMap();
+        Map<String, SelectionCard> next = new LinkedHashMap<>();
+        for (int i = 0; i < entries.size(); i++) {
+            ModelListQuery.Entry entry = entries.get(i);
+            if (entry instanceof ModelListQuery.ModelEntry) visibleModels.add(entry.id());
+            ModelAssembly assembly = entry instanceof ModelListQuery.ModelEntry ? runtime.get(entry.id()) : null;
+            SelectionCard previous = selectionCards.get(entry.id());
+            SelectionCard card = reuseSelectionCard(previous, entry, assembly);
+            if (card == null) {
+                card = replaceSelectionCard(previous, entry, assembly, grid, i);
+            } else if (registerAll) {
+                addRenderableWidget(card.widget());
             }
+            AbstractWidget widget = card.widget();
+            widget.setX(grid.cardX(i));
+            widget.setY(grid.cardY(i));
+            widget.setWidth(grid.cardWidth());
+            widget.setHeight(grid.cardHeight());
+            widget.setTabOrderGroup(i + 1);
+            next.put(entry.id(), card);
         }
+        selectionCards = next;
         ClientModelManager.setPreviewRequests(this, visibleModels);
     }
 
-    private static void resetPreviewSlot(int index) {
-        if (previewModelIds.get(index) == null) return;
-        previewHolders.get(index).resetModel();
-        previewModelIds.set(index, null);
-        previewAssemblies.set(index, null);
+    private static SelectionCard reuseSelectionCard(SelectionCard previous, ModelListQuery.Entry entry, ModelAssembly assembly) {
+        if (previous == null || previous.runtime() != assembly) return null;
+        if (previous.entry().equals(entry)) return previous;
+        if (assembly != null && previous.entry() instanceof ModelListQuery.ModelEntry oldModel
+                && entry instanceof ModelListQuery.ModelEntry model && oldModel.authLocked() == model.authLocked()) {
+            return new SelectionCard(entry, assembly, previous.widget());
+        }
+        return null;
     }
 
-    private void addSelectionCard(AbstractWidget widget) {
-        selectionCards.add(widget);
-        addRenderableWidget(widget);
+    private void refreshVisiblePreviews(GalleryStyle.Grid grid, boolean refreshMetadata) {
+        Map<String, ModelAssembly> runtime = ClientModelManager.getModelAssemblyMap();
+        int slot = 0;
+        for (var card : selectionCards.entrySet()) {
+            SelectionCard previous = card.getValue();
+            if (previous.entry() instanceof ModelListQuery.ModelEntry model) {
+                ModelAssembly assembly = runtime.get(model.id());
+                ModelAssembly metadata = refreshMetadata ? ClientModelManager.getCatalogListModel(model.id()) : model.model();
+                var entry = metadata == null || metadata == model.model() ? model
+                        : new ModelListQuery.ModelEntry(model.id(), metadata, model.authLocked());
+                SelectionCard next = reuseSelectionCard(previous, entry, assembly);
+                if (next == null) next = replaceSelectionCard(previous, entry, assembly, grid, slot);
+                card.setValue(next);
+            }
+            slot++;
+        }
+    }
+
+    private SelectionCard replaceSelectionCard(SelectionCard previous, ModelListQuery.Entry entry, ModelAssembly assembly,
+                                               GalleryStyle.Grid grid, int slot) {
+        SelectionCard card = createSelectionCard(entry, assembly, previous, grid, slot);
+        boolean focused = previous != null && getFocused() == previous.widget();
+        if (previous != null) removeWidget(previous.widget());
+        card.widget().setWidth(grid.cardWidth());
+        card.widget().setHeight(grid.cardHeight());
+        card.widget().setTabOrderGroup(slot + 1);
+        addRenderableWidget(card.widget());
+        if (focused) setFocused(card.widget());
+        return card;
+    }
+
+    private SelectionCard createSelectionCard(ModelListQuery.Entry entry, ModelAssembly assembly,
+                                              SelectionCard previous, GalleryStyle.Grid grid, int slot) {
+        int x = grid.cardX(slot), y = grid.cardY(slot);
+        if (entry instanceof ModelListQuery.PackEntry pack) {
+            return new SelectionCard(entry, null, new PackIconButton(x, y, grid.cardWidth(), grid.cardHeight(), pack.pack(), button -> {
+                currentPath = pack.id();
+                clearSearch();
+                resetCurrentPage();
+                init();
+            }));
+        }
+        var model = (ModelListQuery.ModelEntry) entry;
+        PlayerPreviewEntity preview;
+        if (previous != null && previous.widget() instanceof ModelButton button) {
+            preview = button.modelIdHolder;
+            if (previous.runtime() != assembly) preview.resetModel();
+        } else {
+            preview = availablePreviews.pollFirst();
+            if (preview == null) preview = new PlayerPreviewEntity();
+        }
+        if (assembly != null && !model.id().equals(preview.getModelId())) {
+            preview.initModelWithTexture(model.id(), assembly.getAnimationBundle().getDefaultTextureName());
+            preview.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
+        }
+        return new SelectionCard(entry, assembly, createModelButton(x, y, model.authLocked(), preview,
+                assembly == null ? model.model() : assembly, model.id()));
+    }
+
+    private void recyclePreview(AbstractWidget widget) {
+        if (widget instanceof ModelButton button) {
+            button.modelIdHolder.resetModel();
+            availablePreviews.addLast(button.modelIdHolder);
+        }
+    }
+
+    private void clearSelectionCards() {
+        for (SelectionCard card : selectionCards.values()) {
+            if (getFocused() == card.widget()) setFocused(null);
+            recyclePreview(card.widget());
+        }
+        selectionCards.clear();
     }
 
     private void addSharedWidget(AbstractWidget widget) {
@@ -387,7 +473,8 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         }
         disableMode = false;
         modeMotion = new UiMotion(0);
-        selectionCards.clear();
+        clearSelectionCards();
+        availablePreviews.clear();
         ClientModelManager.setPreviewRequests(this, Set.of());
         super.removed();
     }
@@ -431,7 +518,8 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         if (edge < bottom && !selectionCards.isEmpty()) {
             graphics.enableScissor(left, edge, right, bottom);
             try {
-                for (AbstractWidget card : selectionCards) {
+                for (SelectionCard selectionCard : selectionCards.values()) {
+                    AbstractWidget card = selectionCard.widget();
                     if (card.getBottom() > edge) card.extractRenderState(graphics, mouseX, mouseY, partialTick);
                 }
             } finally {
@@ -587,6 +675,19 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     }
 
     private void renderSyncStatus(GuiGraphicsExtractor guiGraphics) {
+        var transfer = ClientModelManager.currentTransfer();
+        if (transfer != null) {
+            int right = uiX("syncStatus") + uiWidth("syncStatus");
+            int left = Math.max(uiX("syncStatus"), uiX("next") + uiWidth("next") + 3);
+            int top = uiY("syncStatus");
+            if (right > left) {
+                String label = this.font.plainSubstrByWidth(ModelTransferIndicator.compactLabel(transfer), right - left);
+                guiGraphics.text(this.font, label, right - this.font.width(label), top, galleryStyle.color("text"));
+                ModelTransferIndicator.drawRail(guiGraphics, left, top + this.font.lineHeight + 1, right - left,
+                        transfer, galleryStyle.motionEnabled());
+            }
+            return;
+        }
         MutableComponent mutableComponentLiteral;
         ClientModelManager.SyncStatus currentState = ClientModelManager.getSyncStatus();
         switch (currentState.getCurrentState()) {
@@ -839,19 +940,60 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     }
 
     public void onAuthorizationChanged() {
-        if (!disableMode) init();
+        onModelCatalogUpdated();
     }
 
     @Override
     public void onModelsLoaded(Map<String, ModelAssembly> map) {
-        if (disableView != null) disableView.reload();
-        init();
+        onModelCatalogUpdated();
     }
 
     @Override
     public void onModelsUpdated(Map<String, ModelAssembly> map) {
-        if (disableView != null) disableView.reload();
-        init();
+        previewsDirty = true;
+    }
+
+    @Override
+    public void onSyncBegin() {
+        onModelCatalogUpdated();
+    }
+
+    @Override
+    public void onModelCatalogUpdated() {
+        catalogDirty = true;
+    }
+
+    @Override
+    public void onModelMetadataUpdated() {
+        metadataDirty = true;
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (!catalogDirty && !metadataDirty && !previewsDirty) return;
+        boolean refreshCatalog = catalogDirty;
+        boolean refreshMetadata = metadataDirty;
+        catalogDirty = false;
+        metadataDirty = false;
+        previewsDirty = false;
+        if (disableMode) {
+            if (refreshCatalog || refreshMetadata) {
+                if (disableView.reload()) init();
+                else if (refreshCatalog) disableView.refreshPreviewRequests();
+            }
+            return;
+        }
+        GalleryStyle.Grid grid = galleryStyle.grid(frame);
+        if (refreshCatalog || (refreshMetadata && StringUtils.isNotBlank(searchBox.getValue()))) {
+            var entries = refreshModelList(grid.pageSize()).entries();
+            refreshSelectionCards(grid, entries, false);
+        } else {
+            refreshVisiblePreviews(grid, refreshMetadata);
+        }
+        if (refreshCatalog || refreshMetadata) {
+            suggestions.updateCatalog(modelPackMap);
+        }
     }
 
 }

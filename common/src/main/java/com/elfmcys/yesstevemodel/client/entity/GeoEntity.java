@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.entity;
 
+import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
@@ -140,7 +141,8 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
             return;
         }
         if (!(this instanceof IPreviewAnimatable)) {
-            ClientModelManager.requestUsedModel(this.modelId, this.entity == net.minecraft.client.Minecraft.getInstance().player,
+            ClientModelManager.requestUsedModel(this.modelId,
+                    this instanceof PlayerCapability && this.entity == net.minecraft.client.Minecraft.getInstance().player,
                     this instanceof CustomPlayerEntity player ? player.currentTextureName : null);
         }
         ClientModelManager.getModelContext(this.modelId).ifPresentOrElse(assembly -> {

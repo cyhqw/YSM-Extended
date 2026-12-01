@@ -12,11 +12,13 @@ import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.TransitionKeyFrame
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.AnimationContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.BoneSnapshot;
 import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.BoneTopLevelSnapshot;
+import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.IndexedBoneSnapshots;
+import com.elfmcys.yesstevemodel.geckolib3.core.util.MathUtil;
+import com.elfmcys.yesstevemodel.geckolib3.core.util.EulerNlerpScratch;
 import com.elfmcys.yesstevemodel.geckolib3.util.IInterpolable;
 import com.elfmcys.yesstevemodel.geckolib3.util.InterpolationLookup;
 import com.elfmcys.yesstevemodel.geckolib3.util.TicksInterpolator;
 import com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator;
-import com.mojang.datafixers.util.Pair;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import org.jetbrains.annotations.Nullable;
@@ -24,7 +26,8 @@ import org.joml.Vector3f;
 
 import java.util.List;
 
-public class  AnimationControllerInstance {
+public class AnimationControllerInstance {
+    private IndexedBoneSnapshots boneTargets = IndexedBoneSnapshots.EMPTY;
     private final Int2ReferenceOpenHashMap<BoneAnimationQueue> boneAnimationQueues;
 
     private final ReferenceArrayList<BoneAnimationQueue> activeBoneAnimationQueues;
@@ -36,7 +39,7 @@ public class  AnimationControllerInstance {
      */
     private final AnimatableEntity<?> animatable;
 
-    private boolean isScaleTransitionSpecial;
+    private final boolean isScaleTransitionSpecial;
 
     private final float defaultTransitionTick = 3.0f;
 
@@ -45,12 +48,15 @@ public class  AnimationControllerInstance {
     private float tickOffset;
 
     private IInterpolable transitionInterpolator;
+    private boolean shortestRotation = true;
+    private EulerNlerpScratch endingRotationScratch;
 
     private float savedEndingTick;
 
-    private Pair<ILoopType, String> lastRequestedAnimation;
+    private String lastRequestedAnimation;
+    private ILoopType lastRequestedLoop;
 
-    private Pair<ILoopType, Animation> pendingAnimation;
+    private Animation pendingAnimation;
 
     private Animation currentAnimation;
 
@@ -82,9 +88,7 @@ public class  AnimationControllerInstance {
 
     public void initBoneQueues(List<BoneTopLevelSnapshot> list) {
         fullReset();
-        for (BoneTopLevelSnapshot boneTopLevelSnapshot : list) {
-            this.boneAnimationQueues.put(boneTopLevelSnapshot.boneId, new BoneAnimationQueue(boneTopLevelSnapshot));
-        }
+        this.boneTargets = IndexedBoneSnapshots.of(list);
     }
 
     public void setAnimation(@Nullable String animationName) {
@@ -96,16 +100,14 @@ public class  AnimationControllerInstance {
             cancelAnimation();
             return;
         }
-        if (this.lastRequestedAnimation != null && this.lastRequestedAnimation.getSecond().equals(animationName) && this.lastRequestedAnimation.getFirst() == loopType) {
+        if (animationName.equals(this.lastRequestedAnimation) && this.lastRequestedLoop == loopType) {
             return;
         }
         clearAnimation();
-        this.lastRequestedAnimation = new Pair<>(loopType, animationName);
-        Animation animation = this.animatable.getAnimation(animationName);
-        if (animation == null) {
-            return;
-        }
-        this.pendingAnimation = new Pair<>(loopType != null ? loopType : animation.loop, animation);
+        this.lastRequestedAnimation = animationName;
+        this.lastRequestedLoop = loopType;
+        this.pendingAnimation = this.animatable.getAnimation(animationName);
+        this.currentAnimationLoop = loopType != null || this.pendingAnimation == null ? loopType : this.pendingAnimation.loop;
     }
 
     public void process(float tick, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean z) {
@@ -113,12 +115,6 @@ public class  AnimationControllerInstance {
         float adjustedTick = adjustTick(tick);
         if (this.animationState == AnimationState.ENDING_TRANSITION && adjustedTick >= defaultTransitionTick) {
             clearAnimation();
-        }
-        if (this.animationState == AnimationState.RUNNING && this.currentAnimationLoop == ILoopType.EDefaultLoopTypes.PLAY_ONCE && adjustedTick >= this.currentAnimation.animationLength) {
-            executeRemainingEvents(evaluator, z);
-            startEndingTransition(tick, evaluator);
-            this.context.executeRenderLayers(evaluator);
-            adjustedTick = adjustTick(tick);
         }
         if (this.animationState == AnimationState.IDLE) {
             this.context.executeRenderLayers(evaluator);
@@ -133,7 +129,6 @@ public class  AnimationControllerInstance {
                 this.animationState = AnimationState.RUNNING;
             }
         }
-        resetAllQueues();
         if (this.animationState == AnimationState.BEGINNING_TRANSITION) {
             if (adjustedTick < this.transitionInterpolator.getProgress()) {
                 this.context.setAnimTime(0.0f);
@@ -144,6 +139,13 @@ public class  AnimationControllerInstance {
                 this.tickOffset = tick - adjustedTick;
                 this.animationState = AnimationState.RUNNING;
             }
+        }
+        if (this.animationState == AnimationState.RUNNING && this.currentAnimationLoop == ILoopType.EDefaultLoopTypes.PLAY_ONCE
+                && adjustedTick > 0.0f && adjustedTick >= this.currentAnimation.animationLength) {
+            executeRemainingEvents(evaluator, z);
+            startEndingTransition(tick, evaluator, true);
+            this.context.executeRenderLayers(evaluator);
+            adjustedTick = 0.0f;
         }
         if (this.animationState == AnimationState.RUNNING) {
             if (adjustedTick > this.currentAnimation.animationLength) {
@@ -187,11 +189,16 @@ public class  AnimationControllerInstance {
         if (this.currentAnimation == null || this.animationState == AnimationState.IDLE) return;
         evaluator.entity().setAnimationControllerContext(this.context);
         float adjustedTick = adjustTick(tick);
-        resetAllQueues();
         if (this.animationState == AnimationState.BEGINNING_TRANSITION) {
-            this.context.setAnimTime(0.0f);
-            processBeginningTransition(evaluator, Math.min(adjustedTick, this.transitionInterpolator.getProgress()));
-        } else if (this.animationState == AnimationState.RUNNING) {
+            float duration = this.transitionInterpolator.getProgress();
+            if (adjustedTick < duration) {
+                this.context.setAnimTime(0.0f);
+                processBeginningTransition(evaluator, adjustedTick);
+                return;
+            }
+            adjustedTick -= duration;
+        }
+        if (this.animationState != AnimationState.ENDING_TRANSITION) {
             float length = this.currentAnimation.animationLength;
             if (adjustedTick > length) {
                 adjustedTick = this.currentAnimationLoop == ILoopType.EDefaultLoopTypes.LOOP && length > 0.0f
@@ -213,6 +220,8 @@ public class  AnimationControllerInstance {
         }
         if (this.soundExecutor != null) {
             this.soundExecutor.reset();
+        } else {
+            this.context.stopSounds();
         }
     }
 
@@ -231,23 +240,15 @@ public class  AnimationControllerInstance {
         }
     }
 
-    private void startEndingTransition(float tick, ExpressionEvaluator<AnimationContext<?>> evaluator) {
+    private void startEndingTransition(float tick, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean atEnd) {
         if (this.animationState == AnimationState.RUNNING || this.animationState == AnimationState.BEGINNING_TRANSITION) {
+            evaluator.entity().setAnimationControllerContext(this.context);
             float adjustedTick = adjustTick(tick);
             float sampleTick = Math.min(adjustedTick, this.currentAnimation.animationLength);
             for (BoneAnimationQueue animationQueue : this.activeBoneAnimationQueues) {
-                Vector3f rotation = sampleTimeline(animationQueue.rotationTimeline, animationQueue.rotationQueue, sampleTick, evaluator);
-                if (rotation != null) {
-                    animationQueue.positionOutput = rotation;
-                }
-                Vector3f position = sampleTimeline(animationQueue.positionTimeline, animationQueue.positionQueue, sampleTick, evaluator);
-                if (position != null) {
-                    animationQueue.rotationOutput = position;
-                }
-                Vector3f scale = sampleTimeline(animationQueue.scaleTimeline, animationQueue.scaleQueue, sampleTick, evaluator);
-                if (scale != null) {
-                    animationQueue.scaleOutput = scale;
-                }
+                animationQueue.rotationOutput = sampleTimeline(animationQueue.rotationTimeline, atEnd ? null : animationQueue.rotationQueue, sampleTick, evaluator, animationQueue.topLevelSnapshot.bone.getInitialRotation());
+                animationQueue.positionOutput = sampleTimeline(animationQueue.positionTimeline, atEnd ? null : animationQueue.positionQueue, sampleTick, evaluator, null);
+                animationQueue.scaleOutput = sampleTimeline(animationQueue.scaleTimeline, atEnd ? null : animationQueue.scaleQueue, sampleTick, evaluator, null);
             }
             this.tickOffset = tick;
             if (this.animationState == AnimationState.RUNNING) {
@@ -264,7 +265,14 @@ public class  AnimationControllerInstance {
     }
 
     @Nullable
-    private Vector3f sampleTimeline(@Nullable InterpolationLookup<BoneKeyFrame> timeline, @Nullable AnimationPoint point, float tick, ExpressionEvaluator<AnimationContext<?>> evaluator) {
+    private Vector3f sampleTimeline(@Nullable InterpolationLookup<BoneKeyFrame> timeline, @Nullable AnimationPoint point, float tick, ExpressionEvaluator<AnimationContext<?>> evaluator, @Nullable Vector3f initialRotation) {
+        if (point instanceof TransitionPoint transition) {
+            if (initialRotation == null || !transition.shortestRotation) return new Vector3f(transition.getLerpPoint(evaluator));
+            if (this.endingRotationScratch == null) this.endingRotationScratch = new EulerNlerpScratch();
+            Vector3f result = new Vector3f();
+            MathUtil.nlerpEulerAngles(transition.getLerpFactor(), transition.getOffsetPoint(), transition.evaluateRaw(evaluator), initialRotation, result, this.endingRotationScratch);
+            return result;
+        }
         if (point != null && point.cachedValue != null) {
             return new Vector3f(point.cachedValue);
         }
@@ -288,16 +296,16 @@ public class  AnimationControllerInstance {
             boneAnimationQueue.setBlendWeight(blendWeight);
             BoneSnapshot boneSnapshot = boneAnimationQueue.snapshot();
             if (boneAnimationQueue.rotationTimeline != null) {
-                boneAnimationQueue.rotationQueue = getTransitionPointAtTick(boneAnimationQueue.rotationTimeline, tick, lerpFactor, boneSnapshot.rotation);
+                boneAnimationQueue.rotationQueue = getTransitionPointAtTick(boneAnimationQueue.rotationTimeline, tick, lerpFactor, boneSnapshot.rotation, boneAnimationQueue.rotationQueue);
             }
             if (boneAnimationQueue.positionTimeline != null) {
-                boneAnimationQueue.positionQueue = getTransitionPointAtTick(boneAnimationQueue.positionTimeline, tick, lerpFactor, boneSnapshot.position);
+                boneAnimationQueue.positionQueue = getTransitionPointAtTick(boneAnimationQueue.positionTimeline, tick, lerpFactor, boneSnapshot.position, boneAnimationQueue.positionQueue);
             }
             if (boneAnimationQueue.scaleTimeline != null) {
                 if (this.isScaleTransitionSpecial) {
-                    transitionPoint = getTransitionPointAtTick(boneAnimationQueue.scaleTimeline, this.transitionInterpolator.getProgress(), 1.0f, boneSnapshot.scale);
+                    transitionPoint = getTransitionPointAtTick(boneAnimationQueue.scaleTimeline, this.transitionInterpolator.getProgress(), 1.0f, boneSnapshot.scale, boneAnimationQueue.scaleQueue);
                 } else {
-                    transitionPoint = getTransitionPointAtTick(boneAnimationQueue.scaleTimeline, tick, lerpFactor, boneSnapshot.scale);
+                    transitionPoint = getTransitionPointAtTick(boneAnimationQueue.scaleTimeline, tick, lerpFactor, boneSnapshot.scale, boneAnimationQueue.scaleQueue);
                 }
                 boneAnimationQueue.scaleQueue = transitionPoint;
             }
@@ -327,14 +335,14 @@ public class  AnimationControllerInstance {
         float fMo1906xaffeef43 = this.currentAnimation.blendWeight != null ? this.currentAnimation.blendWeight.evalAsFloat(evaluator) : 1.0f;
         for (BoneAnimationQueue boneAnimationQueue : this.activeBoneAnimationQueues) {
             boneAnimationQueue.setBlendWeight(fMo1906xaffeef43);
-            if (boneAnimationQueue.positionOutput != null) {
-                boneAnimationQueue.rotationQueue = getConstantPointAtTick(f, boneAnimationQueue.positionOutput, boneAnimationQueue.overrideMode);
-            }
             if (boneAnimationQueue.rotationOutput != null) {
-                boneAnimationQueue.positionQueue = getConstantPointAtTick(f, boneAnimationQueue.rotationOutput, boneAnimationQueue.overrideMode);
+                boneAnimationQueue.rotationQueue = getConstantPointAtTick(f, boneAnimationQueue.rotationOutput, boneAnimationQueue.overrideMode, boneAnimationQueue.rotationQueue);
+            }
+            if (boneAnimationQueue.positionOutput != null) {
+                boneAnimationQueue.positionQueue = getConstantPointAtTick(f, boneAnimationQueue.positionOutput, boneAnimationQueue.overrideMode, boneAnimationQueue.positionQueue);
             }
             if (boneAnimationQueue.scaleOutput != null) {
-                boneAnimationQueue.scaleQueue = getConstantPointAtTick(f, boneAnimationQueue.scaleOutput, boneAnimationQueue.overrideMode);
+                boneAnimationQueue.scaleQueue = getConstantPointAtTick(f, boneAnimationQueue.scaleOutput, boneAnimationQueue.overrideMode, boneAnimationQueue.scaleQueue);
             }
         }
     }
@@ -353,44 +361,52 @@ public class  AnimationControllerInstance {
     /**
      * 返过渡进度
      **/
-    private TransitionPoint getTransitionPointAtTick(InterpolationLookup<BoneKeyFrame> frames, float tick, float lerpFactor, Vector3f offsetPoint) {
-        return new TransitionPoint(tick, lerpFactor, this.transitionInterpolator.getProgress(), offsetPoint, (TransitionKeyFrame) frames.getAtTime(0.0f), this.context);
+    private TransitionPoint getTransitionPointAtTick(InterpolationLookup<BoneKeyFrame> frames, float tick, float lerpFactor, Vector3f offsetPoint, AnimationPoint previous) {
+        if (previous instanceof TransitionPoint point && point.shortestRotation == this.shortestRotation) {
+            point.advance(tick, this.transitionInterpolator.getProgress(), lerpFactor);
+            return point;
+        }
+        return new TransitionPoint(tick, lerpFactor, this.transitionInterpolator.getProgress(), offsetPoint, (TransitionKeyFrame) frames.getFirst(), this.context, this.shortestRotation);
     }
 
     /**
      * 静态动画点
      */
-    private ConstantPoint getConstantPointAtTick(float tick, Vector3f offsetPoint, boolean isInstant) {
+    private ConstantPoint getConstantPointAtTick(float tick, Vector3f offsetPoint, boolean isInstant, AnimationPoint previous) {
+        if (previous instanceof ConstantPoint point && point.value == offsetPoint) {
+            point.currentTick = tick;
+            return point;
+        }
         return new ConstantPoint(tick, isInstant ? 0.0f : defaultTransitionTick, offsetPoint, this.context);
     }
 
     private boolean applyPendingAnimation() {
-        Pair<ILoopType, Animation> pair = this.pendingAnimation;
-        if (pair == null) {
+        if (this.pendingAnimation == null) {
             return false;
         }
+        this.currentAnimation = this.pendingAnimation;
         this.pendingAnimation = null;
-        this.currentAnimation = pair.getSecond();
-        this.currentAnimationLoop = pair.getFirst();
         this.isAnimationFinished = false;
         for (BoneAnimation animation : this.currentAnimation.boneAnimations) {
             BoneAnimationQueue queue = this.boneAnimationQueues.get(animation.boneId);
-            if (queue != null) {
-                queue.applyAnimation(animation, !animation.scaleKeyFrames.isEmpty());
-                this.activeBoneAnimationQueues.add(queue);
+            if (queue == null) {
+                BoneTopLevelSnapshot target = this.boneTargets.byId(animation.boneId);
+                if (target == null) continue;
+                queue = new BoneAnimationQueue(target);
+                this.boneAnimationQueues.put(animation.boneId, queue);
             }
+            queue.applyAnimation(animation, !animation.scaleKeyFrames.isEmpty());
+            this.activeBoneAnimationQueues.add(queue);
         }
-        this.instructionExecutor = new InstructionKeyFrameExecutor(this.currentAnimation.customInstructionKeyframes);
-        this.soundExecutor = new SoundKeyFrameExecutor(this.currentAnimation.soundKeyFrames, this.context.getAudioPlayerManager());
+        this.instructionExecutor = this.currentAnimation.customInstructionKeyframes.isEmpty() ? null : new InstructionKeyFrameExecutor(this.currentAnimation.customInstructionKeyframes);
+        this.soundExecutor = this.currentAnimation.soundKeyFrames.isEmpty() ? null : new SoundKeyFrameExecutor(this.currentAnimation.soundKeyFrames, this.context.getAudioPlayerManager());
         return true;
     }
 
     private void clearAnimation() {
         if (this.animationState != AnimationState.IDLE) {
             this.animationState = AnimationState.IDLE;
-            if (this.soundExecutor != null) {
-                this.soundExecutor.reset();
-            }
+            this.context.stopSounds();
             this.soundExecutor = null;
             this.instructionExecutor = null;
             for (BoneAnimationQueue activeBoneAnimationQueue : this.activeBoneAnimationQueues) {
@@ -419,11 +435,23 @@ public class  AnimationControllerInstance {
     }
 
     public void setTransitionInterpolator(IInterpolable interpolable) {
+        setTransitionInterpolator(interpolable, true);
+    }
+
+    void setTransitionInterpolator(IInterpolable interpolable, boolean shortestRotation) {
         this.transitionInterpolator = interpolable;
+        this.shortestRotation = shortestRotation;
     }
 
     public float getInterpolated() {
-        return this.transitionInterpolator.getProgress() * 20.0f;
+        return this.transitionInterpolator.getProgress() / 20.0f;
+    }
+
+    void setLinearTransitionSeconds(float seconds) {
+        if (Float.isFinite(seconds) && seconds >= 0.0f && (!(this.transitionInterpolator instanceof TicksInterpolator)
+                || this.transitionInterpolator.getProgress() != seconds * 20.0f)) {
+            this.transitionInterpolator = new TicksInterpolator(seconds);
+        }
     }
 
     public float adjustTick(float tick) {
@@ -431,13 +459,13 @@ public class  AnimationControllerInstance {
     }
 
     public void stopSound() {
-        if (this.soundExecutor != null) {
-            this.soundExecutor.stop();
-        }
+        this.context.stopSounds();
     }
 
     public void cancelAnimation() {
         this.lastRequestedAnimation = null;
+        this.lastRequestedLoop = null;
+        this.currentAnimationLoop = null;
         this.pendingAnimation = null;
         clearAnimation();
     }
@@ -445,6 +473,8 @@ public class  AnimationControllerInstance {
     public void fullReset() {
         cancelAnimation();
         this.boneAnimationQueues.clear();
+        this.boneTargets = IndexedBoneSnapshots.EMPTY;
+        this.context.reset();
     }
 
     public void resetRequestedAnimation() {
@@ -452,6 +482,6 @@ public class  AnimationControllerInstance {
     }
 
     public void beginEndingTransition(float tick, ExpressionEvaluator<AnimationContext<?>> evaluator) {
-        startEndingTransition(tick, evaluator);
+        startEndingTransition(tick, evaluator, false);
     }
 }

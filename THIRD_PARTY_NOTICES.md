@@ -41,15 +41,6 @@ file-level notices are preserved. They must not be described as MIT-only code.
 | TwelveMonkeys VP8L decoder, with upstream color-table padding fix, adapted to the internal package | `common/src/main/java/com/elfmcys/yesstevemodel/resource/webp/lossless/`; upstream commit `35eb98f2c9ef1c1d316053a317bfd4b1036c2933` | BSD-3-Clause; original notices retained in each source file and `LICENSES/TwelveMonkeys-LICENSE.txt` |
 | AVIF ImageIO Native Reader | `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6` | LGPL-3.0; `LICENSES/AVIF-ImageIO-LGPL-3.0.txt` and `LICENSES/AVIF-ImageIO-GPL-3.0.txt` |
 | libavif / dav1d (inside the AVIF reader's native libraries) | libavif 1.2.1 / dav1d 1.5.1 | BSD-2-Clause; `LICENSES/libavif-LICENSE.txt` and `LICENSES/dav1d-LICENSE.txt` |
-| Rust model CPU JNI bridge | `jni:0.21.1` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
-| Rust geometry JSON reader | `serde_json:1.0.145` and locked dependencies | MIT or Apache-2.0; Ryu also offers BSL-1.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
-| Rust model decompression | `zstd:0.13.3`, `zstd-safe:7.4.1`, `zstd-sys:2.1.3+zstd.1.5.7` | MIT, BSD-3-Clause and BSD-2-Clause; statically linked Zstd 1.5.7 notices in `LICENSES/Rust-model-cpu-LICENSES.txt` |
-| Rust model cache digests | `sha2:0.10.9` and locked dependencies | MIT or Apache-2.0; `LICENSES/Rust-model-cpu-LICENSES.txt` |
-| Rust WebP decoder | `libwebp-sys:0.14.4` and statically linked libwebp | MIT; included in `LICENSES/Rust-model-cpu-LICENSES.txt` |
-
-The Rust library is built from `native/` and packaged under `model-cpu/`.
-`native/Cargo.lock` records exact crate versions. The Rust license collection
-also includes notices for supporting build dependencies and Unicode data.
 
 TinyPinyin and Aho-Corasick are shaded into a private Java namespace to avoid
 collisions with other mods. The former GPL-licensed pinyin implementation and
@@ -82,8 +73,8 @@ The Gradle wrapper is from Gradle and is licensed under Apache-2.0.
 
 ImageStream was removed on 2026-11-09 because its pinned version had no explicit
 license grant. No ImageStream code or binary is needed by current builds.
-WebP decoding prefers the bundled Rust/libwebp backend and falls back to
-TwelveMonkeys ImageIO, shaded into a private namespace. AVIF uses
+Unprofiled static lossless WebP uses the adapted Java VP8L decoder. Other
+WebP inputs use TwelveMonkeys ImageIO, shaded into a private namespace. AVIF uses
 an unmodified, nested AVIF ImageIO Native Reader JAR; it is not shaded or
 relocated, and its LGPL license does not become MIT.
 
@@ -96,10 +87,7 @@ rebuild/replacement instructions. These duties also apply to nested JARs.
 
 The reader bundles Windows and macOS x86-64/ARM64 and Linux x86-64 natives.
 Linux ARM64 and other architectures are not included in this pinned artifact.
-Static WebP and AVIF textures use the native decoder where available and retain
-the ImageIO fallback for animated or unsupported WebP inputs. Both formats are
-read as a static first frame; this change
-does not add animated texture playback. Do not publish development JARs until
+WebP and AVIF textures use the first frame. Do not publish development JARs until
 the dependency redistribution requirements above are met and both Fabric and
 NeoForge have been validated in-game, including native decoding on target platforms.
 

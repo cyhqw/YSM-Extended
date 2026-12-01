@@ -1,7 +1,6 @@
 package com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
-import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.RotationValue;
 
 @SuppressWarnings("FieldMayBeFinal,unused")
 public class RawBoneKeyFrame {
@@ -37,19 +36,7 @@ public class RawBoneKeyFrame {
         IValue yValue = post ? postYValue : preYValue;
         IValue zValue = post ? postZValue : preZValue;
 
-        if (isRotation) {
-            x = RotationValue.convert(x, true);
-            y = RotationValue.convert(y, true);
-            z = RotationValue.convert(z, false);
-            if (xValue != null) xValue = new RotationValue(xValue, true);
-            if (yValue != null) yValue = new RotationValue(yValue, true);
-            if (zValue != null) zValue = new RotationValue(zValue, false);
-        }
-
-        if (xValue == null && yValue == null && zValue == null) {
-            return Vector3v.constant(x, y, z);
-        }
-        return new Vector3v(x, y, z, xValue, yValue, zValue);
+        return Vector3v.fromModelAxes(x, y, z, xValue, yValue, zValue, isRotation);
     }
 
     public void init(boolean isRotation) {

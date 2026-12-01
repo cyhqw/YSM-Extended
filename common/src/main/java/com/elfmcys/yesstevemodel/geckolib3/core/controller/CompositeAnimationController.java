@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.geckolib3.core.controller;
 
 import com.elfmcys.yesstevemodel.client.animation.IAnimationPredicate;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
+import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationState;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
@@ -21,9 +22,11 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
 
     private final PredicateBasedController<T> controller;
 
-    private final AnimationControllerRuntime<T> animationRuntime;
+    private final float transitionLengthTicks;
 
-    private boolean initialized;
+    private AnimationControllerRuntime<T> animationRuntime;
+
+    private AnimationState builtinEntry;
 
     private IAnimationController<T> activeController;
 
@@ -36,7 +39,7 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
         this.name = name;
         this.animatable = animatable;
         this.controller = new PredicateBasedController<>(animatable, name, transitionLengthTicks, predicate, deprecatedMode);
-        this.animationRuntime = new AnimationControllerRuntime<>(animatable, name, transitionLengthTicks);
+        this.transitionLengthTicks = transitionLengthTicks;
         this.activeController = this.controller;
     }
 
@@ -47,7 +50,7 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
 
     @Override
     public String getCurrentAnimation() {
-        if (this.initialized) {
+        if (this.animationRuntime != null) {
             return this.animationRuntime.isBuiltinAnimation() ? "[builtin] " + this.controller.getCurrentAnimation() : this.animationRuntime.getCurrentAnimation();
         }
         return this.controller.getCurrentAnimation();
@@ -56,32 +59,40 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
     @Override
     public void init(List<BoneTopLevelSnapshot> list, Object2ReferenceMap<String, List<IValue>> object2ReferenceMap) {
         AnimationController controller = this.animatable.getAnimationEntries(this.name);
+        this.controller.init(list, object2ReferenceMap);
+        this.builtinEntry = null;
         if (controller != null) {
-            this.initialized = true;
+            if (this.animationRuntime == null) {
+                this.animationRuntime = new AnimationControllerRuntime<>(this.animatable, this.name, this.transitionLengthTicks);
+            }
             this.animationRuntime.initWithBones(list, controller);
-            this.controller.init(list, object2ReferenceMap);
             this.activeController = this.animationRuntime;
             return;
         }
-        this.initialized = false;
-        this.controller.init(list, object2ReferenceMap);
-        this.animationRuntime.reset();
+        if (this.animationRuntime != null) {
+            this.animationRuntime.reset();
+            this.animationRuntime = null;
+        }
         this.activeController = this.controller;
     }
 
     @Override
     public void process(AnimationEvent<T> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean z) {
-        if (this.initialized) {
+        if (this.animationRuntime != null) {
             this.animationRuntime.process(event, evaluator, z);
-            if (this.animationRuntime.isBuiltinAnimation()) {
-                if (this.activeController != this.controller) {
-                    this.controller.setInterpolator(this.animationRuntime.getCurrentEntry().getBlendTransition().asInterpolator());
+            AnimationState entry = this.animationRuntime.getBuiltinEntry();
+            if (entry != null) {
+                if (this.builtinEntry != entry) {
+                    this.builtinEntry = entry;
+                    this.controller.setInterpolator(entry.getBlendTransition().asInterpolator(), entry.isBlendViaShortestPath());
                     this.activeController = this.controller;
                 }
                 this.controller.process(event, evaluator, z);
+                this.animationRuntime.setBuiltinFinished(this.controller.isAnimationFinished());
                 return;
             }
             if (this.activeController != this.animationRuntime) {
+                this.builtinEntry = null;
                 this.controller.evaluateExpressions(evaluator);
                 this.controller.clearAnimation();
                 this.activeController = this.animationRuntime;
@@ -99,7 +110,7 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
 
     @Override
     public boolean supportsPoseResampling() {
-        return getClass() == CompositeAnimationController.class && !this.initialized
+        return getClass() == CompositeAnimationController.class && this.animationRuntime == null
                 && this.controller.supportsPoseResampling();
     }
 
@@ -115,11 +126,12 @@ public class CompositeAnimationController<T extends AnimatableEntity<?>> impleme
 
     @Override
     public void reset() {
-        if (this.initialized) {
+        if (this.animationRuntime != null) {
             this.animationRuntime.reset();
-            this.controller.reset();
-        } else {
-            this.controller.reset();
+            this.animationRuntime = null;
         }
+        this.controller.reset();
+        this.builtinEntry = null;
+        this.activeController = this.controller;
     }
 }

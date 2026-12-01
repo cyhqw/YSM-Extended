@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
+import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.RotationValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.FloatValue;
 import com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator;
 import org.joml.Vector3f;
@@ -37,6 +38,18 @@ public class Vector3v {
         if (pool == null) return new Vector3v(x, y, z);
         ConstantKey key = new ConstantKey(Float.floatToIntBits(x), Float.floatToIntBits(y), Float.floatToIntBits(z));
         return pool.computeIfAbsent(key, ignored -> new Vector3v(x, y, z));
+    }
+
+    public static Vector3v fromModelAxes(float x, float y, float z, IValue xValue, IValue yValue, IValue zValue, boolean rotation) {
+        if (rotation) {
+            x = RotationValue.convert(x, true);
+            y = RotationValue.convert(y, true);
+            z = RotationValue.convert(z, false);
+            if (xValue != null) xValue = new RotationValue(xValue, true);
+            if (yValue != null) yValue = new RotationValue(yValue, true);
+            if (zValue != null) zValue = new RotationValue(zValue, false);
+        }
+        return xValue == null && yValue == null && zValue == null ? constant(x, y, z) : new Vector3v(x, y, z, xValue, yValue, zValue);
     }
 
     public Vector3v(float x, float y, float z, IValue xExpression, IValue yExpression, IValue zExpression) {

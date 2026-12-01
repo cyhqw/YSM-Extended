@@ -8,12 +8,14 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /** Owned geometry: safe after an animation advances or its scratch lease is returned. */
 public final class PreparedModelMesh {
     private static final int CHUNK_VERTICES = 4096;
+    private static final int VERTEX_FLOATS = 5;
+    private static final int NORMAL_OFFSET = 4 * VERTEX_FLOATS;
+    private static final int QUAD_FLOATS = NORMAL_OFFSET + 3;
 
     private final List<Chunk> chunks;
     private final int overlay;
@@ -27,30 +29,13 @@ public final class PreparedModelMesh {
         this.green = green;
         this.blue = blue;
         this.alpha = alpha;
-        this.vertexCount = chunks.stream().mapToInt(Chunk::count).reduce(0, Math::addExact);
-    }
-
-    static PreparedModelMesh copyOf(float[] vertices, int[] lights, boolean[] cullable, int count,
-            int overlay, float red, float green, float blue, float alpha) {
-        List<Chunk> chunks = count == 0 ? List.of() : List.of(new Chunk(
-                Arrays.copyOf(vertices, count * 8), Arrays.copyOf(lights, count),
-                Arrays.copyOf(cullable, (count + 3) / 4), count));
-        return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha);
+        int count = 0;
+        for (Chunk chunk : chunks) count = Math.addExact(count, chunk.count);
+        this.vertexCount = count;
     }
 
     public boolean isEmpty() {
         return vertexCount == 0;
-    }
-
-    static PreparedModelMesh copyNative(java.nio.ByteBuffer source, int start, int capacity, int count,
-                                       int overlay, float r, float g, float b, float a) {
-        if (count < 0 || count > capacity || count % 4 != 0) throw new IllegalArgumentException("Invalid native vertex count");
-        float[] vertices = new float[Math.multiplyExact(count, 8)];
-        int[] lights = new int[count];
-        boolean[] cullable = new boolean[count / 4];
-        com.elfmcys.yesstevemodel.client.nativecpu.NativeModelBridge.copyMesh(
-                source, start, capacity, vertices, lights, cullable);
-        return new PreparedModelMesh(count == 0 ? List.of() : List.of(new Chunk(vertices, lights, cullable, count)), overlay, r, g, b, a);
     }
 
     public int vertexCount() {
@@ -60,29 +45,27 @@ public final class PreparedModelMesh {
     /** Applies the submission pose once, not once per alpha pass or deferred callback. */
     PreparedModelMesh transformed(PoseStack.Pose pose, Matrix4fc projection, boolean disableCulling) {
         Builder result = new Builder(vertexCount, overlay, red, green, blue, alpha);
-        Matrix4f projectedPose = projection == null ? null : new Matrix4f(projection).mul(pose.pose());
+        Matrix4f projectedPose = disableCulling || projection == null ? null : new Matrix4f(projection).mul(pose.pose());
         Vector4f p1 = new Vector4f(), p2 = new Vector4f(), p3 = new Vector4f(), position = new Vector4f();
         Vector3f normal = new Vector3f();
         for (Chunk chunk : chunks) {
-            int count = Math.min(chunk.count, chunk.lights.length);
-            for (int quad = 0; quad < (count + 3) / 4; quad++) {
-                int first = quad * 4;
-                int offset = first * 8;
-                if (chunk.cullable[quad] && !disableCulling && projectedPose != null) {
-                    project(p1, chunk.vertices, offset, projectedPose);
-                    project(p2, chunk.vertices, offset + 8, projectedPose);
-                    project(p3, chunk.vertices, offset + 16, projectedPose);
+            for (int quad = 0, base = 0; quad < chunk.count / 4; quad++, base += QUAD_FLOATS) {
+                if (chunk.cullable[quad] && projectedPose != null) {
+                    project(p1, chunk.vertices, base, projectedPose);
+                    project(p2, chunk.vertices, base + VERTEX_FLOATS, projectedPose);
+                    project(p3, chunk.vertices, base + 2 * VERTEX_FLOATS, projectedPose);
                     float determinant = p1.x * (p2.y * p3.w - p3.y * p2.w)
                             - p2.x * (p1.y * p3.w - p3.y * p1.w)
                             + p3.x * (p1.y * p2.w - p2.y * p1.w);
                     if (determinant <= 0.0f) continue;
                 }
-                for (int vertex = first; vertex < Math.min(first + 4, count); vertex++, offset += 8) {
+                int normalOffset = base + NORMAL_OFFSET;
+                normal.set(chunk.vertices[normalOffset], chunk.vertices[normalOffset + 1], chunk.vertices[normalOffset + 2])
+                        .mul(pose.normal()).normalize();
+                for (int offset = base; offset < normalOffset; offset += VERTEX_FLOATS) {
                     project(position, chunk.vertices, offset, pose.pose());
-                    normal.set(chunk.vertices[offset + 5], chunk.vertices[offset + 6], chunk.vertices[offset + 7])
-                            .mul(pose.normal()).normalize();
                     result.vertex(position.x, position.y, position.z,
-                            chunk.vertices[offset + 3], chunk.vertices[offset + 4], chunk.lights[vertex],
+                            chunk.vertices[offset + 3], chunk.vertices[offset + 4], chunk.lights[quad],
                             normal.x, normal.y, normal.z, false);
                 }
             }
@@ -105,19 +88,20 @@ public final class PreparedModelMesh {
 
     private void emit(VertexConsumer consumer, float r, float g, float b, float a) {
         for (Chunk chunk : chunks) {
-            int count = Math.min(chunk.count, chunk.lights.length);
-            for (int vertex = 0, offset = 0; vertex < count; vertex++, offset += 8) {
-                consumer.addVertex(chunk.vertices[offset], chunk.vertices[offset + 1], chunk.vertices[offset + 2])
-                        .setColor(r, g, b, a).setUv(chunk.vertices[offset + 3], chunk.vertices[offset + 4])
-                        .setOverlay(overlay).setLight(chunk.lights[vertex])
-                        .setNormal(chunk.vertices[offset + 5], chunk.vertices[offset + 6], chunk.vertices[offset + 7]);
+            for (int quad = 0, base = 0; quad < chunk.count / 4; quad++, base += QUAD_FLOATS) {
+                int normal = base + NORMAL_OFFSET;
+                for (int offset = base; offset < normal; offset += VERTEX_FLOATS) {
+                    consumer.addVertex(chunk.vertices[offset], chunk.vertices[offset + 1], chunk.vertices[offset + 2])
+                            .setColor(r, g, b, a).setUv(chunk.vertices[offset + 3], chunk.vertices[offset + 4])
+                            .setOverlay(overlay).setLight(chunk.lights[quad])
+                            .setNormal(chunk.vertices[normal], chunk.vertices[normal + 1], chunk.vertices[normal + 2]);
+                }
             }
         }
     }
 
     private record Chunk(float[] vertices, int[] lights, boolean[] cullable, int count) {}
 
-    /** Oversized models use owned chunks instead of growing the retained scratch pool. */
     static final class Builder implements JavaModelRenderer.VertexSink {
         private final List<Chunk> chunks = new ArrayList<>();
         private final int overlay;
@@ -127,10 +111,16 @@ public final class PreparedModelMesh {
         private boolean[] cullable;
         private int count;
         private long remainingCapacity;
+        private int chunkCapacity = CHUNK_VERTICES;
         private boolean built;
 
+        Builder(int overlay, float red, float green, float blue, float alpha) {
+            this(Integer.MAX_VALUE & ~3, overlay, red, green, blue, alpha);
+            chunkCapacity = 64;
+        }
+
         Builder(long maximumVertices, int overlay, float red, float green, float blue, float alpha) {
-            if (maximumVertices < 0) throw new IllegalArgumentException("Negative vertex capacity");
+            if (maximumVertices < 0 || maximumVertices % 4 != 0) throw new IllegalArgumentException("Invalid quad capacity");
             this.remainingCapacity = maximumVertices;
             this.overlay = overlay;
             this.red = red;
@@ -145,24 +135,30 @@ public final class PreparedModelMesh {
             if (vertices == null) {
                 if (built) throw new IllegalStateException("Mesh builder already frozen");
                 if (remainingCapacity == 0) throw new IllegalStateException("Vertex capacity exceeded");
-                int capacity = (int) Math.min(CHUNK_VERTICES, remainingCapacity);
-                vertices = new float[capacity * 8];
-                lights = new int[capacity];
-                cullable = new boolean[(capacity + 3) / 4];
+                int capacity = (int) Math.min(chunkCapacity, remainingCapacity);
+                chunkCapacity = Math.min(chunkCapacity * 2, CHUNK_VERTICES);
+                int quads = capacity / 4;
+                vertices = new float[quads * QUAD_FLOATS];
+                lights = new int[quads];
+                cullable = new boolean[quads];
                 remainingCapacity -= capacity;
             }
-            int offset = count * 8;
+            int quad = count / 4, corner = count % 4;
+            int base = quad * QUAD_FLOATS;
+            int offset = base + corner * VERTEX_FLOATS;
             vertices[offset] = x;
             vertices[offset + 1] = y;
             vertices[offset + 2] = z;
             vertices[offset + 3] = u;
             vertices[offset + 4] = v;
-            vertices[offset + 5] = nx;
-            vertices[offset + 6] = ny;
-            vertices[offset + 7] = nz;
-            cullable[count / 4] = cull;
-            lights[count++] = light;
-            if (count == lights.length) {
+            if (corner == 0) {
+                vertices[base + NORMAL_OFFSET] = nx;
+                vertices[base + NORMAL_OFFSET + 1] = ny;
+                vertices[base + NORMAL_OFFSET + 2] = nz;
+                cullable[quad] = cull;
+                lights[quad] = light;
+            }
+            if (++count == lights.length * 4) {
                 chunks.add(new Chunk(vertices, lights, cullable, count));
                 vertices = null;
                 lights = null;
@@ -173,6 +169,7 @@ public final class PreparedModelMesh {
 
         PreparedModelMesh build() {
             if (built) throw new IllegalStateException("Mesh builder already frozen");
+            if (count % 4 != 0) throw new IllegalStateException("Incomplete mesh quad");
             built = true;
             if (count > 0) {
                 // Transfer the owned arrays and their valid length; deferred draws never see a reused buffer.

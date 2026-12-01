@@ -39,4 +39,8 @@ public class PlaybackFlags {
         }
         return this.audioPlayerManager;
     }
+
+    public void stopSounds() {
+        if (this.audioPlayerManager != null) this.audioPlayerManager.stopAll();
+    }
 }

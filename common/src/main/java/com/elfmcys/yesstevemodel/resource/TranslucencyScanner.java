@@ -65,69 +65,36 @@ public class TranslucencyScanner {
         return scanBounds(minU, maxU, minV, maxV);
     }
 
-    /** Batch normal/xyz/uv input; no per-face objects or temporary UV arrays. */
-    public byte[] scanPacked(float[] faces) {
-        if (faces.length % 23 != 0) throw new IllegalArgumentException("Invalid packed face data");
-        byte[] result = new byte[faces.length / 23];
-        for (int face = 0; face < result.length; face++) {
-            int start = face * 23;
-            float minU = faces[start + 6], maxU = minU, minV = faces[start + 7], maxV = minV;
-            for (int i = 1; i < 4; i++) {
-                minU = Math.min(minU, faces[start + 6 + i * 5]); maxU = Math.max(maxU, faces[start + 6 + i * 5]);
-                minV = Math.min(minV, faces[start + 7 + i * 5]); maxV = Math.max(maxV, faces[start + 7 + i * 5]);
-            }
-            result[face] = (byte) scanBounds(minU, maxU, minV, maxV);
-        }
-        return result;
-    }
-
     private int scanBounds(float minU, float maxU, float minV, float maxV) {
 
         boolean hasValidImage = false;
-        boolean hasVisible = false;
-        boolean hasHole = false;
-        boolean hasTranslucent = false;
+        int mask = 0;
 
         for (int i = 0; i < indexes.length; i++) {
             AlphaIndex index = indexes[i];
             if (index == null) continue;
             hasValidImage = true;
 
-            int imgW = index.width;
-            int imgH = index.height;
-
-            int startX = (int) Math.floor(minU * imgW + 0.01f);
-            int endX = (int) Math.floor(maxU * imgW - 0.01f);
-            if (endX < startX) endX = startX;
-
-            int startY = (int) Math.floor(minV * imgH + 0.01f);
-            int endY = (int) Math.floor(maxV * imgH - 0.01f);
-            if (endY < startY) endY = startY;
-
-            startX = Math.max(0, Math.min(startX, imgW - 1));
-            endX = Math.max(0, Math.min(endX, imgW - 1));
-            startY = Math.max(0, Math.min(startY, imgH - 1));
-            endY = Math.max(0, Math.min(endY, imgH - 1));
-
-            int flags = index.query(startX, endX, startY, endY);
-            hasVisible |= (flags & FLAG_VISIBLE) != 0;
-            hasHole |= (flags & FLAG_HAS_HOLE) != 0;
-            boolean textureHasTranslucent = (flags & FLAG_TRANSLUCENT) != 0;
-            hasTranslucent |= textureHasTranslucent;
-
-            if (textureHasTranslucent) results[i] = true;
+            int flags = index.uniformFlags != 0 ? index.uniformFlags : index.queryUV(minU, maxU, minV, maxV);
+            mask |= flags;
+            if ((flags & FLAG_TRANSLUCENT) != 0) results[i] = true;
         }
-
-        if (!hasValidImage) return FLAG_VISIBLE;
-
-        int mask = 0;
-        if (hasVisible) mask |= FLAG_VISIBLE;
-        if (hasHole) mask |= FLAG_HAS_HOLE;
-        if (hasTranslucent) mask |= FLAG_TRANSLUCENT;
-        return mask;
+        return hasValidImage ? mask : FLAG_VISIBLE;
     }
 
     static final class AlphaIndex {
+        private int queryUV(float minU, float maxU, float minV, float maxV) {
+            int startX = (int) Math.floor(minU * width + 0.01f);
+            int endX = (int) Math.floor(maxU * width - 0.01f);
+            if (endX < startX) endX = startX;
+
+            int startY = (int) Math.floor(minV * height + 0.01f);
+            int endY = (int) Math.floor(maxV * height - 0.01f);
+            if (endY < startY) endY = startY;
+
+            return query(Math.clamp(startX, 0, width - 1), Math.clamp(endX, 0, width - 1),
+                    Math.clamp(startY, 0, height - 1), Math.clamp(endY, 0, height - 1));
+        }
         private final int width;
         private final int height;
         private final byte[] pixelFlags;
@@ -137,7 +104,7 @@ public class TranslucencyScanner {
         private final int[] holePrefix;
         private final int[] translucentPrefix;
         private final int uniformFlags;
-        private final Long2ByteOpenHashMap regions = new Long2ByteOpenHashMap();
+        private final Long2ByteOpenHashMap regions;
 
         private AlphaIndex(BufferedImage image) {
             this(alphaData(image));
@@ -157,7 +124,7 @@ public class TranslucencyScanner {
         AlphaIndex(OuterFileTexture.AlphaData image) {
             this.width = image.width();
             this.height = image.height();
-            this.pixelFlags = image.alpha();
+            byte[] pixels = image.alpha();
             this.tileColumns = (width + TILE_SIZE - 1) / TILE_SIZE;
             int tileRows = (height + TILE_SIZE - 1) / TILE_SIZE;
             this.prefixStride = tileColumns + 1;
@@ -166,20 +133,20 @@ public class TranslucencyScanner {
             int tileOffset;
             int uniform;
             if (image.classified()) {
-                tileFlags = pixelFlags;
+                tileFlags = pixels;
                 tileOffset = width * height;
                 uniform = image.uniformFlags();
             } else {
                 tileFlags = new byte[tileColumns * tileRows];
                 tileOffset = 0;
-                uniform = flagsForAlpha(pixelFlags[0] & 0xFF);
+                uniform = flagsForAlpha(pixels[0] & 0xFF);
                 for (int y = 0; y < height; y++) {
                     int tileRowOffset = (y / TILE_SIZE) * tileColumns;
                     int pixelRowOffset = y * width;
                     for (int x = 0; x < width; x++) {
-                        byte flags = (byte) flagsForAlpha(pixelFlags[pixelRowOffset + x] & 0xFF);
+                        byte flags = (byte) flagsForAlpha(pixels[pixelRowOffset + x] & 0xFF);
                         if (flags != uniform) uniform = 0;
-                        pixelFlags[pixelRowOffset + x] = flags;
+                        pixels[pixelRowOffset + x] = flags;
                         tileFlags[tileRowOffset + x / TILE_SIZE] |= flags;
                     }
                 }
@@ -187,9 +154,13 @@ public class TranslucencyScanner {
 
             this.uniformFlags = uniform;
             if (uniform != 0) {
+                this.pixelFlags = null;
+                this.regions = null;
                 this.visiblePrefix = this.holePrefix = this.translucentPrefix = null;
                 return;
             }
+            this.pixelFlags = pixels;
+            this.regions = new Long2ByteOpenHashMap();
 
             int prefixSize = prefixStride * (tileRows + 1);
             this.visiblePrefix = new int[prefixSize];
@@ -219,7 +190,6 @@ public class TranslucencyScanner {
         }
 
         private int query(int startX, int endX, int startY, int endY) {
-            if (uniformFlags != 0) return uniformFlags;
             if (width > 65536 || height > 65536) return queryRegion(startX, endX, startY, endY);
             long key = (long) startX << 48 | (long) endX << 32 | (long) startY << 16 | endY;
             byte cached = regions.get(key);

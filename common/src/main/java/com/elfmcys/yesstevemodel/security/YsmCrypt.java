@@ -299,12 +299,6 @@ public class YsmCrypt {
     }
 
     public static ModelPayload decryptYsmFileLeased(byte[] fileData) throws Exception {
-        var body = decryptYsmFileBody(fileData);
-        return YsmZstd.decompressLeased(body.bytes(), body.offset(), body.length());
-    }
-
-    /** Performs the Java crypto envelope only; client workers may parse the body in Rust. */
-    public static com.elfmcys.yesstevemodel.resource.CompressedModelInput decryptYsmFileBody(byte[] fileData) throws Exception {
         if (fileData.length < 8 + 24 + 32 + 8) {
             throw new RuntimeException("Invalid YSM file: File too short.");
         }
@@ -349,9 +343,7 @@ public class YsmCrypt {
 
         int zstdOffset = 2 + n;
         if (zstdOffset > xorredData.length) throw new IllegalArgumentException("Invalid YSM payload padding");
-        return new com.elfmcys.yesstevemodel.resource.CompressedModelInput(xorredData, zstdOffset, xorredData.length - zstdOffset,
-                com.elfmcys.yesstevemodel.resource.CompressedModelInput.Compression.YSM_ZSTD, 0, true,
-                com.elfmcys.yesstevemodel.resource.CompressedModelInput.Footer.STANDALONE, -1);
+        return YsmZstd.decompressLeased(xorredData, zstdOffset, xorredData.length - zstdOffset);
     }
 
     private static byte[] modifiedChaChaDecrypt(byte[] data, byte[] key, byte[] iv, long seed) throws Exception {
@@ -512,7 +504,6 @@ public class YsmCrypt {
         private byte[] data;
         private final int formatVersion;
         private final ModelPayload payload;
-        private final com.elfmcys.yesstevemodel.resource.PreprocessedModel preprocessed;
         private boolean closed;
 
         /** Wraps caller-owned serialized bytes; no decompression reservation is needed. */
@@ -520,7 +511,6 @@ public class YsmCrypt {
             this.data = java.util.Objects.requireNonNull(data);
             this.formatVersion = formatVersion;
             this.payload = null;
-            this.preprocessed = null;
         }
 
         /** Transfers ownership of the decompressed payload and its reservation. */
@@ -528,21 +518,10 @@ public class YsmCrypt {
             this.payload = java.util.Objects.requireNonNull(payload);
             this.data = payload.data();
             this.formatVersion = formatVersion;
-            this.preprocessed = null;
         }
-
-        /** The enclosing client worker owns the native transfer's loading reservation. */
-        public CachePayload(com.elfmcys.yesstevemodel.resource.PreprocessedModel preprocessed) {
-            this.preprocessed = java.util.Objects.requireNonNull(preprocessed);
-            this.formatVersion = 32;
-            this.payload = null;
-        }
-
-        public com.elfmcys.yesstevemodel.resource.PreprocessedModel preprocessed() { return preprocessed; }
 
         public synchronized byte[] data() {
             if (closed) throw new IllegalStateException("Cache payload is closed");
-            if (data == null) data = preprocessed.cacheBody();
             return data;
         }
 
@@ -593,14 +572,6 @@ public class YsmCrypt {
             int n = ((cacheFileData[headerEnd] & 0xFF) | ((cacheFileData[headerEnd + 1] & 0xFF) << 8)) & 0x3FF;
             int zstdOffset = headerEnd + 2 + n;
             if (zstdOffset > payloadEnd) throw new IllegalArgumentException("Invalid cache payload padding");
-            var preprocessing = com.elfmcys.yesstevemodel.resource.ModelPreprocessing.CURRENT.get();
-            if (preprocessing != null && preprocessing.allowNative()) {
-                var body = new com.elfmcys.yesstevemodel.resource.CompressedModelInput(cacheFileData, zstdOffset, payloadEnd - zstdOffset,
-                        com.elfmcys.yesstevemodel.resource.CompressedModelInput.Compression.YSM_ZSTD, format, false,
-                        com.elfmcys.yesstevemodel.resource.CompressedModelInput.Footer.CACHE, -1);
-                var prepared = preprocessing.model(body, format != 32);
-                if (prepared != null) return new CachePayload(prepared);
-            }
             return new CachePayload(YsmZstd.decompressLeased(cacheFileData, zstdOffset, payloadEnd - zstdOffset), format);
         }
     }

@@ -123,6 +123,10 @@ public class InterpolationLookup<T> {
         return timeline.startTime;
     }
 
+    public T getFirst() {
+        return timeline.keyframes.getFirst();
+    }
+
     public float getEndTime() {
         return timeline.ends[timeline.ends.length - 1];
     }

@@ -164,10 +164,8 @@ public class YSMBinarySerializer {
             buf.writeString(bone.parentName != null ? bone.parentName : "");
             buf.writeVarInt(bone.cubes.size());
             for (RawYsmModel.RawCube cube : bone.cubes) {
-                buf.writeVarInt(cube.faceCount());
-                if (cube.packedFaces != null) {
-                    for (float value : cube.packedFaces) buf.writeFloat(value);
-                } else for (RawYsmModel.RawFace face : cube.faces) {
+                buf.writeVarInt(cube.faces.size());
+                for (RawYsmModel.RawFace face : cube.faces) {
                     writeVector3D(buf, face.normal);
                     for (int v = 0; v < 4; v++) {
                         writeVector3D(buf, face.positions[v]);
@@ -205,7 +203,6 @@ public class YSMBinarySerializer {
         buf.writeVarInt(geo.footerPad3);
     }
     private static void writeAnimationFileContent(YSMByteBuf buf, RawYsmModel.RawAnimationFile animFile, int format) {
-        animFile.ensureRaw();
         buf.writeVarInt(animFile.animations.size());
         for (RawYsmModel.RawAnimation anim : animFile.animations.values()) {
             buf.writeString(anim.name);

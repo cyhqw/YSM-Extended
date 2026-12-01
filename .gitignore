@@ -8,8 +8,6 @@ out/
 bin/
 gen/
 /target/
-/native/target/
-/native/staged/
 /dist/
 .gradle-user-home/
 .gradletasknamecache
@@ -32,7 +30,7 @@ gradle-app.setting
 *.dll
 *.so
 *.dylib
-# Keep the Wrapper; Gradle and Cargo produce the other build binaries.
+# Keep the Gradle Wrapper in version control.
 !/gradle/wrapper/gradle-wrapper.jar
 
 # Minecraft development instances, personal worlds and runtime diagnostics
@@ -67,6 +65,7 @@ replay_pid*
 /PUBLISHING.md
 /scripts/
 /tools/
+/.archify/
 /docs/*
 !/docs/DEFERRED-COMPATIBILITY.md
 

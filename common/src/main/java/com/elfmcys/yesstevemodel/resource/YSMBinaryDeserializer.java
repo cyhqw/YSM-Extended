@@ -474,9 +474,9 @@ public class YSMBinaryDeserializer implements AutoCloseable{
                 int faceCount = reader.readVarInt();
                 for (int k = 0; k < faceCount; k++) {
                     RawYsmModel.RawFace face = new RawYsmModel.RawFace();
-                    face.normal = readVector3D(); // normal
+                    readVector3D(face.normal);
                     for (int v = 0; v < 4; v++) {
-                        face.positions[v] = readVector3D(); // position
+                        readVector3D(face.positions[v]);
                         face.u[v] = reader.readFloat(); // u
                         face.v[v] = reader.readFloat(); // v
                     }
@@ -495,8 +495,8 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             bone.unkPad4 = reader.readVarInt();
             bone.unkPad5 = reader.readVarInt();
 
-            bone.pivot = readVector3D();
-            bone.rotation = readVector3D();
+            readVector3D(bone.pivot);
+            readVector3D(bone.rotation);
             geo.bones.add(bone);
         }
 
@@ -764,35 +764,23 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             kf.timestamp = reader.readFloat() / 20.0f;
             kf.interpolationMode = reader.readVarInt();
 
-            Object[] firstData = new Object[3];
-            for (int j = 0; j < 3; j++) {
-                byte datatype = reader.readByte();
-                if (datatype == 0x01) {
-                    firstData[j] = reader.readFloat();
-                } else if (datatype == 0x02) {
-                    firstData[j] = reader.readString();
-                }
-            }
-
+            readKeyframeVector(kf.postData);
             kf.hasPreData = reader.readVarInt() > 0;
             if (kf.hasPreData) {
-                for (int j = 0; j < 3; j++) {
-                    byte datatype = reader.readByte();
-                    if (datatype == 0x01) {
-                        kf.postData[j] = reader.readFloat();
-                    } else if (datatype == 0x02) {
-                        kf.postData[j] = reader.readString();
-                    }
-                }
-
-                kf.preData = firstData;
-                kf.hasPreData = true;
-            } else {
-
-                kf.postData = firstData;
-                kf.hasPreData = false;
+                Object[] second = kf.preData;
+                kf.preData = kf.postData;
+                kf.postData = second;
+                readKeyframeVector(second);
             }
             channel.add(kf);
+        }
+    }
+
+    private void readKeyframeVector(Object[] target) {
+        for (int axis = 0; axis < 3; axis++) {
+            byte type = reader.readByte();
+            if (type == 1) target[axis] = reader.readFloat();
+            else if (type == 2) target[axis] = reader.readString();
         }
     }
 
@@ -941,8 +929,10 @@ public class YSMBinaryDeserializer implements AutoCloseable{
         return new SpecialImageResult(imageHash, imageData);
     }
 
-    private float[] readVector3D() {
-        return new float[]{reader.readFloat(), reader.readFloat(), reader.readFloat()};
+    private void readVector3D(float[] target) {
+        target[0] = reader.readFloat();
+        target[1] = reader.readFloat();
+        target[2] = reader.readFloat();
     }
 
     private void assignMainModels(List<RawYsmModel.RawGeometry> tempMainModels) {

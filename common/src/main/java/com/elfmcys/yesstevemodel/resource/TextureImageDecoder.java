@@ -17,6 +17,10 @@ public final class TextureImageDecoder {
             BufferedImage image = WebpLosslessImageDecoder.read(data);
             if (image != null) return image;
         }
+        return readWithImageIO(data, format);
+    }
+
+    public static BufferedImage readWithImageIO(byte[] data, int format) throws IOException {
         return withReader(data, format, reader -> {
             BufferedImage image = reader.read(0);
             if (format == 5 && image.getColorModel().hasAlpha()) {

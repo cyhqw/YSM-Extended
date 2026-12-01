@@ -10,6 +10,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.AnimationPoint;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimationQueue;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.BoneTopLevelSnapshot;
+import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.IndexedBoneSnapshots;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.EulerNlerpScratch;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.MathUtil;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.ConstantPoint;
@@ -20,9 +21,7 @@ import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.ints.IntReferenceImmutablePair;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import it.unimi.dsi.fastutil.objects.ObjectListIterator;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
-import it.unimi.dsi.fastutil.objects.ReferenceLists;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.tuple.Pair;
 import org.jetbrains.annotations.NotNull;
@@ -42,8 +41,7 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
 
     private final float transitionLengthTicks;
 
-    @Nullable
-    private List<BoneTopLevelSnapshot> boneTargets;
+    private IndexedBoneSnapshots boneTargets = IndexedBoneSnapshots.EMPTY;
 
     @Nullable
     private AnimationController animationEntries;
@@ -83,7 +81,7 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
     }
 
     @Override
-    public void process(AnimationEvent<T> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean isMoving) {
+    public void process(AnimationEvent<T> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean allowEffects) {
         if (this.animationEntries == null) {
             return;
         }
@@ -92,7 +90,7 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         float currentTick = event.currentTick;
         this.visitedEntries.clear();
         boolean transitioned = false;
-        while (evaluateTransitions(evaluator)) {
+        while (evaluateTransitions(evaluator, allowEffects)) {
             transitioned = true;
             if (this.activeSlotCount != 0) {
                 break;
@@ -100,8 +98,8 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         }
         if (this.currentEntry != null && this.currentEntry.getSubName() != null && this.depth != MAX_DEPTH) {
             if (transitioned) {
-                String subControllerName = this.depth > 1 ? String.format("%s.%s", this.parentName, this.currentEntry.getSubName()) : this.currentEntry.getSubName();
-                AnimationController childController = this.animatable.getAnimationEntries(String.format("%s.%s", this.name, subControllerName));
+                String subControllerName = this.depth > 1 ? this.parentName + "." + this.currentEntry.getSubName() : this.currentEntry.getSubName();
+                AnimationController childController = this.animatable.getAnimationEntries(this.name + "." + subControllerName);
                 if (childController != null) {
                     if (this.childController == null) {
                         this.childController = new AnimationControllerRuntime<>(this.animatable, this.name, this.transitionLengthTicks);
@@ -110,26 +108,34 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
                         this.childController.updateAnimationEntries(childController);
                     }
                     this.childController.setParentInfo(subControllerName, this.depth + 1);
+                } else {
+                    if (this.childController != null) {
+                        this.childController.reset();
+                        this.childController = null;
+                    }
+                    setFinishedFlags(true, true);
                 }
             }
             if (this.childController != null) {
-                this.childController.process(event, evaluator, isMoving);
-                return;
+                this.childController.process(event, evaluator, allowEffects);
             }
             return;
         }
         for (int slotIndex = 0; slotIndex < this.activeSlotCount; slotIndex++) {
             AnimationSlot slot = this.animationSlots.get(slotIndex);
+            evaluator.entity().setAnimationControllerContext(null);
             slot.getCondition().evaluate(evaluator);
-            slot.getResampler().process(currentTick, evaluator, isMoving && slot.getCondition().isActive());
+            slot.getResampler().process(currentTick, evaluator, allowEffects && slot.getCondition().isActive());
         }
         if (this.needsRebuild) {
             for (int i2 = 0; i2 < this.activeSlotCount; i2++) {
                 AnimationSlot slot2 = this.animationSlots.get(i2);
-                ObjectListIterator it = slot2.animationControllerInstance.getActiveBoneAnimationQueues().iterator();
-                while (it.hasNext()) {
-                    BoneAnimationQueue boneQueue = (BoneAnimationQueue) it.next();
+                for (BoneAnimationQueue boneQueue : slot2.animationControllerInstance.getActiveBoneAnimationQueues()) {
                     BoneBlendState blendState = this.boneTransformMap.get(boneQueue.topLevelSnapshot.boneId);
+                    if (blendState == null) {
+                        blendState = new BoneBlendState(boneQueue.topLevelSnapshot);
+                        this.boneTransformMap.put(boneQueue.topLevelSnapshot.boneId, blendState);
+                    }
                     if (!blendState.checkMarked()) {
                         blendState.mark();
                         this.activeBoneTransforms.add(blendState);
@@ -171,7 +177,14 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
     }
 
     public boolean isBuiltinAnimation() {
-        return this.currentEntry != null && this.currentEntry.isBuiltinEntry();
+        return getBuiltinEntry() != null;
+    }
+
+    @Nullable
+    AnimationState getBuiltinEntry() {
+        if (this.currentEntry == null) return null;
+        if (this.currentEntry.isBuiltinEntry()) return this.currentEntry;
+        return this.currentEntry.getSubName() != null && this.childController != null ? this.childController.getBuiltinEntry() : null;
     }
 
     @Override
@@ -187,10 +200,7 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
     public void initWithBones(List<BoneTopLevelSnapshot> list, @NotNull AnimationController controller) {
         reset();
         this.animationEntries = controller;
-        for (BoneTopLevelSnapshot snapshot : list) {
-            this.boneTransformMap.put(snapshot.boneId, new BoneBlendState(snapshot));
-        }
-        this.boneTargets = list;
+        this.boneTargets = IndexedBoneSnapshots.of(list);
     }
 
     private void updateAnimationEntries(AnimationController controller) {
@@ -202,7 +212,7 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         this.depth = depth;
     }
 
-    private boolean evaluateTransitions(ExpressionEvaluator<AnimationContext<?>> evaluator) {
+    private boolean evaluateTransitions(ExpressionEvaluator<AnimationContext<?>> evaluator, boolean allowEffects) {
         if (this.currentEntry == null) {
             AnimationState nextState = this.animationEntries.getStates().get(this.animationEntries.getStateId());
             if (nextState == null) {
@@ -210,50 +220,73 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
             }
             this.visitedEntries.add(nextState.getHashId());
             updateDisplayName(nextState.getName());
-            transitionToEntry(nextState, evaluator);
+            transitionToEntry(nextState, evaluator, allowEffects);
             return true;
         }
-        int activeCount = 0;
-        this.playbackFlags.setStopped(false);
-        this.playbackFlags.setPaused(true);
-        for (int slotIndex = 0; slotIndex < this.activeSlotCount; slotIndex++) {
-            AnimationSlot slot = this.animationSlots.get(slotIndex);
-            if (slot.condition.isActive()) {
-                activeCount++;
-                if (slot.animationControllerInstance.isAnimationFinished()) {
-                    this.playbackFlags.setStopped(true);
-                } else {
-                    this.playbackFlags.setPaused(false);
-                }
-            }
-        }
-        if (activeCount == 0) {
-            this.playbackFlags.setStopped(true);
-        }
+        refreshFinishedFlags();
         for (IntReferenceImmutablePair<IValue> transition : this.currentEntry.getTransitions()) {
             if (transition.right().evalAsBoolean(evaluator)) {
                 AnimationState nextState2 = this.animationEntries.getStates().get(transition.leftInt());
-                if (nextState2 == null || !this.visitedEntries.add(nextState2.getHashId())) {
+                if (nextState2 == null) continue;
+                if (!this.visitedEntries.add(nextState2.getHashId())) {
                     return false;
                 }
                 updateDisplayName(nextState2.getName());
-                transitionToEntry(nextState2, evaluator);
+                transitionToEntry(nextState2, evaluator, allowEffects);
                 return true;
             }
         }
         return false;
     }
 
-    private void transitionToEntry(@Nullable AnimationState nextState, ExpressionEvaluator<AnimationContext<?>> evaluator) {
+    private void refreshFinishedFlags() {
+        if (this.currentEntry != null && this.currentEntry.isBuiltinEntry()) return;
+        if (this.currentEntry != null && this.currentEntry.getSubName() != null && this.depth < MAX_DEPTH) {
+            if (this.childController != null && this.childController.currentEntry != null) {
+                this.childController.refreshFinishedFlags();
+                setFinishedFlags(this.childController.playbackFlags.isStopped(), this.childController.playbackFlags.isPaused());
+            }
+            return;
+        }
+        boolean anyActive = false;
+        boolean anyFinished = false;
+        boolean allFinished = true;
+        for (int index = 0; index < this.activeSlotCount; index++) {
+            AnimationSlot slot = this.animationSlots.get(index);
+            if (!slot.condition.isActive()) continue;
+            anyActive = true;
+            boolean finished = slot.animationControllerInstance.isAnimationFinished();
+            anyFinished |= finished;
+            allFinished &= finished;
+            if (anyFinished && !allFinished) break;
+        }
+        setFinishedFlags(!anyActive || anyFinished, allFinished);
+    }
+
+    void setBuiltinFinished(boolean finished) {
+        setFinishedFlags(finished, finished);
+        if (this.currentEntry != null && this.currentEntry.getSubName() != null && this.childController != null) {
+            this.childController.setBuiltinFinished(finished);
+        }
+    }
+
+    private void setFinishedFlags(boolean any, boolean all) {
+        this.playbackFlags.setStopped(any);
+        this.playbackFlags.setPaused(all);
+    }
+
+    private void transitionToEntry(@Nullable AnimationState nextState, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean allowEffects) {
         if (nextState == null && this.currentEntry == null) {
             return;
         }
-        this.playbackFlags.getAudioPlayerManager().stopAll();
-        evaluator.entity().setIsClientSide(true);
+        this.playbackFlags.stopSounds();
+        if (this.currentEntry != null && this.currentEntry.getSubName() != null && this.childController != null) {
+            this.childController.transitionToEntry(null, evaluator, allowEffects);
+        }
+        evaluator.entity().setPlaybackFlags(this.playbackFlags);
+        evaluator.entity().setAnimationControllerContext(null);
+        evaluator.entity().setIsClientSide(allowEffects);
         if (this.currentEntry != null) {
-            if (this.currentEntry.getSubName() != null && this.childController != null) {
-                this.childController.transitionToEntry(null, evaluator);
-            }
             for (IValue value : this.currentEntry.getPostExpressions()) {
                 value.evalSafe(evaluator);
             }
@@ -263,13 +296,16 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
                 value.evalSafe(evaluator);
             }
             for (String str : nextState.getSoundEffects()) {
-                if (!StringUtils.isNoneBlank(str)) {
+                if (allowEffects && StringUtils.isNotBlank(str)) {
                     this.playbackFlags.getAudioPlayerManager().playSound(evaluator.entity().geoInstance(), 0, str, false, null);
                 }
             }
         }
         evaluator.entity().setIsClientSide(false);
         this.currentEntry = nextState;
+        if (nextState != null && (nextState.isBuiltinEntry() || nextState.getSubName() != null)) {
+            setFinishedFlags(false, false);
+        }
         for (BoneBlendState activeBoneTransform : this.activeBoneTransforms) {
             activeBoneTransform.resetAndClear();
         }
@@ -277,7 +313,9 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         this.needsRebuild = true;
         int size = (nextState == null || nextState.isBuiltinEntry() || nextState.getSubName() != null) ? 0 : nextState.getAnimations().size();
         for (int size2 = this.animationSlots.size(); size2 < size; size2++) {
-            this.animationSlots.add(new AnimationSlot(this.animatable, this.transitionLengthTicks));
+            AnimationSlot slot = new AnimationSlot(this.animatable, this.transitionLengthTicks);
+            slot.getResampler().initBoneQueues(this.boneTargets);
+            this.animationSlots.add(slot);
         }
         for (int i = size; i < this.activeSlotCount; i++) {
             AnimationControllerInstance animInstance = this.animationSlots.get(i).animationControllerInstance;
@@ -288,13 +326,9 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         for (int i = 0; i < size; i++) {
             AnimationSlot slot = this.animationSlots.get(i);
             Pair<String, IValue> pair = nextState.getAnimations().get(i);
-            if (slot.isNewSlot()) {
-                slot.getResampler().initBoneQueues(this.boneTargets);
-                slot.markInitialized();
-            }
             slot.getCondition().setExpression(pair.getRight());
             slot.getResampler().executeRenderLayers(evaluator);
-            slot.getResampler().setTransitionInterpolator(nextState.getBlendTransition().asInterpolator());
+            slot.getResampler().setTransitionInterpolator(nextState.getBlendTransition().asInterpolator(), nextState.isBlendViaShortestPath());
             slot.getResampler().resetRequestedAnimation();
             slot.getResampler().setAnimation(pair.getLeft());
         }
@@ -320,20 +354,23 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
 
     @Override
     public void reset() {
-        this.boneTargets = ReferenceLists.emptyList();
+        this.boneTargets = IndexedBoneSnapshots.EMPTY;
         this.animationEntries = null;
         this.currentEntry = null;
         this.activeSlotCount = 0;
         this.activeBoneTransforms.clear();
         this.boneTransformMap.clear();
-        if (this.depth == 1) {
+        if (this.childController != null) {
+            this.childController.reset();
             this.childController = null;
         }
         for (AnimationSlot animationSlot : this.animationSlots) {
             animationSlot.animationControllerInstance.fullReset();
         }
         this.animationSlots.clear();
-        this.playbackFlags.getAudioPlayerManager().stopAll();
+        this.playbackFlags.stopSounds();
+        this.playbackFlags.setStopped(false);
+        this.playbackFlags.setPaused(false);
     }
 
     private static class AnimationSlot {
@@ -341,8 +378,6 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         private final AnimationControllerInstance animationControllerInstance;
 
         private final ConditionalEvaluator condition = new ConditionalEvaluator();
-
-        private boolean isNew = true;
 
         private AnimationSlot(AnimatableEntity<?> entity, float f) {
             this.animationControllerInstance = new AnimationControllerInstance(entity, f);
@@ -356,41 +391,29 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
             return this.animationControllerInstance;
         }
 
-        public boolean isNewSlot() {
-            return this.isNew;
-        }
-
-        public void markNew() {
-            this.isNew = true;
-        }
-
-        public void markInitialized() {
-            this.isNew = false;
-        }
     }
 
     private static class ConditionalEvaluator {
 
         @Nullable
-        private IValue IValue;
+        private IValue expression;
 
-        private boolean active = true;
+        private float weight = 1.0f;
 
         public void setExpression(@Nullable IValue value) {
-            this.IValue = value;
-            if (value == null) {
-                this.active = true;
-            }
+            this.expression = value;
+            this.weight = value == null ? 1.0f : 0.0f;
         }
 
         public void evaluate(ExpressionEvaluator<?> evaluator) {
-            if (this.IValue != null) {
-                this.active = this.IValue.evalAsBoolean(evaluator);
+            if (this.expression != null) {
+                float value = this.expression.evalAsFloat(evaluator);
+                this.weight = Float.isFinite(value) ? Math.clamp(value, 0.0f, 1.0f) : 0.0f;
             }
         }
 
         public boolean isActive() {
-            return this.active;
+            return this.weight > 0.0f;
         }
     }
 
@@ -425,7 +448,8 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
         public boolean hasActiveSources() {
             final int size = this.blendSources.size();
             for (int i = 0; i < size; i++) {
-                if (this.blendSources.get(i).left().isActive()) {
+                var source = this.blendSources.get(i);
+                if (source.left().isActive() && source.right().isActive()) {
                     return true;
                 }
             }
@@ -452,185 +476,79 @@ public class AnimationControllerRuntime<T extends AnimatableEntity<?>> implement
 
         @Override
         public TransitionVector3f getRotation(ExpressionEvaluator<AnimationContext<?>> evaluator) {
-            final ReferenceArrayList<it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue>> sources = this.blendSources;
-            final int size = sources.size();
-            if (size == 0) return null;
-            AnimationPoint animationPoint;
-            TransitionVector3f transitionVector3f = this.rotationOut;
-            transitionVector3f.set(0.0f, 0.0f, 0.0f);
-            transitionVector3f.percentCompleted = 1.0f;
-            boolean hasData = false;
-            boolean isFirst = true;
-            boolean isTransition = false;
-            Vector3f offsetPoint = null;
-            Vector3f initialRotaiton = null;
-            float lerpFactor = 0.0f;
-            for (int i = 0; i < size; i++) {
-                it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue> pair = sources.get(i);
-                if (pair.left().isActive()) {
-                    BoneAnimationQueue boneQueue = pair.right();
-                    if (boneQueue.isActive() && (animationPoint = boneQueue.rotationQueue) != null) {
-                        hasData = true;
-                        if (isFirst) {
-                            isFirst = false;
-                            if (animationPoint instanceof TransitionPoint transition) {
-                                isTransition = true;
-                                offsetPoint = transition.getOffsetPoint();
-                                lerpFactor = transition.getLerpFactor();
-                                transitionVector3f.setPercentCompleted(0.0f);
-                                initialRotaiton = boneQueue.topLevelSnapshot.bone.getInitialRotation();
-                            }
-                        }
-                        if (!isTransition) {
-                            Vector3f lerpPoint = animationPoint.getLerpPoint(evaluator);
-                            float blendWeight = boneQueue.getBlendWeight();
-                            if (animationPoint instanceof ConstantPoint) {
-                                float percentCompleted = animationPoint.getPercentCompleted();
-                                blendWeight *= 1.0f - percentCompleted;
-                                transitionVector3f.setPercentCompleted(percentCompleted);
-                            } else {
-                                transitionVector3f.setPercentCompleted(0.0f);
-                            }
-                            transitionVector3f.fma(blendWeight, lerpPoint);
-                        } else if (lerpFactor <= -1.0E-5f || lerpFactor >= 1.0E-5f) {
-                            transitionVector3f.fma(boneQueue.getBlendWeight(), ((TransitionPoint) animationPoint).evaluateRaw(evaluator));
-                        } else {
-                            transitionVector3f.set(offsetPoint);
-                            return transitionVector3f;
-                        }
-                    }
-                }
-            }
-            if (hasData) {
-                if (isTransition) {
-                    MathUtil.nlerpEulerAngles(lerpFactor, offsetPoint, transitionVector3f, initialRotaiton, transitionVector3f, this.rotScratch);
-                }
-                return transitionVector3f;
-            }
-            return null;
+            return blend(Channel.ROTATION, this.rotationOut, evaluator);
         }
 
         @Override
         public TransitionVector3f getPosition(ExpressionEvaluator<AnimationContext<?>> evaluator) {
-            final ReferenceArrayList<it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue>> sources = this.blendSources;
-            final int size = sources.size();
-            if (size == 0) return null;
-            AnimationPoint point;
-            TransitionVector3f result = this.positionOut;
-            result.set(0.0f, 0.0f, 0.0f);
-            result.percentCompleted = 1.0f;
-            boolean hasData = false;
-            boolean isFirst = true;
-            boolean isTransition = false;
-            Vector3f offsetPoint = null;
-            float lerpFactor = 0.0f;
-            for (int i = 0; i < size; i++) {
-                it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue> pair = sources.get(i);
-                if (pair.left().isActive()) {
-                    BoneAnimationQueue boneQueue = pair.right();
-                    if (boneQueue.isActive() && (point = boneQueue.positionQueue) != null) {
-                        hasData = true;
-                        if (isFirst) {
-                            isFirst = false;
-                            if (point instanceof TransitionPoint transition) {
-                                isTransition = true;
-                                offsetPoint = transition.getOffsetPoint();
-                                lerpFactor = transition.getLerpFactor();
-                                result.setPercentCompleted(0.0f);
-                            }
-                        }
-                        if (!isTransition) {
-                            Vector3f lerpPoint = point.getLerpPoint(evaluator);
-                            float blendWeight = boneQueue.getBlendWeight();
-                            if (point instanceof ConstantPoint) {
-                                float percentCompleted = point.getPercentCompleted();
-                                blendWeight *= 1.0f - percentCompleted;
-                                result.setPercentCompleted(percentCompleted);
-                            } else {
-                                result.setPercentCompleted(0.0f);
-                            }
-                            result.fma(blendWeight, lerpPoint);
-                        } else if (lerpFactor <= -1.0E-5f || lerpFactor >= 1.0E-5f) {
-                            result.fma(boneQueue.getBlendWeight(), ((TransitionPoint) point).evaluateRaw(evaluator));
-                        } else {
-                            result.set(offsetPoint);
-                            return result;
-                        }
-                    }
-                }
-            }
-            if (hasData) {
-                if (isTransition) {
-                    MathUtil.lerpValues(lerpFactor, offsetPoint, result, result);
-                }
-                return result;
-            }
-            return null;
+            return blend(Channel.POSITION, this.positionOut, evaluator);
         }
 
         @Override
         public TransitionVector3f getScale(ExpressionEvaluator<AnimationContext<?>> evaluator) {
-            final ReferenceArrayList<it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue>> sources = this.blendSources;
-            final int size = sources.size();
-            if (size == 0) return null;
-            AnimationPoint point;
-            TransitionVector3f result = this.scaleOut;
-            result.set(1.0f, 1.0f, 1.0f);
-            result.percentCompleted = 1.0f;
-            final Vector3f tmp = this.scaleLerpTmp;
-            boolean hasData = false;
-            boolean isFirst = true;
-            boolean isTransition = false;
-            Vector3f offsetPoint = null;
-            float lerpFactor = 0.0f;
-            for (int i = 0; i < size; i++) {
-                it.unimi.dsi.fastutil.Pair<ConditionalEvaluator, BoneAnimationQueue> pair = sources.get(i);
-                if (pair.left().isActive()) {
-                    BoneAnimationQueue boneQueue = pair.right();
-                    if (boneQueue.isActive() && (point = boneQueue.scaleQueue) != null) {
-                        hasData = true;
-                        if (isFirst) {
-                            isFirst = false;
-                            if (point instanceof TransitionPoint transition) {
-                                isTransition = true;
-                                offsetPoint = transition.getOffsetPoint();
-                                lerpFactor = transition.getLerpFactor();
-                                result.setPercentCompleted(0.0f);
-                            }
-                        }
-                        if (!isTransition) {
-                            Vector3f lerpPoint = point.getLerpPoint(evaluator);
-                            float blendWeight = boneQueue.getBlendWeight();
-                            if (point instanceof ConstantPoint) {
-                                float percentCompleted = point.getPercentCompleted();
-                                blendWeight *= 1.0f - percentCompleted;
-                                result.setPercentCompleted(percentCompleted);
-                            } else {
-                                result.setPercentCompleted(0.0f);
-                            }
-                            if (blendWeight == 1.0f) {
-                                result.mul(lerpPoint);
-                            } else {
-                                MathUtil.lerpAnglesInPlace(lerpPoint, blendWeight, tmp);
-                                result.mul(tmp);
-                            }
-                        } else if (lerpFactor <= -1.0E-5f || lerpFactor >= 1.0E-5f) {
-                            MathUtil.lerpAnglesInPlace(((TransitionPoint) point).evaluateRaw(evaluator), boneQueue.getBlendWeight(), tmp);
-                            result.mul(tmp);
-                        } else {
-                            result.set(offsetPoint);
-                            return result;
-                        }
-                    }
-                }
+            return blend(Channel.SCALE, this.scaleOut, evaluator);
+        }
+
+        private enum Channel { ROTATION, POSITION, SCALE }
+
+        private AnimationPoint activePoint(Channel channel, int index) {
+            var source = this.blendSources.get(index);
+            BoneAnimationQueue queue = source.right();
+            if (!source.left().isActive() || !queue.isActive()) return null;
+            return switch (channel) {
+                case ROTATION -> queue.rotationQueue;
+                case POSITION -> queue.positionQueue;
+                case SCALE -> queue.scaleQueue;
+            };
+        }
+
+        private TransitionVector3f blend(Channel channel, TransitionVector3f result, ExpressionEvaluator<AnimationContext<?>> evaluator) {
+            int size = this.blendSources.size();
+            int first = 0;
+            AnimationPoint point = null;
+            while (first < size && (point = activePoint(channel, first)) == null) first++;
+            if (point == null) return null;
+
+            TransitionPoint entry = point instanceof TransitionPoint transition ? transition : null;
+            float release = point instanceof ConstantPoint ? point.getPercentCompleted() : 0.0f;
+            for (int index = first + 1; index < size && (entry != null || release > 0.0f); index++) {
+                AnimationPoint other = activePoint(channel, index);
+                if (other == null) continue;
+                if (!(other instanceof TransitionPoint transition) || entry == null || transition.getLerpFactor() != entry.getLerpFactor()) entry = null;
+                release = other instanceof ConstantPoint ? Math.min(release, other.getPercentCompleted()) : 0.0f;
             }
-            if (hasData) {
-                if (isTransition) {
-                    MathUtil.lerpValues(lerpFactor, offsetPoint, result, result);
-                }
+            result.set(channel == Channel.SCALE ? 1.0f : 0.0f);
+            result.percentCompleted = release;
+            if (release >= 1.0f) return result;
+            if (entry != null && Math.abs(entry.getLerpFactor()) < 1.0E-5f) {
+                result.set(entry.getOffsetPoint());
                 return result;
             }
-            return null;
+            for (int index = first; index < size; index++) {
+                if (index != first) point = activePoint(channel, index);
+                if (point == null) continue;
+                var source = this.blendSources.get(index);
+                float weight = source.left().weight * source.right().getBlendWeight();
+                if (point instanceof ConstantPoint) weight *= (1.0f - point.getPercentCompleted()) / (1.0f - release);
+                Vector3f value = entry != null && point instanceof TransitionPoint transition
+                        ? transition.evaluateRaw(evaluator) : point.getLerpPoint(evaluator);
+                if (channel != Channel.SCALE) {
+                    result.fma(weight, value);
+                } else if (weight == 1.0f) {
+                    result.mul(value);
+                } else {
+                    MathUtil.lerpAnglesInPlace(value, weight, this.scaleLerpTmp);
+                    result.mul(this.scaleLerpTmp);
+                }
+            }
+            if (entry != null) {
+                if (channel == Channel.ROTATION && entry.shortestRotation) {
+                    MathUtil.nlerpEulerAngles(entry.getLerpFactor(), entry.getOffsetPoint(), result, this.boneTarget.bone.getInitialRotation(), result, this.rotScratch);
+                } else {
+                    MathUtil.lerpValues(entry.getLerpFactor(), entry.getOffsetPoint(), result, result);
+                }
+            }
+            return result;
         }
     }
 }

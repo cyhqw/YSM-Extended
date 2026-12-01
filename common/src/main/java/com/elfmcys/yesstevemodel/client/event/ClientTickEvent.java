@@ -31,6 +31,7 @@ public final class ClientTickEvent {
             ClientModelManager.requestLocalPlayerModel();
         }
         UploadManager.processPendingUploads();
+        ClientModelManager.publishLocalCatalogBatch();
         ClientModelManager.expireUnusedRequests();
         ClientModelManager.updateModelLoadingMode();
         ClientModelManager.flushPendingModels();

@@ -69,7 +69,7 @@ public class ModelMetadataSnapshot {
             result.bones = raw.mainEntity.mainModel.bones.size();
             for (var bone : raw.mainEntity.mainModel.bones) {
                 result.cubes += bone.cubes.size();
-                for (var cube : bone.cubes) result.faces += cube.faceCount();
+                for (var cube : bone.cubes) result.faces += cube.faces.size();
             }
         }
         return result;

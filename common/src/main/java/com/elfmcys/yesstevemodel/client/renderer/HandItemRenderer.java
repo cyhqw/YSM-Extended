@@ -5,7 +5,6 @@ import com.elfmcys.yesstevemodel.client.entity.PlayerGeoEntity;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
 import com.elfmcys.yesstevemodel.event.api.SpecialPlayerRenderEvent;
-import com.elfmcys.yesstevemodel.geckolib3.geo.LayerTypeConstants;
 import com.elfmcys.yesstevemodel.geckolib3.geo.JavaModelRenderer;
 import com.elfmcys.yesstevemodel.geckolib3.geo.PreparedModelMesh;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
@@ -112,26 +111,10 @@ public class HandItemRenderer {
         Identifier texture = event.getTextureLocation() == null ? capability.getTextureLocation() : event.getTextureLocation();
         if (texture == null) return null;
 
-        // Freeze every part together: a second hand/pass must not read reused animation arrays.
-        float[] matrices = model.getMatrixData().clone();
-        float[] pivots = model.getAbsPivotData().clone();
-        var mesh = model.getGeoModel();
-        PoseStack identity = new PoseStack();
-        PreparedModelMesh left = mesh.hasCustomLeftHand ? prepare(identity, model, matrices, pivots,
-                LayerTypeConstants.TYPE_LEFT, packedLight) : null;
-        PreparedModelMesh right = mesh.hasCustomRightHand ? prepare(identity, model, matrices, pivots,
-                LayerTypeConstants.TYPE_RIGHT, packedLight) : null;
-        PreparedModelMesh background = mesh.hasCustomLimbs ? prepare(identity, model, matrices, pivots, 3, packedLight) : null;
-        // Tracked pivots feed the next animation update, but are never read by deferred draws.
-        System.arraycopy(pivots, 0, model.getAbsPivotData(), 0, pivots.length);
-        frameSnapshot = new FrameSnapshot(texture, left, right, background);
+        var hands = JavaModelRenderer.prepareHands(new PoseStack().last(), model.getGeoModel(), model.getMatrixData(),
+                model.getAbsPivotData(), packedLight, OverlayTexture.NO_OVERLAY);
+        frameSnapshot = new FrameSnapshot(texture, hands.left(), hands.right(), hands.background());
         return frameSnapshot;
-    }
-
-    private static PreparedModelMesh prepare(PoseStack identity, AnimatedGeoModel model,
-            float[] matrices, float[] pivots, int mask, int light) {
-        return JavaModelRenderer.prepareMesh(identity.last(), model.getGeoModel(), matrices, pivots,
-                mask, light, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
     }
 
     record FrameSnapshot(Identifier texture, PreparedModelMesh left, PreparedModelMesh right,

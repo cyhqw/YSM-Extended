@@ -90,11 +90,9 @@ public final class ModelCacheStore {
     }
 
     public Reference write(YsmCrypt.CachePayload payload) throws IOException {
-        var prepared = payload.preprocessed();
-        var encoded = prepared == null ? null : prepared.compressedCache();
-        long rawLength = encoded == null ? payload.data().length : encoded.rawLength();
+        int rawLength = payload.data().length;
         DecompressionBudget.shared().checkModelSize(rawLength);
-        String name = encoded == null ? contentId(payload) : encoded.contentId();
+        String name = contentId(payload);
         Reference target = object(name);
         if (Files.isRegularFile(target.file())) {
             try {
@@ -103,7 +101,7 @@ public final class ModelCacheStore {
                         && existing.rawLength() == rawLength) return target;
             } catch (Exception ignored) { }
         }
-        byte[] compressed = encoded == null ? StandardZstdCodec.compress(payload.data()) : encoded.frame();
+        byte[] compressed = StandardZstdCodec.compress(payload.data());
         ByteBuffer output = ByteBuffer.allocate(HEADER).order(ByteOrder.BIG_ENDIAN);
         output.putLong(MAGIC).putInt(VERSION).putInt(payload.formatVersion());
         output.putLong(rawLength).putLong(compressed.length);
@@ -226,19 +224,6 @@ public final class ModelCacheStore {
 
     private static YsmCrypt.CachePayload decode(byte[] bytes, String expectedContentId, boolean waitForBudget) throws IOException {
         Header header = validate(bytes);
-        var preprocessing = com.elfmcys.yesstevemodel.resource.ModelPreprocessing.CURRENT.get();
-        if (waitForBudget && preprocessing != null && preprocessing.allowNative()) {
-            var body = new com.elfmcys.yesstevemodel.resource.CompressedModelInput(bytes, HEADER, header.compressedLength(),
-                    com.elfmcys.yesstevemodel.resource.CompressedModelInput.Compression.ZSTD, header.format(), false,
-                    com.elfmcys.yesstevemodel.resource.CompressedModelInput.Footer.CACHE, header.rawLength());
-            var prepared = preprocessing.model(body, header.format() != 32);
-            if (prepared != null) {
-                if (!expectedContentId.equals(prepared.sourceContentId())) {
-                    throw new IOException("Internal cache content identity mismatch");
-                }
-                return new YsmCrypt.CachePayload(prepared);
-            }
-        }
         ModelPayload decoded = waitForBudget
                 ? StandardZstdCodec.decompress(bytes, HEADER, header.compressedLength(), header.rawLength())
                 : StandardZstdCodec.decompressIfBudgetAvailable(bytes, HEADER, header.compressedLength(), header.rawLength());

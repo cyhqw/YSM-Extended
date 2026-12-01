@@ -22,6 +22,12 @@ public interface IGuiWidget {
     default void onModelsUpdated(Map<String, ModelAssembly> map) {
     }
 
+    default void onModelCatalogUpdated() {
+    }
+
+    default void onModelMetadataUpdated() {
+    }
+
     default void onSyncComplete() {
     }
 

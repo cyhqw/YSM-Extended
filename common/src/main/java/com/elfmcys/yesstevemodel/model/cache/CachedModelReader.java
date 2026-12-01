@@ -9,7 +9,6 @@ public final class CachedModelReader {
     private CachedModelReader() { }
 
     public static RawYsmModel read(YsmCrypt.CachePayload payload) throws Exception {
-        if (payload.preprocessed() != null) return payload.preprocessed().runtime();
         try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(payload.data(), payload.formatVersion())) {
             RawYsmModel raw = reader.deserializeKeepOpen();
             var buffer = reader.getReader();

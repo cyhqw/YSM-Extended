@@ -22,10 +22,12 @@ import java.util.*;
 public class SearchSuggestions {
     private final Font font;
     private final EditBox searchBox;
-    private final Map<String, ModelPackData> packs;
+    private Map<String, ModelPackData> packs;
 
     private final List<Entry> entries = new ArrayList<>();
+    private final Set<String> entryTexts = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private String lastInput;
+    private boolean dirty;
     private int selected;
     private int scrollOffset;
     private int cachedWidth;
@@ -44,6 +46,7 @@ public class SearchSuggestions {
         if (previous != null) {
             this.entries.addAll(previous.entries);
             this.lastInput = previous.lastInput;
+            this.dirty = previous.dirty || !packs.equals(previous.packs);
             this.selected = previous.selected;
             this.scrollOffset = previous.scrollOffset;
             this.suppressed = previous.suppressed;
@@ -60,7 +63,12 @@ public class SearchSuggestions {
         }
         lastInput = input;
         suppressed = false;
-        rebuild(input);
+        dirty = true;
+    }
+
+    void updateCatalog(Map<String, ModelPackData> packs) {
+        this.packs = packs;
+        dirty = true;
     }
 
     public void suppress() {
@@ -69,6 +77,7 @@ public class SearchSuggestions {
 
     private void rebuild(String input) {
         entries.clear();
+        entryTexts.clear();
         cachedWidth = 0;
         selected = 0;
         scrollOffset = 0;
@@ -150,12 +159,7 @@ public class SearchSuggestions {
     }
 
     private void add(Entry entry) {
-        for (Entry existing : entries) {
-            if (existing.text.equalsIgnoreCase(entry.text)) {
-                return;
-            }
-        }
-        entries.add(entry);
+        if (entryTexts.add(entry.text)) entries.add(entry);
     }
 
     private static int indexOf(String value, String query) {
@@ -170,7 +174,12 @@ public class SearchSuggestions {
     }
 
     public boolean isVisible() {
-        return !suppressed && searchBox.isFocused() && !entries.isEmpty();
+        if (suppressed || !searchBox.isFocused()) return false;
+        if (dirty) {
+            dirty = false;
+            rebuild(searchBox.getValue());
+        }
+        return !entries.isEmpty();
     }
 
     public boolean isOccluding(double mouseX, double mouseY) {

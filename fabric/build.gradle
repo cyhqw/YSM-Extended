@@ -37,7 +37,6 @@ tasks.withType(Test).configureEach {
 }
 loom.runs.configureEach { vmArgs '--enable-native-access=ALL-UNNAMED' }
 processResources {
-    dependsOn ':common:stageModelCpuNative'
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand version: project.version }
     from(project(':common').sourceSets.main.resources)

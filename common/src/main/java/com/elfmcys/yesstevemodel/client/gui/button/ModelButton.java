@@ -14,6 +14,8 @@ import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.animation.AnimationTracker;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
+import com.elfmcys.yesstevemodel.client.gui.ModelTransferIndicator;
+import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.model.PlayerModelBundle;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
@@ -68,6 +70,7 @@ public class ModelButton extends Button {
     private final double animationDuration;
 
     private final boolean disablePreviewRotation;
+    private final boolean transferMotion;
 
     private final Component displayName;
 
@@ -95,8 +98,13 @@ public class ModelButton extends Button {
     }
 
     public ModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity playerPreviewEntity, ModelAssembly textureRegistry, String targetModelId) {
+        this(x, y, isAuthLocked, playerPreviewEntity, textureRegistry, targetModelId, true);
+    }
+
+    public ModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity playerPreviewEntity, ModelAssembly textureRegistry, String targetModelId, boolean transferMotion) {
         super(x, y, 52, 90, createDisplayName(targetModelId, textureRegistry), button -> {
         }, DEFAULT_NARRATION);
+        this.transferMotion = transferMotion;
         this.targetModelId = targetModelId;
         this.backgroundTexture = null;
         this.foregroundTexture = null;
@@ -178,7 +186,7 @@ public class ModelButton extends Button {
             guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
-            drawLoading(guiGraphics, x + (this.width / 2.0f), y + ((this.height - 20) / 2.0f), 8.0f);
+            drawPending(guiGraphics, font, targetModelId, x, y, width, height - 20, transferMotion);
         } else {
             guiGraphics.enableScissor(x, y, x + this.width, y + this.height - 20);
             ModelPreviewRenderer.renderLivingEntityPreview(guiGraphics, x + (this.width / 2.0f), y + (this.height / 2.0f) + 20.0f, 30.0f, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), this.modelIdHolder, RendererManager.getPlayerRenderer(), this.disablePreviewRotation, true);
@@ -216,6 +224,22 @@ public class ModelButton extends Button {
             guiGraphics.centeredText(font, lines.get(1), x + width / 2, y + height - 10, color);
         } else {
             guiGraphics.centeredText(font, displayName, x + width / 2, y + height - 15, color);
+        }
+    }
+
+    public static void drawPending(GuiGraphicsExtractor graphics, Font font, String id, int x, int y,
+                                   int width, int height, boolean motion) {
+        var state = ClientModelManager.modelState(id);
+        if (ClientModelManager.isRemoteModelMissingCache(id)) {
+            ModelTransferIndicator.draw(graphics, font, x, y, width, height, ClientModelManager.modelTransfer(id), motion);
+        } else if (state == ModelCatalogEntry.State.QUEUED || state == ModelCatalogEntry.State.LOADING) {
+            drawLoading(graphics, x + width / 2.0f, y + height / 2.0f, 8.0f);
+        } else if (state != ModelCatalogEntry.State.READY) {
+            Component label = Component.translatable(state == ModelCatalogEntry.State.FAILED
+                    ? "gui.yes_steve_model.config.model_blacklist.unavailable"
+                    : "gui.yes_steve_model.preview.not_loaded");
+            graphics.centeredText(font, font.plainSubstrByWidth(label.getString(), Math.max(1, width - 4)),
+                    x + width / 2, y + (height - font.lineHeight) / 2, 0xFFB2C0C7);
         }
     }
 

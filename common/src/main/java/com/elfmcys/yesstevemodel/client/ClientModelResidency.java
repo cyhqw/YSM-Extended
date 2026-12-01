@@ -116,12 +116,12 @@ final class ClientModelResidency {
                 Map.Entry<String, Revision> entry = iterator.next();
                 String id = entry.getKey();
                 ModelAssembly assembly = next.get(id);
-                if (assembly == null || requested.contains(id)) {
+                if (assembly == null) {
                     iterator.remove();
                     continue;
                 }
                 if (!entry.getValue().alwaysLazy() && !localLazyLoading) continue;
-                if (inUse.contains(id)) continue;
+                if (inUse.contains(id) || requested.contains(id)) continue;
                 next.remove(id);
                 removedIds.add(id);
                 iterator.remove();
@@ -253,7 +253,7 @@ final class ClientModelResidency {
         long bytes = geometry.bones.size() * 256L;
         for (var bone : geometry.bones) {
             bytes += bone.cubes.size() * 64L;
-            for (var cube : bone.cubes) bytes += cube.faceCount() * 356L;
+            for (var cube : bone.cubes) bytes += cube.faces.size() * 356L;
         }
         return bytes;
     }
@@ -263,18 +263,8 @@ final class ClientModelResidency {
         for (var file : files) {
             for (var animation : file.animations.values()) {
                 bytes += animation.boneAnimations.size() * 128L;
-                var prepared = file.rawFramesPending && file.preprocessed != null
-                        ? file.preprocessed.tracks.get(animation.name) : null;
-                if (prepared != null) {
-                    // The compact loading transfer has bone names and final intervals,
-                    // but deliberately leaves the source keyframe lists unmaterialized.
-                    for (var channels : prepared.bones()) {
-                        for (var channel : channels) bytes += 256L * channel.size();
-                    }
-                } else {
-                    for (var bone : animation.boneAnimations) {
-                        bytes += 256L * ((long) bone.rotation.size() + bone.position.size() + bone.scale.size());
-                    }
+                for (var bone : animation.boneAnimations) {
+                    bytes += 256L * ((long) bone.rotation.size() + bone.position.size() + bone.scale.size());
                 }
             }
         }

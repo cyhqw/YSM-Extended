@@ -2,10 +2,13 @@ package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
+import com.elfmcys.yesstevemodel.model.ServerModelManager;
 import com.elfmcys.yesstevemodel.model.cache.*;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.network.ModelCatalogEntry;
+import com.elfmcys.yesstevemodel.network.ModelSyncProtocol;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.C2SModelSyncPayload;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
@@ -14,14 +17,17 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
 import com.elfmcys.yesstevemodel.security.YSMClientCache;
 import com.elfmcys.yesstevemodel.security.YsmCrypt;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.*;
@@ -30,7 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Ordered protocol/file work; only catalog installation and UI work run on the client thread. */
 final class RemoteModelSync {
-    private static final long TIMEOUT = TimeUnit.SECONDS.toNanos(60);
+    private static final long HANDSHAKE_TIMEOUT = TimeUnit.SECONDS.toNanos(60);
+    private static final long DOWNLOAD_TIMEOUT = TimeUnit.SECONDS.toNanos(60);
+    private static final int MAX_ACTIVE_DOWNLOADS = 4;
     private static final long INSTALL_INTERVAL = TimeUnit.MILLISECONDS.toNanos(200);
     private static final long INDEX_INTERVAL = TimeUnit.SECONDS.toNanos(2);
     private static final int BATCH_SIZE = 32;
@@ -46,6 +54,24 @@ final class RemoteModelSync {
     private RemoteModelSync() { }
 
     static String progressStatus() { return progressStatus; }
+    static @Nullable ModelTransferProgress transferFor(String id) {
+        Job job = active;
+        if (job == null || !job.current()) return null;
+        RemoteModel model = job.modelsById.get(id);
+        return model == null ? null : model.transfer;
+    }
+    static @Nullable ModelTransferProgress currentTransfer() {
+        Job job = active;
+        if (job == null || !job.current()) return null;
+        ModelTransferProgress first = null;
+        for (RemoteModel model : job.transfers) {
+            ModelTransferProgress transfer = model.transfer;
+            if (transfer == null || transfer.stage() == ModelTransferProgress.Stage.UNAVAILABLE) continue;
+            if (transfer.stage() == ModelTransferProgress.Stage.RECEIVING) return transfer;
+            if (first == null || transfer.stage() == ModelTransferProgress.Stage.PROCESSING) first = transfer;
+        }
+        return first;
+    }
     static void requestModel(String id) {
         Job job = active;
         if (job != null && job.current()) IO.execute(() -> job.requestModel(id));
@@ -73,6 +99,7 @@ final class RemoteModelSync {
                 job.recordDisabledModels(model);
                 if (!model.finished && !model.hasEnabledId()) {
                     model.discarded = true;
+                    model.transfer = null;
                     deleteTemporary(model.download);
                     model.download = null;
                 }
@@ -100,11 +127,21 @@ final class RemoteModelSync {
     }
     static void tick() {
         Job job = active;
-        if (job == null || job.cancelled || job.completed || ClientOnlyMode.isActive()) return;
+        if (job == null || !job.current() || ClientOnlyMode.isActive()) return;
         var listener = Minecraft.getInstance().getConnection();
         if (listener == null || listener.getConnection() != job.connection || !job.connection.isConnected()) { reset(); return; }
-        if (!job.localWork && System.nanoTime() - job.lastNetworkProgress > TIMEOUT)
-            fail(job, new TimeoutException("Server model synchronization timed out"));
+        if (job.localWork) return;
+        long now = System.nanoTime();
+        if ((job.step < 3 || job.offeredVersion != 0) && now - job.lastNetworkProgress >= HANDSHAKE_TIMEOUT) {
+            fail(job, new TimeoutException("Server model catalog handshake timed out"));
+        } else if (job.transfers.stream().anyMatch(model -> model.hasExpired(now))
+                && job.expiryQueued.compareAndSet(false, true)) {
+            IO.execute(() -> {
+                try { if (job.current()) job.expireDownloads(); }
+                catch (Exception error) { fail(job, error); }
+                finally { job.expiryQueued.set(false); }
+            });
+        }
     }
     static void receive(Connection source, ByteBuffer data) {
         ByteBuffer copy = data.duplicate();
@@ -147,19 +184,34 @@ final class RemoteModelSync {
     }
     private static final class Job {
         final Connection connection;
+        final @Nullable String integratedWorld;
+        final boolean onDemandTransfer = GeneralConfig.ON_DEMAND_MODEL_TRANSFER.get();
+        final boolean extendedSync = NetworkHandler.serverSupportsModelSyncFragments();
         final Map<UUID, RemoteModel> models = new LinkedHashMap<>();
-        final Map<String, RemoteModel> modelsById = new HashMap<>();
+        volatile Map<String, RemoteModel> modelsById = Map.of();
+        final Queue<RemoteModel> transfers = new ConcurrentLinkedQueue<>();
+        final Deque<RemoteModel> downloadQueue = new ArrayDeque<>();
         final List<ClientModelManager.RemoteInstallation> pendingInstallations = new ArrayList<>();
         final AtomicBoolean failed = new AtomicBoolean();
-        volatile boolean cancelled, localWork, completed;
+        final AtomicBoolean expiryQueued = new AtomicBoolean();
+        volatile boolean cancelled, localWork;
         volatile long lastNetworkProgress = System.nanoTime();
+        volatile long offeredVersion;
         volatile Thread runner;
-        long session; int step = 1, pending;
+        long session, catalogVersion;
+        volatile int step = 1;
+        int pending;
         int unsavedModels;
         long lastInstallation, lastIndexSave;
         byte[] key, responseKey, serverKey, clientKey;
         List<Path> legacyDirectories; Map<UUID, List<Path>> legacyCacheCandidates; String namespace; RemoteModelIndex index;
-        Job(Connection connection) { this.connection = connection; session = ClientModelManager.currentSession(); }
+        Job(Connection connection) {
+            this.connection = connection;
+            session = ClientModelManager.currentSession();
+            var server = Minecraft.getInstance().getSingleplayerServer();
+            integratedWorld = connection.isMemoryConnection() && server != null
+                    ? ClientOnlySelection.worldKey(server.getWorldPath(LevelResource.ROOT)) : null;
+        }
         boolean current() { return active == this && !cancelled && !failed.get(); }
         void check() throws InterruptedException {
             if (!current() || Thread.currentThread().isInterrupted()) throw new InterruptedException();
@@ -180,16 +232,47 @@ final class RemoteModelSync {
             byte[] decrypted = YsmCrypt.decrypt(packet, step == 1 ? YsmCrypt.publicKey : step == 2 ? responseKey : key);
             if (step == 1) { begin(decrypted); return; }
             try (YSMByteBuf buffer = new YSMByteBuf(Unpooled.wrappedBuffer(decrypted))) {
-                if (step == 2) readCatalog(buffer);
-                else {
-                    buffer.skipGarbageHeader();
-                    int type = buffer.readVarInt();
-                    if (type == 5) readChunkBody(buffer);
-                    else if (type == 9) readUnavailableModel(buffer);
-                    else throw new IllegalArgumentException("Unexpected remote model packet type " + type);
+                buffer.skipGarbageHeader();
+                int type = buffer.readVarInt();
+                if (step == 2 && type == 3) {
+                    readCatalog(buffer);
+                } else if (step == 3 && type == ModelSyncProtocol.CATALOG_OFFER && extendedSync) {
+                    acceptCatalogOffer(buffer);
+                } else if (step == 3 && type == ModelSyncProtocol.CATALOG_UPDATE && extendedSync) {
+                    long version = buffer.readVarLong();
+                    if (version == 0 || version != offeredVersion) throw new IllegalArgumentException("Unexpected model catalog version");
+                    startCatalogSession();
+                    readCatalog(buffer);
+                    catalogVersion = version;
+                    offeredVersion = 0;
+                } else if (step == 3 && offeredVersion == 0 && type == 5) {
+                    readChunkBody(buffer);
+                } else if (step == 3 && offeredVersion == 0 && type == 9) {
+                    readUnavailableModel(buffer);
+                } else {
+                    throw new IllegalArgumentException("Unexpected remote model packet type " + type);
                 }
             }
         }
+
+        void acceptCatalogOffer(YSMByteBuf input) throws Exception {
+            long version = input.readVarLong();
+            if (version <= catalogVersion || offeredVersion != 0 || input.getRawBuf().isReadable())
+                throw new IllegalArgumentException("Invalid model catalog offer");
+            offeredVersion = version;
+            saveIndex(true);
+            flushInstallations();
+            deleteDownloads();
+            transfers.clear();
+            downloadQueue.clear();
+            try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
+                writeHeader(output);
+                output.writeVarInt(ModelSyncProtocol.CATALOG_ACCEPT);
+                output.writeVarLong(version);
+                send(YsmCrypt.encrypt(output.toArray(), key, false).data());
+            }
+        }
+
         void begin(byte[] packet) throws Exception {
             setProgress("Handshake: validating header and 56-byte key");
             byte[] nextKey = new byte[56];
@@ -199,23 +282,29 @@ final class RemoteModelSync {
                     throw new IllegalArgumentException("Invalid synchronization handshake");
                 buffer.getRawBuf().readBytes(nextKey);
             }
-            CompletableFuture<Long> started = new CompletableFuture<>();
-            Minecraft.getInstance().execute(() -> {
-                if (current()) started.complete(ClientModelManager.beginRemoteSync()); else started.cancel(false);
-            });
-            session = started.get(); check();
+            startCatalogSession();
             key = nextKey; step = 2;
             setProgress("Handshake: response sent; waiting for catalog");
             try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
                 writeHeader(output); output.getRawBuf().writeByte(2).writeByte(0);
+                // Version checks reject trailing bytes. Extended peers already tolerate extra Pong fields.
+                if (extendedSync) output.getRawBuf().writeInt(ModelSyncProtocol.CATALOG_SWITCH_CAPABILITY);
                 var encrypted = YsmCrypt.encrypt(output.toArray(), key, true);
                 responseKey = encrypted.nextKey(); send(encrypted.data());
             }
         }
+
+        void startCatalogSession() throws Exception {
+            CompletableFuture<Long> started = new CompletableFuture<>();
+            Minecraft.getInstance().execute(() -> {
+                if (current()) started.complete(ClientModelManager.beginRemoteSync()); else started.cancel(false);
+            });
+            session = started.get();
+            check();
+        }
+
         void readCatalog(YSMByteBuf buffer) throws Exception {
             setProgress("Catalog: validating header and cache namespace");
-            buffer.skipGarbageHeader();
-            if (buffer.readVarInt() != 3) throw new IllegalArgumentException("Expected model catalog");
             long directoryId = buffer.readVarLong();
             String originalFolder = HexFormat.of().formatHex(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(directoryId).array());
             Set<Path> directories = new LinkedHashSet<>();
@@ -224,13 +313,14 @@ final class RemoteModelSync {
                 directories.add(LocalModelRepository.CACHE.resolve(folder));
             }
             legacyDirectories = List.copyOf(directories);
+            legacyCacheCandidates = null;
             serverKey = new byte[56]; clientKey = new byte[56];
             buffer.getRawBuf().readBytes(serverKey).readBytes(clientKey);
             var server = Minecraft.getInstance().getCurrentServer();
-            String address = server == null ? String.valueOf(connection.getRemoteAddress()) : server.ip;
+            String address = integratedWorld != null ? integratedWorld : server == null ? String.valueOf(connection.getRemoteAddress()) : server.ip;
             namespace = RemoteModelIndex.namespace(address, directoryId, serverKey);
             index = new RemoteModelIndex(LocalModelRepository.CACHE_INTERNAL, namespace);
-            int count = boundedCount(buffer, "model"); pending = count; models.clear(); modelsById.clear();
+            int count = boundedCount(buffer, "model"); pending = count; models.clear();
             setProgress("Catalog: reading model entries (" + count + ")");
             pendingInstallations.clear(); unsavedModels = 0;
             lastInstallation = lastIndexSave = System.nanoTime();
@@ -248,7 +338,9 @@ final class RemoteModelSync {
                     existing.aliases.add(model);
                 }
             }
-            for (RemoteModel model : models.values()) model.ids().forEach(id -> modelsById.put(id, model));
+            Map<String, RemoteModel> byId = new HashMap<>();
+            for (RemoteModel model : models.values()) model.ids().forEach(id -> byId.put(id, model));
+            modelsById = Collections.unmodifiableMap(byId);
             Map<UUID, Integer> currentModels = new LinkedHashMap<>();
             Set<String> disabledIds = Set.copyOf(ClientModelBlacklist.disabledModels());
             models.forEach((hash, model) -> {
@@ -270,31 +362,32 @@ final class RemoteModelSync {
             Map<UUID, List<Path>> legacy = null; List<RemoteModel> requested = new ArrayList<>();
             List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
             List<RemoteModel> candidates = new ArrayList<>(models.values());
+            int sharedModels = 0;
             candidates.sort(Comparator.comparingInt(model -> isPreferred(model) ? 0 : 1));
             for (RemoteModel model : candidates) {
                 check();
                 setProgress("Cache index: validating", model.id, "Java");
                 if (!model.hasEnabledId()) { finishModel(model); continue; }
                 recordDisabledModels(model);
-                boolean hit = restoreIndexed(model, ready);
+                boolean hit = restoreIntegrated(model, ready);
+                if (hit) sharedModels++;
+                else hit = restoreIndexed(model, ready);
                 if (!hit) {
-                    if (isPreferred(model) && legacy == null) {
+                    if (legacy == null && (!onDemandTransfer || isPreferred(model))) {
                         setProgress("Legacy cache: scanning", model.id, "Java");
                         legacy = legacyCandidates();
                     }
                     for (Path file : legacy == null ? List.<Path>of() : legacy.getOrDefault(model.hash, List.of())) {
                         check();
                         if (!model.hasEnabledId()) { hit = true; break; }
-                        try (var nativeLoading = com.elfmcys.yesstevemodel.client.nativecpu.NativeModelLoader.open()) {
-                            setProgress("Legacy cache: restoring", model.id, nativeLoading.allowNative() ? "Rust" : "Java");
-                            try (var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
-                                var metadata = metadata(payload);
-                                if (!model.hasEnabledId()) { hit = true; break; }
-                                var source = LocalModelRepository.CACHE_STORE.write(payload); check();
-                                index.put(model.hash, model.format, new RemoteModelIndex.Entry(LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
-                                model.cachedInfo = metadata.restore();
-                                appendInstallations(ready, model, model.cachedInfo, source); hit = true; break;
-                            }
+                        setProgress("Legacy cache: restoring", model.id, "Java");
+                        try (var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
+                            var metadata = metadata(payload);
+                            if (!model.hasEnabledId()) { hit = true; break; }
+                            var source = LocalModelRepository.CACHE_STORE.write(payload); check();
+                            index.put(model.hash, model.format, new RemoteModelIndex.Entry(LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
+                            model.cachedInfo = metadata.restore();
+                            appendInstallations(ready, model, model.cachedInfo, source); hit = true; break;
                         } catch (InterruptedException error) { throw error; }
                         catch (Exception error) { YesSteveModel.LOGGER.debug("[YSM] Cached model requires download: {}", model.id, error); }
                     }
@@ -304,25 +397,49 @@ final class RemoteModelSync {
                     if (isPreferred(model)) { install(ready); ready.clear(); flushInstallations(); }
                 } else {
                     model.downloadable = true;
-                    if (isPreferred(model)) requested.add(model);
+                    if (!onDemandTransfer || isPreferred(model)) requested.add(model);
                     else finishModel(model);
                 }
             }
             check(); saveIndex(true); install(ready); flushInstallations(); step = 3;
             long modelCatalogSession = session;
+            List<ClientModelManager.RemoteCatalogModel> catalog = new ArrayList<>();
+            for (RemoteModel model : models.values()) {
+                catalog.add(new ClientModelManager.RemoteCatalogModel(model.id, model.authorized, model.cachedInfo));
+                for (RemoteModel alias : model.aliases)
+                    catalog.add(new ClientModelManager.RemoteCatalogModel(alias.id, alias.authorized, model.cachedInfo));
+            }
             Minecraft.getInstance().execute(() -> {
-                if (!current()) return;
-                List<ClientModelManager.RemoteCatalogModel> catalog = new ArrayList<>();
-                for (RemoteModel model : models.values()) {
-                    if (!ClientModelBlacklist.isDisabled(model.id))
-                        catalog.add(new ClientModelManager.RemoteCatalogModel(model.id, model.authorized, model.cachedInfo));
-                    for (RemoteModel alias : model.aliases) if (!ClientModelBlacklist.isDisabled(alias.id))
-                        catalog.add(new ClientModelManager.RemoteCatalogModel(alias.id, alias.authorized, model.cachedInfo));
-                }
-                ClientModelManager.receiveRemoteCatalog(modelCatalogSession, catalog);
+                if (current()) ClientModelManager.receiveRemoteCatalog(modelCatalogSession, catalog);
             });
-            sendRequests(requested);
+            if (extendedSync && !requested.isEmpty()) {
+                for (RemoteModel model : requested) queueDownload(model, false);
+                pumpDownloads();
+            } else {
+                sendRequests(requested);
+            }
+            if (integratedWorld != null) YesSteveModel.LOGGER.info("[YSM] Integrated server catalog: {} shared model caches, {} model downloads requested", sharedModels, requested.size());
             if (pending == 0) complete();
+        }
+        boolean restoreIntegrated(RemoteModel model, List<ClientModelManager.RemoteInstallation> ready) {
+            if (integratedWorld == null || !Arrays.equals(serverKey, ServerModelManager.serverKey)) return false;
+            var definition = ServerModelManager.getModelDefinition(model.id).orElse(null);
+            if (definition == null) return false;
+            var info = definition.getLoadedModelData();
+            long[] hash = YsmCrypt.calculateModelHashes(info.getModelHash(), serverKey);
+            if (hash[0] != model.hash.getMostSignificantBits() || hash[1] != model.hash.getLeastSignificantBits()) return false;
+            String name = "%016x%016x".formatted(hash[0], hash[1]);
+            Path file = ServerModelManager.CACHE_SERVER.resolve(name);
+            try {
+                var attributes = Files.readAttributes(file, BasicFileAttributes.class);
+                if (!attributes.isRegularFile() || attributes.size() == 0) return false;
+                var source = new ModelCacheStore.Reference(file, serverKey, model.hash);
+                model.cachedInfo = info;
+                appendInstallations(ready, model, info, source, name + ':' + attributes.size() + ':' + attributes.lastModifiedTime().toMillis());
+                return true;
+            } catch (IOException missing) {
+                return false;
+            }
         }
         boolean restoreIndexed(RemoteModel model, List<ClientModelManager.RemoteInstallation> ready) {
             var entry = index.get(model.hash, model.format);
@@ -351,47 +468,108 @@ final class RemoteModelSync {
                 enabled.removeIf(entry -> !ids.contains(entry.id) || ClientModelBlacklist.isDisabled(entry.id));
                 if (enabled.isEmpty()) continue;
                 enabled.forEach(entry -> model.accountedIds.remove(entry.id));
-                if (restoreIndexed(model, ready)) continue;
-                model.downloadable = true;
+                if (restoreIntegrated(model, ready) || restoreIndexed(model, ready)) continue;
+                if (model.finished && !model.ignoreLatePackets) {
+                    model.transfer = null;
+                    model.requested = false;
+                    model.downloadable = true;
+                }
                 for (RemoteModel entry : enabled)
                     catalog.add(new ClientModelManager.RemoteCatalogModel(entry.id, entry.authorized, null));
+                if (!onDemandTransfer) requestModel(enabled.getFirst().id);
             }
             install(ready);
             flushInstallations();
-            Minecraft.getInstance().execute(() -> { if (current()) ClientModelManager.receiveRemoteCatalog(session, catalog); });
+            long enabledSession = session;
+            Minecraft.getInstance().execute(() -> { if (current()) ClientModelManager.receiveRemoteCatalog(enabledSession, catalog); });
         }
         void requestModel(String id) {
-            if (!current() || step != 3 || ClientModelBlacklist.isDisabled(id)) return;
+            if (!current() || step != 3 || offeredVersion != 0 || ClientModelBlacklist.isDisabled(id)) return;
             RemoteModel model = modelsById.get(id);
-            if (model == null || !model.downloadable || model.requested || !model.hasEnabledId()) return;
+            if (model == null || !model.downloadable || model.requested || model.ignoreLatePackets || !model.hasEnabledId()) return;
+            if (model.queued) {
+                downloadQueue.remove(model);
+                downloadQueue.addFirst(model);
+                return;
+            }
             if (restoreLegacy(model)) {
                 finishModel(model);
                 saveIndex(true);
                 flushInstallations();
                 return;
             }
-            model.requested = true;
-            model.finished = false;
-            pending += 1 + model.aliases.size();
-            lastNetworkProgress = System.nanoTime();
-            completed = false;
-            try { sendRequests(List.of(model)); }
+            if (model.finished) {
+                model.finished = false;
+                pending += 1 + model.aliases.size();
+            }
+            try {
+                if (extendedSync) {
+                    queueDownload(model, true);
+                    pumpDownloads();
+                } else {
+                    sendRequests(List.of(model));
+                }
+            }
             catch (Exception error) { fail(this, error); }
             setProgress("Model transfer: queued", id, "network");
+        }
+
+        void queueDownload(RemoteModel model, boolean foreground) {
+            model.queued = true;
+            model.transfer = ModelTransferProgress.queued(model.id);
+            if (foreground) downloadQueue.addFirst(model); else downloadQueue.addLast(model);
+        }
+
+        void pumpDownloads() throws Exception {
+            while (transfers.size() < MAX_ACTIVE_DOWNLOADS && !downloadQueue.isEmpty()) {
+                RemoteModel model = downloadQueue.removeFirst();
+                model.queued = false;
+                if (model.hasEnabledId()) sendRequests(List.of(model));
+                else {
+                    model.transfer = null;
+                    finishModel(model);
+                }
+            }
+        }
+
+        void expireDownloads() throws Exception {
+            long now = System.nanoTime();
+            for (RemoteModel model : transfers) {
+                if (!model.hasExpired(now)) continue;
+                YesSteveModel.LOGGER.warn("[YSM] Download timed out for {}", model.id);
+                model.ignoreLatePackets = true;
+                setDownloadUnavailable(model);
+                finishDownload(model);
+            }
         }
 
         void readUnavailableModel(YSMByteBuf buffer) throws Exception {
             UUID hash = new UUID(buffer.readVarLong(), buffer.readVarLong());
             RemoteModel model = models.get(hash);
+            if (model != null && model.ignoreLatePackets) return;
             if (model == null || !model.requested || model.finished || buffer.getRawBuf().isReadable())
                 throw new IllegalArgumentException("Unexpected unavailable model response");
-            model.requested = false;
+            setDownloadUnavailable(model);
+            index.remove(hash, model.format);
+            YesSteveModel.LOGGER.warn("[YSM] Server model cache is unavailable for {}", model.id);
+            finishDownload(model);
+        }
+
+        void setDownloadUnavailable(RemoteModel model) {
             model.downloadable = false;
+            model.transfer = ModelTransferProgress.unavailable(model.id);
             deleteTemporary(model.download);
             model.download = null;
-            index.remove(hash, model.format);
+        }
+
+        void finishDownload(RemoteModel model) throws Exception {
+            model.requested = false;
+            model.downloadDeadline = 0;
+            RemoteModel next = model.nextInBatch;
+            model.nextInBatch = null;
+            if (next != null && next.requested && next.downloadDeadline == 0) next.touchDownload();
             finishModel(model);
-            YesSteveModel.LOGGER.warn("[YSM] Server model cache is unavailable for {}", model.id);
+            if (extendedSync) pumpDownloads();
             if (pending == 0) complete();
         }
 
@@ -400,8 +578,7 @@ final class RemoteModelSync {
                 if (legacyCacheCandidates == null) legacyCacheCandidates = legacyCandidates();
                 for (Path file : legacyCacheCandidates.getOrDefault(model.hash, List.of())) {
                     check();
-                    try (var nativeLoading = com.elfmcys.yesstevemodel.client.nativecpu.NativeModelLoader.open();
-                         var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
+                    try (var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
                         var metadata = metadata(payload);
                         var source = LocalModelRepository.CACHE_STORE.write(payload);
                         model.cachedInfo = metadata.restore();
@@ -425,8 +602,17 @@ final class RemoteModelSync {
         void sendRequests(List<RemoteModel> requested) throws Exception {
             try (YSMByteBuf output = new YSMByteBuf(Unpooled.buffer())) {
                 writeHeader(output); output.getRawBuf().writeByte(4); output.writeVarInt(requested.size());
+                RemoteModel previous = null;
                 for (RemoteModel model : requested) {
                     model.requested = true;
+                    model.size = 0;
+                    model.received = 0;
+                    model.discarded = false;
+                    model.transfer = ModelTransferProgress.queued(model.id);
+                    if (previous == null) model.touchDownload();
+                    else previous.nextInBatch = model;
+                    previous = model;
+                    transfers.add(model);
                     output.writeVarLong(model.hash.getMostSignificantBits());
                     output.writeVarLong(model.hash.getLeastSignificantBits());
                 }
@@ -436,7 +622,8 @@ final class RemoteModelSync {
 
         void readChunkBody(YSMByteBuf buffer) throws Exception {
             UUID hash = new UUID(buffer.readVarLong(), buffer.readVarLong()); RemoteModel model = models.get(hash);
-            if (model == null || model.finished) throw new IllegalArgumentException("Unexpected model chunk");
+            if (model != null && model.ignoreLatePackets) return;
+            if (model == null || !model.requested || model.finished) throw new IllegalArgumentException("Unexpected model chunk");
             setProgress("Model transfer: receiving", model.id, "network");
             int size = buffer.readVarInt(), offset = buffer.readVarInt(), length = buffer.readVarInt();
             long limit = DecompressionBudget.shared().limits().modelBytes() + (16L << 20);
@@ -445,30 +632,42 @@ final class RemoteModelSync {
                 throw new IllegalArgumentException("Invalid model chunk bounds");
             if (model.size == 0) model.size = size;
             else if (model.size != size) throw new IllegalArgumentException("Model transfer size changed");
+            model.touchDownload();
             if (model.discarded || !model.hasEnabledId()) {
                 model.discarded = true;
+                model.transfer = null;
                 deleteTemporary(model.download); model.download = null;
                 buffer.getRawBuf().skipBytes(length); model.received += length;
-                if (model.received == size) { finishModel(model); if (pending == 0) complete(); }
+                if (model.received == size) finishDownload(model);
                 return;
             }
-            if (model.download == null) {
-                Files.createDirectories(LocalModelRepository.CACHE_INTERNAL);
-                model.download = Files.createTempFile(LocalModelRepository.CACHE_INTERNAL, ".ysm-download-", ".part");
+            try {
+                if (model.download == null) {
+                    Files.createDirectories(LocalModelRepository.CACHE_INTERNAL);
+                    model.download = Files.createTempFile(LocalModelRepository.CACHE_INTERNAL, ".ysm-download-", ".part");
+                }
+                byte[] bytes = new byte[length]; buffer.getRawBuf().readBytes(bytes);
+                Files.write(model.download, bytes, StandardOpenOption.APPEND);
+            } catch (IOException error) {
+                YesSteveModel.LOGGER.warn("[YSM] Could not store download for {}", model.id, error);
+                model.ignoreLatePackets = true;
+                setDownloadUnavailable(model);
+                finishDownload(model);
+                return;
             }
-            byte[] bytes = new byte[length]; buffer.getRawBuf().readBytes(bytes);
-            Files.write(model.download, bytes, StandardOpenOption.APPEND); model.received += length;
+            model.received += length;
+            model.transfer = ModelTransferProgress.received(model.id, offset, model.received, size);
             if (model.received < size) return;
             try {
                 setProgress("Model transfer: verifying checksum", model.id, "Java");
                 byte[] encrypted = ModelCacheStore.readBounded(model.download);
                 if (!YsmCrypt.verifyServerCache(encrypted, hash.getMostSignificantBits(), hash.getLeastSignificantBits()))
                     throw new IllegalArgumentException("Downloaded model checksum mismatch");
-                if (model.hasEnabledId()) try (var nativeLoading = com.elfmcys.yesstevemodel.client.nativecpu.NativeModelLoader.open()) {
-                    setProgress("Model cache: decrypting and parsing", model.id, nativeLoading.allowNative() ? "Rust" : "Java");
+                if (model.hasEnabledId()) {
+                    setProgress("Model cache: decrypting and parsing", model.id, "Java");
                     try (var payload = YsmCrypt.readInPlace(encrypted, serverKey)) {
                         if (model.hasEnabledId()) {
-                            setProgress("Model cache: extracting metadata", model.id, payload.preprocessed() != null ? "Rust" : "Java");
+                            setProgress("Model cache: extracting metadata", model.id, "Java");
                             var metadata = metadata(payload); check();
                             if (model.hasEnabledId()) {
                                 setProgress("Model cache: persisting", model.id, "Java");
@@ -476,7 +675,10 @@ final class RemoteModelSync {
                                 index.put(hash, model.format, new RemoteModelIndex.Entry(LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
                                 unsavedModels++; saveIndex(false);
                                 List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
-                                appendInstallations(ready, model, metadata.restore(), source); install(ready);
+                                model.cachedInfo = metadata.restore();
+                                appendInstallations(ready, model, model.cachedInfo, source); install(ready);
+                                model.downloadable = false;
+                                model.transfer = null;
                             }
                         }
                     }
@@ -485,7 +687,7 @@ final class RemoteModelSync {
             catch (Exception error) {
                 if (model.hasEnabledId()) {
                     index.remove(hash, model.format); unsavedModels++; saveIndex(false);
-                    model.requested = false;
+                    setDownloadUnavailable(model);
                     YesSteveModel.LOGGER.error("[YSM] Failed to load server model {}", model.id, error); long failedSession = session;
                     recordDisabledModels(model);
                     int failedCount = 0;
@@ -497,7 +699,7 @@ final class RemoteModelSync {
                             Component.literal("YSM could not load server model: " + model.id + "; retry on the next synchronization.")); });
                 }
             } finally { deleteTemporary(model.download); model.download = null; }
-            finishModel(model); if (pending == 0) complete();
+            finishDownload(model);
         }
         Map<UUID, List<Path>> legacyCandidates() throws Exception {
             Map<UUID, List<Path>> result = new LinkedHashMap<>();
@@ -518,7 +720,10 @@ final class RemoteModelSync {
             return result;
         }
         void appendInstallations(List<ClientModelManager.RemoteInstallation> result, RemoteModel model, ServerModelInfo info, ModelCacheStore.Reference source) {
-            String revision = "remote:" + namespace + ':' + LocalModelRepository.CACHE_STORE.objectName(source);
+            appendInstallations(result, model, info, source, LocalModelRepository.CACHE_STORE.objectName(source));
+        }
+        void appendInstallations(List<ClientModelManager.RemoteInstallation> result, RemoteModel model, ServerModelInfo info, ModelCacheStore.Reference source, String contentRevision) {
+            String revision = "remote:" + namespace + ':' + contentRevision;
             recordDisabledModels(model);
             if (!ClientModelBlacklist.isDisabled(model.id) && model.accountedIds.add(model.id))
                 result.add(new ClientModelManager.RemoteInstallation(model.id, info, source, model.authorized, revision));
@@ -559,6 +764,7 @@ final class RemoteModelSync {
         }
         void finishModel(RemoteModel model) {
             if (!model.finished) {
+                transfers.remove(model);
                 recordDisabledModels(model);
                 model.finished = true; pending -= 1 + model.aliases.size();
             }
@@ -566,7 +772,7 @@ final class RemoteModelSync {
         void complete() {
             boolean saved = saveIndex(true);
             flushInstallations();
-            completed = true; long capturedSession = session;
+            long capturedSession = session;
             Minecraft.getInstance().execute(() -> { if (current()) ClientModelManager.completeRemoteSync(capturedSession); });
             if (saved) {
                 collectLegacyCaches();
@@ -605,7 +811,6 @@ final class RemoteModelSync {
         }
     }
     private static ModelMetadataSnapshot metadata(YsmCrypt.CachePayload payload) throws Exception {
-        if (payload.preprocessed() != null) return ModelMetadataSnapshot.capture(payload.preprocessed().catalog());
         return ModelMetadataSnapshot.capture(CachedModelReader.read(payload));
     }
     private static List<ModelPackData> readPacks(Job job, YSMByteBuf buffer) throws Exception {
@@ -666,11 +871,16 @@ final class RemoteModelSync {
         final List<RemoteModel> aliases = new ArrayList<>();
         final Set<String> accountedIds = new HashSet<>();
         List<String> cacheIds;
-        Path download; int size, received; boolean finished, discarded, downloadable, requested;
+        Path download; int size, received; boolean finished, discarded, downloadable, requested, queued, ignoreLatePackets;
+        RemoteModel nextInBatch;
+        volatile long downloadDeadline;
+        volatile ModelTransferProgress transfer;
         ServerModelInfo cachedInfo;
         RemoteModel(UUID hash, String contentId, String id, boolean authorized, int format) {
             this.hash = hash; this.contentId = contentId; this.id = id; this.authorized = authorized; this.format = format;
         }
+        void touchDownload() { downloadDeadline = System.nanoTime() + DOWNLOAD_TIMEOUT; }
+        boolean hasExpired(long now) { long deadline = downloadDeadline; return deadline != 0 && now - deadline >= 0; }
         boolean hasEnabledId() {
             return !ClientModelBlacklist.isDisabled(id) || aliases.stream().anyMatch(alias -> !ClientModelBlacklist.isDisabled(alias.id));
         }

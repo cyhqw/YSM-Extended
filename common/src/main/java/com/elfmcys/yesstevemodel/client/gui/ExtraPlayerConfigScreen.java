@@ -38,8 +38,6 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                             case WINDOWED -> "gui.yes_steve_model.config.default_ui_mode.windowed";
                             case FULLSCREEN -> "gui.yes_steve_model.config.default_ui_mode.fullscreen";
                         })))
-                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("white_panels", GeneralConfig.WHITE_PANELS)))
-                .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("panel_transparency", GeneralConfig.PANEL_TRANSPARENCY), 0, GeneralConfig.MAX_PANEL_TRANSPARENCY, 1, "%"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("blur_gui", GeneralConfig.BLUR_GUI)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("sound_volume", GeneralConfig.SOUND_VOLUME), 0.0d, 100.0d, 1.0d, "%"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_model", GeneralConfig.DISABLE_SELF_MODEL)))
@@ -57,6 +55,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_external_first_person_anim", GeneralConfig.DISABLE_EXTERNAL_FP_ANIM)));
 
         OptionGroup performance = new OptionGroup("performance")
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("on_demand_model_transfer", GeneralConfig.ON_DEMAND_MODEL_TRANSFER)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING)));
 
         OptionGroup misc = new OptionGroup("misc")

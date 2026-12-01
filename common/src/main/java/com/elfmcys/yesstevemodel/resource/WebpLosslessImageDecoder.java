@@ -25,10 +25,29 @@ public final class WebpLosslessImageDecoder {
     }
 
     public static boolean decodeInto(byte[] data, ByteBuffer rgba) throws IOException {
-        Header header = header(data);
-        if (header == null) return false;
-        decode(data, rgba, header);
+        Frame frame = open(data);
+        if (frame == null) return false;
+        frame.decodeInto(rgba);
         return true;
+    }
+
+    public static Frame open(byte[] data) throws IOException {
+        Header header = header(data);
+        return header == null ? null : new Frame(data, header, pixelBytes(header));
+    }
+
+    public static final class Frame {
+        private final byte[] data;
+        private final Header header;
+        private final int size;
+
+        private Frame(byte[] data, Header header, int size) {
+            this.data = data; this.header = header; this.size = size;
+        }
+
+        public int width() { return header.width; }
+        public int height() { return header.height; }
+        public void decodeInto(ByteBuffer rgba) throws IOException { decode(data, rgba, header, size); }
     }
 
     static BufferedImage read(byte[] data) throws IOException {
@@ -36,7 +55,7 @@ public final class WebpLosslessImageDecoder {
         if (header == null) return null;
         int size = pixelBytes(header);
         byte[] pixels = new byte[size];
-        decode(data, ByteBuffer.wrap(pixels), header);
+        decode(data, ByteBuffer.wrap(pixels), header, size);
         var colors = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB), true, false,
                 Transparency.TRANSLUCENT, DataBuffer.TYPE_BYTE);
         var raster = Raster.createInterleavedRaster(new DataBufferByte(pixels, size), header.width, header.height,
@@ -44,8 +63,7 @@ public final class WebpLosslessImageDecoder {
         return new BufferedImage(colors, raster, false, null);
     }
 
-    private static void decode(byte[] data, ByteBuffer rgba, Header header) throws IOException {
-        int size = pixelBytes(header);
+    private static void decode(byte[] data, ByteBuffer rgba, Header header, int size) throws IOException {
         if (rgba.capacity() < size || rgba.limit() < size || rgba.isReadOnly()) throw new IOException("Invalid RGBA output buffer");
         try (var input = new EncodedImageInputStream(data, false)) {
             input.setByteOrder(ByteOrder.LITTLE_ENDIAN);

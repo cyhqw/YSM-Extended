@@ -11,6 +11,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.storage.VariableStorage;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.BoneTopLevelSnapshot;
+import com.elfmcys.yesstevemodel.geckolib3.core.snapshot.IndexedBoneSnapshots;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.EulerNlerpScratch;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.MathUtil;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.BoneTransformProvider;
@@ -19,7 +20,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.util.TransitionVector3f;
 import com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator;
 import com.elfmcys.yesstevemodel.molang.runtime.Struct;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMaps;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -42,13 +42,11 @@ public class AnimationProcessor<TEntity extends Entity> {
 
     private final AnimatableEntity<TEntity> animatable;
 
-    private final ReferenceArrayList<BoneTopLevelSnapshot> bones = new ReferenceArrayList<>();
+    private IndexedBoneSnapshots bones = IndexedBoneSnapshots.EMPTY;
 
     public int getBoneCount() { return this.bones.size(); }
 
     private Object2ReferenceMap<String, List<IValue>> initExpressions = Object2ReferenceMaps.emptyMap();
-
-    private final Int2ReferenceOpenHashMap<BoneTopLevelSnapshot> boneById = new Int2ReferenceOpenHashMap<>();
 
     private final ArrayDeque<BoneTopLevelSnapshot> modelRendererList = new ArrayDeque<>();
 
@@ -79,7 +77,7 @@ public class AnimationProcessor<TEntity extends Entity> {
         tickAnimation(event, context, z, z2, false);
     }
 
-    public void tickAnimation(AnimationEvent<AnimatableEntity<TEntity>> event, AnimationContext<?> context, boolean z, boolean z2, boolean resamplePose) {
+    public void tickAnimation(AnimationEvent<AnimatableEntity<TEntity>> event, AnimationContext<?> context, boolean advanceControllers, boolean allowEffects, boolean resamplePose) {
         context.setStorage(this.animationStorage);
         context.setRandom(this.random);
         context.setAudioPlayerManager(this.audioPlayerManager);
@@ -95,19 +93,28 @@ public class AnimationProcessor<TEntity extends Entity> {
         AnimationData manager = this.animatable.getAnimationData();
         this.currentEvaluator = evaluator;
         this.currentSeekTime = seekTime;
-        for (IAnimationController controller : manager.getAnimationControllers()) {
-            if (this.needsInit) {
-                controller.init(this.bones, this.initExpressions);
+        try {
+            for (IAnimationController controller : manager.getAnimationControllers()) {
+                context.setAnimationControllerContext(null);
+                context.setPlaybackFlags(null);
+                if (this.needsInit) {
+                    controller.init(this.bones, this.initExpressions);
+                }
+                if (advanceControllers) {
+                    controller.process(event, evaluator, allowEffects);
+                } else if (resamplePose && controller.supportsPoseResampling()) {
+                    controller.samplePose(seekTime, evaluator);
+                }
+                this.currentDeprecatedMode = controller.isDeprecatedMode();
+                controller.forEachTransform(this.transformConsumer);
             }
-            if (z) {
-                controller.process(event, evaluator, z2);
-            } else if (resamplePose) {
-                controller.samplePose(seekTime, evaluator);
-            }
-            this.currentDeprecatedMode = controller.isDeprecatedMode();
-            controller.forEachTransform(this.transformConsumer);
+        } finally {
+            this.currentEvaluator = null;
+            event.setController(null);
+            context.setIsClientSide(false);
+            context.setAnimationControllerContext(null);
+            context.setPlaybackFlags(null);
         }
-        this.currentEvaluator = null;
         this.needsInit = false;
         Iterator<BoneTopLevelSnapshot> iterator = this.modelRendererList.iterator();
         while (iterator.hasNext()) {
@@ -167,8 +174,6 @@ public class AnimationProcessor<TEntity extends Entity> {
                 iterator.remove();
             }
         }
-        context.setPlaybackFlags(null);
-        context.setAnimationControllerContext(null);
         postProcess(evaluator);
     }
 
@@ -221,14 +226,13 @@ public class AnimationProcessor<TEntity extends Entity> {
 
     @Nullable
     public IBone getBone(int i) {
-        BoneTopLevelSnapshot renderer = this.boneById.get(i);
+        BoneTopLevelSnapshot renderer = this.bones.byId(i);
         return renderer != null ? renderer.bone : null;
     }
 
     public void reset() {
-        this.boneById.clear();
+        this.bones = IndexedBoneSnapshots.EMPTY;
         this.modelRendererList.clear();
-        this.bones.clear();
         this.animationStorage.initialize(null);
         this.initExpressions = Object2ReferenceMaps.emptyMap();
         this.pendingExpressions.clear();
@@ -238,18 +242,15 @@ public class AnimationProcessor<TEntity extends Entity> {
     public void initBones(AnimatedGeoModel model, Object2ReferenceMap<String, List<IValue>> object2ReferenceMap) {
         reset();
         if (!model.bones().isEmpty()) {
-            this.bones.ensureCapacity(model.bones().size());
-            this.bones.add(null);
+            ReferenceArrayList<BoneTopLevelSnapshot> ordered = new ReferenceArrayList<>(model.bones().size());
             int boneId = model.getGeoModel().bones.get(0).getBoneId();
+            ordered.add(new BoneTopLevelSnapshot(model.bones().get(boneId)));
             Int2ReferenceMaps.fastForEach(model.bones(), entry -> {
-                BoneTopLevelSnapshot boneTopLevelSnapshot = new BoneTopLevelSnapshot(entry.getValue());
-                this.boneById.put(entry.getValue().getBoneId(), boneTopLevelSnapshot);
-                if (entry.getIntKey() == boneId) {
-                    this.bones.set(0, boneTopLevelSnapshot);
-                } else {
-                    this.bones.add(boneTopLevelSnapshot);
+                if (entry.getIntKey() != boneId) {
+                    ordered.add(new BoneTopLevelSnapshot(entry.getValue()));
                 }
             });
+            this.bones = IndexedBoneSnapshots.of(ordered);
         }
         this.needsInit = true;
         this.initExpressions = object2ReferenceMap;
@@ -266,7 +267,7 @@ public class AnimationProcessor<TEntity extends Entity> {
     }
 
     public boolean supportsPoseResampling() {
-        if (!this.pendingExpressions.isEmpty()) return false;
+        if (this.needsInit || !this.pendingExpressions.isEmpty()) return false;
         for (IAnimationController controller : this.animatable.getAnimationData().getAnimationControllers()) {
             if (!controller.supportsPoseResampling()) return false;
         }

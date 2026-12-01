@@ -124,7 +124,7 @@ final class ModelListQuery {
             if (!part.isEmpty()) {
                 path.append(part).append('/');
                 String key = path.toString();
-                packs.putIfAbsent(key, new ModelPackData(key, FileTypeUtil.getFinalPathSegment(key), "", null, null));
+                packs.computeIfAbsent(key, id -> new ModelPackData(id, FileTypeUtil.getFinalPathSegment(id), "", null, null));
             }
         }
     }

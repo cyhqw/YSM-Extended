@@ -2,6 +2,8 @@ package com.elfmcys.yesstevemodel.geckolib3.util;
 
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 
+import java.util.TreeMap;
+
 public class LinearKeyframeInterpolator implements IInterpolable {
 
     private final InterpolationLookup.Timeline<Segment> timeline;
@@ -19,15 +21,26 @@ public class LinearKeyframeInterpolator implements IInterpolable {
     // keys=[0.0, 0.01, 0.02, 0.03, 0.04, 0.05]
     // values=[1.0, 0.896, 0.648, 0.352, 0.104, 0.0]
     public LinearKeyframeInterpolator(float[] keys, float[] values) {
-        ReferenceArrayList<Segment> segmentList = new ReferenceArrayList<>(keys.length - 1);
-
-        for (int i = 0; i < keys.length - 1; i++) {
-            float startTimeTick = keys[i] * 20.0f;
-            float endTimeTick = keys[i + 1] * 20.0f;
-            float startValue = 1.0f - values[i];
-            float endValue = 1.0f - values[i + 1];
-
-            segmentList.add(new Segment(startTimeTick, endTimeTick, startValue, endValue));
+        if (keys.length != values.length) throw new IllegalArgumentException("Mismatched blend curve keys and weights");
+        var points = new TreeMap<Float, Float>();
+        for (int index = 0; index < keys.length; index++) {
+            float tick = keys[index] * 20.0f;
+            if (Float.isFinite(tick) && tick >= 0.0f && Float.isFinite(values[index])) {
+                points.put(tick, 1.0f - values[index]);
+            }
+        }
+        ReferenceArrayList<Segment> segmentList = new ReferenceArrayList<>(Math.max(1, points.size() - 1));
+        if (points.isEmpty()) {
+            segmentList.add(new Segment(0.0f, 0.0f, 1.0f, 1.0f));
+        } else {
+            var iterator = points.entrySet().iterator();
+            var previous = iterator.next();
+            if (!iterator.hasNext()) segmentList.add(new Segment(0.0f, previous.getKey(), previous.getValue(), previous.getValue()));
+            while (iterator.hasNext()) {
+                var next = iterator.next();
+                segmentList.add(new Segment(previous.getKey(), next.getKey(), previous.getValue(), next.getValue()));
+                previous = next;
+            }
         }
 
         this.timeline = new InterpolationLookup.Timeline<>(segmentList, 0.0f, controlPoint -> controlPoint.endTime);

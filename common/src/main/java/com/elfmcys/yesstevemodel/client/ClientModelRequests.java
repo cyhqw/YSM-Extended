@@ -5,6 +5,7 @@ import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.model.ModelAssemblyFactory;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository.CachedModelSource;
+import com.elfmcys.yesstevemodel.model.LocalModelRepository.ResolvedSource;
 import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.model.ModelLoadPriority;
@@ -31,8 +32,8 @@ import java.util.function.Supplier;
 @Environment(EnvType.CLIENT)
 final class ClientModelRequests {
     private static final ModelLoadProfiler LOAD_PROFILER = new ModelLoadProfiler(text -> YesSteveModel.LOGGER.info(text));
+    private static final int METADATA_WRITE_DELAY_SECONDS = 2;
     interface Listener {
-        void queued(String id);
         void resolved(String id, Source source, CachedModelSource resolved);
         void failed(String id, Source source);
     }
@@ -61,6 +62,7 @@ final class ClientModelRequests {
         volatile String texture;
         volatile PriorityModelLoader.Job job;
         volatile CachedModelSource resolved;
+        volatile boolean loading;
 
         Request(String id, Source source, ModelLoadPriority priority, @Nullable String texture) {
             this.id = id;
@@ -85,18 +87,20 @@ final class ClientModelRequests {
     private final Map<String, String> failures = new ConcurrentHashMap<>();
     private final ConcurrentLinkedQueue<PendingModel> pending = new ConcurrentLinkedQueue<>();
     private final ClientModelResidency residency;
-    private final Executor catalogExecutor;
+    private final ScheduledExecutorService catalogExecutor;
+    // Accessed only by the catalog worker, which also runs local inventory scans.
+    private ScheduledFuture<?> metadataWrite;
     private final Supplier<CompletableFuture<ModelAssembly>> defaultPreparation;
     private final Listener listener;
 
-    ClientModelRequests(AtomicLong clientSession, ClientModelResidency residency, Executor catalogExecutor,
+    ClientModelRequests(AtomicLong clientSession, ClientModelResidency residency, ScheduledExecutorService catalogExecutor,
                         Supplier<CompletableFuture<ModelAssembly>> defaultPreparation, Listener listener) {
         this(new PriorityModelLoader(modelParseParallelism()), clientSession, residency, catalogExecutor,
                 defaultPreparation, listener);
     }
 
     ClientModelRequests(PriorityModelLoader loader, AtomicLong clientSession, ClientModelResidency residency,
-                        Executor catalogExecutor, Supplier<CompletableFuture<ModelAssembly>> defaultPreparation,
+                        ScheduledExecutorService catalogExecutor, Supplier<CompletableFuture<ModelAssembly>> defaultPreparation,
                         Listener listener) {
         this.loader = loader;
         this.clientSession = clientSession;
@@ -136,6 +140,19 @@ final class ClientModelRequests {
 
     boolean failed(String id, Source source) { return source.revision().equals(failures.get(id)); }
 
+    @Nullable ModelLoadPriority priority(String id) {
+        Request request = requests.get(id);
+        return request == null ? null : request.priority;
+    }
+
+    ModelCatalogEntry.State state(String id) {
+        Source source = sources.get(id);
+        if (source != null && failed(id, source)) return ModelCatalogEntry.State.FAILED;
+        Request request = requests.get(id);
+        if (request != null) return request.loading ? ModelCatalogEntry.State.LOADING : ModelCatalogEntry.State.QUEUED;
+        return ModelCatalogEntry.State.DISCOVERED;
+    }
+
     Request request(String id, ModelLoadPriority priority, @Nullable String texture) {
         if (ClientModelBlacklist.isDisabled(id)) return null;
         Source source = sources.get(id);
@@ -151,17 +168,17 @@ final class ClientModelRequests {
         }
         Request request = new Request(id, source, priority, texture);
         requests.put(id, request);
-        listener.queued(id);
         request.job = loader.submit(priority, () -> load(request));
         return request;
     }
 
     void cancel(String id) {
         Request request = requests.remove(id);
-        if (request != null && request.job != null) request.job.cancel();
+        if (request == null) return;
+        if (request.job != null) request.job.cancel();
         pending.removeIf(model -> {
-            if (!id.equals(model.modelId())) return false;
-            if (!"default".equals(id)) residency.release(model.assembly());
+            if (model.request() != request) return false;
+            residency.release(model.assembly());
             return true;
         });
     }
@@ -210,6 +227,31 @@ final class ClientModelRequests {
         return new ClientModelResidency.Revision(revision, source.alwaysLazy());
     }
 
+    private void queueMetadata(Request request, ResolvedSource resolved) {
+        if (!resolved.needsCatalogWrite()) return;
+        catalogExecutor.execute(() -> {
+            if (!request.validSource() || !LocalModelRepository.stageResolved(resolved)) return;
+            if (metadataWrite == null) {
+                metadataWrite = catalogExecutor.schedule(() -> {
+                    metadataWrite = null;
+                    flushMetadata();
+                }, METADATA_WRITE_DELAY_SECONDS, TimeUnit.SECONDS);
+            }
+        });
+    }
+
+    void flushMetadata() {
+        if (metadataWrite != null) {
+            metadataWrite.cancel(false);
+            metadataWrite = null;
+        }
+        try {
+            LocalModelRepository.publishResolved();
+        } catch (Exception error) {
+            YesSteveModel.LOGGER.warn("[YSM] Could not persist local model metadata", error);
+        }
+    }
+
     private void load(Request request) {
         String id = request.id;
         if (!request.current()) {
@@ -217,18 +259,15 @@ final class ClientModelRequests {
             return;
         }
         var trace = LOAD_PROFILER.begin(id, "client-cpu", request.source.revision());
-        try (var binding = trace.attach();
-             var nativeLoading = com.elfmcys.yesstevemodel.client.nativecpu.NativeModelLoader.open()) {
+        request.loading = true;
+        try (var binding = trace.attach()) {
             ModelLoadCheckpoint.check();
             long reading = System.nanoTime();
             if (request.resolved == null && request.source.local() != null) {
                 var resolved = LocalModelRepository.resolveSource(request.source.local());
                 request.resolved = resolved.cached();
                 YesSteveModel.LOGGER.info("[YSM Load] {}: sourceResolve={}ms", id, elapsedMillis(reading));
-                catalogExecutor.execute(() -> {
-                    try { if (request.validSource()) LocalModelRepository.publishResolved(resolved); }
-                    catch (Exception error) { YesSteveModel.LOGGER.warn("[YSM] Could not persist metadata for {}", id, error); }
-                });
+                queueMetadata(request, resolved);
                 Minecraft.getInstance().execute(() -> {
                     if (request.current()) listener.resolved(id, request.source, resolved.cached());
                 });
@@ -257,23 +296,18 @@ final class ClientModelRequests {
             ModelLoadCheckpoint.check();
             var cache = request.resolved != null ? request.resolved.source() : request.source.cache();
             long cacheStarted = System.nanoTime();
-            var preparedHandoff = nativeLoading.takePreparedCache(cache.file());
-            RawYsmModel handoff = preparedHandoff != null ? preparedHandoff.runtime()
-                    : request.source.alwaysLazy() ? null : LocalModelRepository.takeParsedModel(id, cache);
+            RawYsmModel handoff = request.source.alwaysLazy() ? null : LocalModelRepository.takeParsedModel(id, cache);
             try (CachePayload payload = handoff == null ? LocalModelRepository.CACHE_STORE.read(cache) : null) {
                 ModelLoadCheckpoint.check();
                 long readDone = System.nanoTime();
                 RawYsmModel raw = handoff != null ? handoff : CachedModelReader.read(payload);
-                nativeLoading.prepare(raw);
                 long parsedAt = System.nanoTime();
                 defaultPreparation.get().join();
                 long defaultReady = System.nanoTime();
                 ModelLoadProfiler.duration("default model wait", parsedAt, defaultReady);
                 ModelLoadCheckpoint.check();
                 String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
-                ClientModelInfo parsed = raw.preprocessed == null
-                        ? YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture)
-                        : YSMClientMapper.buildPreprocessedBundle(raw.preprocessed, id, revision, request.texture);
+                ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture);
                 long assembling = System.nanoTime();
                 ModelAssembly assembly;
                 try {
@@ -289,7 +323,7 @@ final class ClientModelRequests {
                         TimeUnit.NANOSECONDS.toMillis(defaultReady - parsedAt),
                         TimeUnit.NANOSECONDS.toMillis(assembling - defaultReady), elapsedMillis(assembling));
                 assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw,
-                        payload == null || payload.preprocessed() != null ? 0 : payload.data().length));
+                        payload == null ? 0 : payload.data().length));
                 if (!request.current()) { parsed.discardPreparedImages(); return; }
                 ClientModelResidency.prepareBaseTexture(assembly, request.texture);
                 enqueue(new PendingModel(assembly, id, request.generation, request.source, request));
@@ -297,13 +331,17 @@ final class ClientModelRequests {
                         TimeUnit.NANOSECONDS.toMillis(reading - request.started), elapsedMillis(reading));
                 trace.success();
             }
-        } catch (CancellationException yield) { throw yield; }
+        } catch (CancellationException yield) {
+            request.loading = false;
+            throw yield;
+        }
         catch (Exception error) {
             trace.fail(error);
             reportFailure(request);
             YesSteveModel.LOGGER.error("[YSM] Failed to load model {}", id, error);
         } catch (Error error) {
             trace.fail(error);
+            reportFailure(request);
             throw error;
         } finally {
             trace.close();

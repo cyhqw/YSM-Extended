@@ -40,7 +40,10 @@ public final class ClientPlayerJoinNotification {
             ClientOnlySelection.endSession();
             ModelUploadSession.resetConnection();
         });
-        ClientLifecycleEvent.CLIENT_STOPPING.register(client -> ClientOnlySelection.flush());
+        ClientLifecycleEvent.CLIENT_STOPPING.register(client -> {
+            ClientOnlySelection.flush();
+            ClientModelManager.flushLocalCatalogMetadata();
+        });
         dev.architectury.event.events.client.ClientTickEvent.CLIENT_PRE.register(client -> {
             if (client.player != null && NetworkHandler.isClientSyncDisabled()) {
                 handshakeTicks = -1;

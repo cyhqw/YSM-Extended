@@ -3,7 +3,6 @@ package com.elfmcys.yesstevemodel.client.renderer.layer;
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
 import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmLivingRenderState;
-import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.geckolib3.geo.GeoLayerRenderer;
 import com.elfmcys.yesstevemodel.geckolib3.util.RenderUtils;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -40,7 +39,7 @@ public final class CustomPlayerElytraLayer extends GeoLayerRenderer<CustomPlayer
     public void extract(CustomPlayerEntity animatable, YsmLivingRenderState state, PoseStack pose,
                         float partialTick, List<LayerSnapshot> output) {
         var model = animatable.getCurrentModel();
-        if (model == null || !model.bones().containsKey(StringPool.getName("Elytra"))) return;
+        if (model == null || model.elytraBones().isEmpty()) return;
         ItemStack stack = CosmeticArmorHelper.getElytraItem(animatable.getEntity()).copy();
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         if (equippable == null || equippable.assetId().isEmpty()) return;

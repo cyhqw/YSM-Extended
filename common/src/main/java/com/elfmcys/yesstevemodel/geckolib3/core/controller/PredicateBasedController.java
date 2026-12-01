@@ -62,24 +62,30 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
     }
 
     @Override
-    public void process(AnimationEvent<T> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean isMoving) {
+    public void process(AnimationEvent<T> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean allowEffects) {
         event.setController(this);
-        PlayState playState = handleSoundExpression(evaluator);
-        if (playState == null) {
-            playState = this.predicate.predicate(event, evaluator);
+        PlayState playState;
+        try {
+            playState = handleSoundExpression(evaluator, allowEffects);
+            if (playState == null) {
+                playState = this.predicate.predicate(event, evaluator);
+            }
+        } finally {
+            event.setController(null);
         }
-        event.setController(null);
         if (playState == PlayState.CONTINUE) {
-            this.transitionInterpolator.process(event.currentTick, evaluator, isMoving);
+            this.transitionInterpolator.process(event.currentTick, evaluator, allowEffects);
             this.needsReset = false;
         } else if (playState == PlayState.STOP) {
             AnimationState state = this.transitionInterpolator.getAnimationState();
-            if (state == AnimationState.BEGINNING_TRANSITION || state == AnimationState.RUNNING) {
+            if (state == AnimationState.IDLE) {
+                this.transitionInterpolator.cancelAnimation();
+            } else if (state == AnimationState.BEGINNING_TRANSITION || state == AnimationState.RUNNING) {
                 this.transitionInterpolator.beginEndingTransition(event.currentTick, evaluator);
                 this.transitionInterpolator.resetRequestedAnimation();
             }
             if (this.transitionInterpolator.getAnimationState() == AnimationState.ENDING_TRANSITION) {
-                this.transitionInterpolator.process(event.currentTick, evaluator, isMoving);
+                this.transitionInterpolator.process(event.currentTick, evaluator, allowEffects);
             }
             this.needsReset = false;
         } else if (playState == PlayState.PAUSE) {
@@ -91,7 +97,7 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
     }
 
     @Nullable
-    private PlayState handleSoundExpression(ExpressionEvaluator<AnimationContext<?>> expressionEvaluator) {
+    private PlayState handleSoundExpression(ExpressionEvaluator<AnimationContext<?>> expressionEvaluator, boolean allowEffects) {
         if (this.soundIValue == null) {
             return null;
         }
@@ -99,7 +105,7 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
         this.playbackFlags.setPaused(this.transitionInterpolator.isAnimationFinished());
         expressionEvaluator.entity().setPlaybackFlags(this.playbackFlags);
         expressionEvaluator.entity().setAnimationControllerContext(this.transitionInterpolator.getContext());
-        expressionEvaluator.entity().setIsClientSide(true);
+        expressionEvaluator.entity().setIsClientSide(allowEffects);
         int state = this.soundIValue.evalAsInt(expressionEvaluator);
         expressionEvaluator.entity().setIsClientSide(false);
         expressionEvaluator.entity().setAnimationControllerContext(null);
@@ -121,7 +127,12 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
         this.transitionInterpolator.initBoneQueues(list);
         this.transitionInterpolator.setTransitionInterpolator(new TicksInterpolator(this.transitionLengthTicks));
         this.soundIValue = null;
-        List<IValue> list2 = object2ReferenceMap.get(this.name.replace(".", "_ctrl_"));
+        int separator = this.name.lastIndexOf('.');
+        String eventKey = separator < 0 ? this.name : this.name.substring(0, separator) + "_ctrl_" + this.name.substring(separator + 1);
+        List<IValue> list2 = object2ReferenceMap.get(eventKey);
+        if (list2 == null && this.name.indexOf('.') != separator) {
+            list2 = object2ReferenceMap.get(this.name.replace(".", "_ctrl_"));
+        }
         if (list2 != null && !list2.isEmpty()) {
             this.soundIValue = list2.get(0);
         }
@@ -148,14 +159,16 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
         this.transitionInterpolator.setAnimation(animation, loopType);
     }
 
-    public void setTransitionLengthTicks(float ticks) {
-        if (this.transitionInterpolator.getInterpolated() != ticks) {
-            this.transitionInterpolator.setTransitionInterpolator(new TicksInterpolator(ticks));
-        }
+    public void setTransitionLengthTicks(float seconds) {
+        this.transitionInterpolator.setLinearTransitionSeconds(seconds);
     }
 
     public void setInterpolator(IInterpolable interpolator) {
         this.transitionInterpolator.setTransitionInterpolator(interpolator);
+    }
+
+    void setInterpolator(IInterpolable interpolator, boolean shortestRotation) {
+        this.transitionInterpolator.setTransitionInterpolator(interpolator, shortestRotation);
     }
 
     public void evaluateExpressions(ExpressionEvaluator<AnimationContext<?>> evaluator) {
@@ -202,6 +215,10 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
     }
 
     public boolean isPlaying() {
+        return isAnimationFinished();
+    }
+
+    public boolean isAnimationFinished() {
         return this.transitionInterpolator.isAnimationFinished();
     }
 
@@ -247,7 +264,11 @@ public class PredicateBasedController<T extends AnimatableEntity<?>> implements 
                 }
             } else if (point instanceof TransitionPoint transition) {
                 Vector3f vector3fMul = transition.evaluateRaw(evaluator).mul(this.data.getBlendWeight());
-                MathUtil.nlerpEulerAngles(transition.getLerpFactor(), transition.getOffsetPoint(), vector3fMul, this.data.topLevelSnapshot.bone.getInitialRotation(), vector3fMul, this.rotScratch);
+                if (transition.shortestRotation) {
+                    MathUtil.nlerpEulerAngles(transition.getLerpFactor(), transition.getOffsetPoint(), vector3fMul, this.data.topLevelSnapshot.bone.getInitialRotation(), vector3fMul, this.rotScratch);
+                } else {
+                    MathUtil.lerpValues(transition.getLerpFactor(), transition.getOffsetPoint(), vector3fMul, vector3fMul);
+                }
                 mutableVector.set(vector3fMul);
                 mutableVector.setPercentCompleted(0.0f);
             } else {

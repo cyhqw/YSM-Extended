@@ -81,16 +81,12 @@ final class TextureSource {
         if (format != 4 && format != 5) {
             return NativeImage.read(new ByteArrayInputStream(data));
         }
-        if (format == 4 && com.elfmcys.yesstevemodel.client.nativecpu.ModelCpuBackend.available()) {
-            NativeImage decoded = decodeWebpNative();
-            if (decoded != null) return decoded;
-        }
         if (format == 4) {
-            var dimensions = WebpLosslessImageDecoder.dimensions(data);
-            if (dimensions != null) {
-                NativeImage decoded = new NativeImage(dimensions.width, dimensions.height, false);
+            var frame = WebpLosslessImageDecoder.open(data);
+            if (frame != null) {
+                NativeImage decoded = new NativeImage(frame.width(), frame.height(), false);
                 try {
-                    if (!WebpLosslessImageDecoder.decodeInto(data, decoded.getPixelBytes())) throw new IOException("WebP source changed during decoding");
+                    frame.decodeInto(decoded.getPixelBytes());
                     return decoded;
                 } catch (IOException | RuntimeException | Error error) {
                     decoded.close();
@@ -100,7 +96,7 @@ final class TextureSource {
         }
         BufferedImage image;
         try {
-            image = TextureImageDecoder.read(data, format);
+            image = TextureImageDecoder.readWithImageIO(data, format);
         } catch (Exception error) {
             throw new IOException("Could not decode model texture", error);
         }
@@ -112,32 +108,6 @@ final class TextureSource {
             image.flush();
         }
         return decoded;
-    }
-
-    private NativeImage decodeWebpNative() {
-        NativeImage image = null;
-        try {
-            int imageWidth = width;
-            int imageHeight = height;
-            if (imageWidth <= 0 || imageHeight <= 0) {
-                var dimensions = TextureImageDecoder.dimensions(data, format);
-                imageWidth = dimensions.width;
-                imageHeight = dimensions.height;
-            }
-            if (imageWidth <= 0 || imageHeight <= 0) {
-                throw new IOException("WebP dimensions disagree with model metadata");
-            }
-            image = new NativeImage(imageWidth, imageHeight, false);
-            if (!com.elfmcys.yesstevemodel.client.nativecpu.NativeModelBridge.decodeWebpRgbaInto(
-                    data, image.getPixelBytes(), imageWidth, imageHeight)) {
-                image.close();
-                return null;
-            }
-            return image;
-        } catch (IOException | RuntimeException | LinkageError unavailable) {
-            if (image != null) image.close();
-            return null;
-        }
     }
 
     private static NativeImage copyPixels(BufferedImage image) {

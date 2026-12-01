@@ -13,6 +13,7 @@ import java.util.function.LongSupplier;
 public final class ModelDownloadScheduler {
     public interface Transfer {
         boolean isValid();
+        default boolean bandwidthLimited() { return true; }
         byte[] prepareNext() throws Exception;
         boolean send(byte[] packet);
         void failed(Exception error);
@@ -82,7 +83,14 @@ public final class ModelDownloadScheduler {
         preparing--;
         if (submittedGeneration == generation && transfer.isValid()) {
             if (failure != null) transfer.failed(failure);
-            else if (packet != null) ready.addLast(new Prepared(transfer, packet));
+            else if (packet != null) {
+                if (transfer.bandwidthLimited()) ready.addLast(new Prepared(transfer, packet));
+                else {
+                    try {
+                        if (transfer.send(packet)) waiting.addLast(transfer);
+                    } catch (Exception error) { transfer.failed(error); }
+                }
+            }
         }
         prepare();
         schedule();
