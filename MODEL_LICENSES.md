@@ -1,8 +1,9 @@
 # Model Licenses
 
-Model assets are NOT covered by the project MIT license. Each model keeps its
+Model assets are NOT covered by the project Apache-2.0 license. Each model keeps its
 own upstream license and author metadata in `ysm.json`. Attribution is also
 recorded beside the model. This index covers every model shipped in this tree.
+Full license texts: `LICENSES/CC0-1.0.txt` and `LICENSES/CC-BY-NC-SA-4.0.txt`.
 
 Source collection: https://github.com/OpenYSMDev/ModernYSM (inherited local snapshot).
 Original model links and author contacts remain in each `ysm.json`.
@@ -49,5 +50,6 @@ The maintainer retains the excluded originals outside the repository. Do not
 restore them without documented permission covering the intended distribution.
 
 The wine-fox models have a noncommercial/share-alike restriction. This is a
-mixed-license repository, not an MIT-only asset collection. CC licenses do not
-grant trademark, publicity or rights held by unrelated third parties.
+mixed-license repository; the Apache-2.0 code license does not cover these
+assets. CC licenses do not grant trademark, publicity or rights held by
+unrelated third parties.

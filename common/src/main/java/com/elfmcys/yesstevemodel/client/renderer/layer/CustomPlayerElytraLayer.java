@@ -39,7 +39,9 @@ public final class CustomPlayerElytraLayer extends GeoLayerRenderer<CustomPlayer
     public void extract(CustomPlayerEntity animatable, YsmLivingRenderState state, PoseStack pose,
                         float partialTick, List<LayerSnapshot> output) {
         var model = animatable.getCurrentModel();
-        if (model == null || model.elytraBones().isEmpty()) return;
+        if (model == null) return;
+        var elytraBones = model.elytraBones();
+        if (elytraBones.isEmpty()) return;
         ItemStack stack = CosmeticArmorHelper.getElytraItem(animatable.getEntity()).copy();
         Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
         if (equippable == null || equippable.assetId().isEmpty()) return;
@@ -52,13 +54,12 @@ public final class CustomPlayerElytraLayer extends GeoLayerRenderer<CustomPlayer
             }
         }
         pose.pushPose();
-        if (RenderUtils.prepMatrixForLocator(pose, model.elytraBones())) {
+        if (RenderUtils.prepMatrixForLocator(pose, elytraBones)) {
             pose.popPose();
             return;
         }
-        pose.translate(0, 1.5, 0);
+        // The locator already positions the wing roots in model space.
         pose.mulPose(Axis.ZP.rotationDegrees(180));
-        pose.scale(2, 2, 2);
         Matrix4f transform = new Matrix4f(pose.last().pose());
         pose.popPose();
         HumanoidRenderState wings = new HumanoidRenderState();

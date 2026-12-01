@@ -4,6 +4,7 @@ package com.elfmcys.yesstevemodel.geckolib3.geo;
 
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
+import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -16,7 +17,6 @@ import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
-import com.elfmcys.yesstevemodel.compat.oculus.OculusCompat;
 
 import java.util.function.IntFunction;
 
@@ -133,7 +133,7 @@ public class JavaModelRenderer {
                     .addVertex(x, y, z).setColor(r, g, b, a).setUv(u, v)
                     .setOverlay(packedOverlay).setLight(light).setNormal(nx, ny, nz);
             renderModelInto(selectPart(sink, renderPartMask), pose, projectionMatrix,
-                    isCompatMode || (!isPreview && OculusCompat.isRenderingShadowPass()), mesh,
+                    isCompatMode || (!isPreview && IrisCompat.isRenderingShadowPass()), mesh,
                     boneParams, stateBuffer, packedLight, lease);
         }
     }

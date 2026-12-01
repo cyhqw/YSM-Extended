@@ -8,7 +8,7 @@ import com.elfmcys.yesstevemodel.audio.*;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.client.animation.molang.MolangEventDispatcher;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
-import com.elfmcys.yesstevemodel.compat.oculus.OculusCompat;
+import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
 import com.elfmcys.yesstevemodel.client.animation.molang.PhysicsManager;
 import com.elfmcys.yesstevemodel.client.animation.molang.MolangWatchRegistry;
 import com.elfmcys.yesstevemodel.client.renderer.AnimationDebugOverlay;
@@ -225,7 +225,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
 
     @Override
     public boolean shouldSkipAnimation(AnimationEvent<?> event) {
-        return event.isFirstPerson() || OculusCompat.isRenderingShadowPass();
+        return event.isFirstPerson() || IrisCompat.isRenderingShadowPass();
     }
 
     @Override
@@ -282,7 +282,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         this.independentPoseSampling = true;
         if (GeneralConfig.OFFSCREEN_ANIMATION_THROTTLE == null || !GeneralConfig.OFFSCREEN_ANIMATION_THROTTLE.get()
                 || frustum == null || frame - this.lastRenderedFrame <= 2
-                || OculusCompat.isShaderPackInUse() || OculusCompat.isRenderingShadowPass()
+                || IrisCompat.isShaderPackInUse() || IrisCompat.isRenderingShadowPass()
                 || RealCameraCompat.isLoaded() || ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer()) return;
         var player = playerModel.getEntity();
         if (player == Minecraft.getInstance().getCameraEntity() || player.getPose() != Pose.STANDING

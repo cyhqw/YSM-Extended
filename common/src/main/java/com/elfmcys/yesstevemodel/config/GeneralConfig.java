@@ -54,6 +54,7 @@ public class GeneralConfig {
     public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
     public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
+    public static ModConfigSpec.BooleanValue WHEEL_CHANGE_CAMERA;
     public static ModConfigSpec.BooleanValue WHEEL_REDUCE_MOTION;
 
     public static boolean canDisableModel(String id) {
@@ -130,6 +131,9 @@ public class GeneralConfig {
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
+        builder.comment("Move the camera to face your character when opening the full action wheel with its key.",
+                "WheelReduceMotion keeps the current camera regardless of this setting.");
+        WHEEL_CHANGE_CAMERA = builder.define("WheelChangeCamera", true);
         WHEEL_REDUCE_MOTION = builder.define("WheelReduceMotion", false);
         builder.comment("The amount of volume when the animation is played.");
         SOUND_VOLUME = builder.defineInRange("SoundVolume", 100.0d, 0.0d, 100.0d);

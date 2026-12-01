@@ -59,6 +59,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING)));
 
         OptionGroup misc = new OptionGroup("misc")
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("wheel_change_camera", GeneralConfig.WHEEL_CHANGE_CAMERA)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("wheel_reduce_motion", GeneralConfig.WHEEL_REDUCE_MOTION)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("wheel_hold_ms", GeneralConfig.WHEEL_HOLD_MS), 100, 600, 10, " ms"))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("print_animation_roulette_msg", GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG)))

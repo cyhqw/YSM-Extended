@@ -1,39 +1,41 @@
-# Gradle / Architectury / Loom caches and generated output (all modules)
+# ---------------------------------------------------------------------------
+# YSM Extended
+#
+# Local-only material (docs, scripts, tools, tests, plans) is intentionally
+# untracked. CI checks out a clean tree and rejects any tracked file matched by
+# these rules, so negation rules must stay after the pattern they override.
+# ---------------------------------------------------------------------------
+
+# Gradle, Architectury and Loom ---------------------------------------------
 .gradle/
-.architectury/
-.loom-cache/
-loom-cache/
-build/
-out/
-bin/
-gen/
-/target/
-/dist/
 .gradle-user-home/
 .gradletasknamecache
 gradle-app.setting
+.architectury/
+.loom-cache/
+loom-cache/
 
-# Compiled classes, packages and local downloads
+# Build output ---------------------------------------------------------------
+build/
+out/
+bin/
+/dist/
+
+# Compiled, packaged and native artifacts ------------------------------------
 *.class
 *.jar
-*.war
-*.ear
 *.zip
 *.7z
 *.tar
 *.tar.gz
 *.tgz
-*.o
-*.obj
-*.a
-*.lib
 *.dll
 *.so
 *.dylib
-# Keep the Gradle Wrapper in version control.
+# The Gradle wrapper must stay in version control.
 !/gradle/wrapper/gradle-wrapper.jar
 
-# Minecraft development instances, personal worlds and runtime diagnostics
+# Minecraft dev instances and runtime diagnostics ----------------------------
 run/
 runs/
 runClient/
@@ -44,6 +46,10 @@ saves/
 screenshots/
 server.properties
 eula.txt
+banned-ips.json
+banned-players.json
+ops.json
+whitelist.json
 usercache.json
 usernamecache.json
 hs_err_pid*
@@ -54,22 +60,24 @@ replay_pid*
 *.jfr
 *.dmp
 
-# Local launchers, work notes and verification tools (shared CI scripts live in .github/).
+# Local launchers and verification tools -------------------------------------
 /*.ps1
 /build.sh
 /build.bat
 /build.cmd
+/scripts/
+/tools/
 /.budget
+/.archify/
+
+# Local-only notes and docs --------------------------------------------------
 /AGENTS.md
 /*_PLAN.md
 /PUBLISHING.md
-/scripts/
-/tools/
-/.archify/
 /docs/*
 !/docs/DEFERRED-COMPATIBILITY.md
 
-# Local test suites, fixtures and reports
+# Local tests, fixtures and reports ------------------------------------------
 test/
 tests/
 **/src/testFixtures/
@@ -81,19 +89,20 @@ coverage/
 .coverage
 .coverage.*
 htmlcov/
-.nyc_output/
-test-results/
-test-reports/
-playwright-report/
-blob-report/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+__pycache__/
+*.py[cod]
 
-# Never reintroduce quarantined or unlicensed model resources.
+# Quarantined or unlicensed model resources (see MODEL_LICENSES.md) ----------
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/09_hailuo/
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/10_zhiban/
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/17_mini/
 /common/src/main/resources/assets/yes_steve_model/builtin/**/sounds/
 
-# IDE metadata and machine-specific project settings
+# IDE metadata and machine-specific project settings -------------------------
 .idea/
 .idea_modules/
 .vscode/
@@ -110,25 +119,15 @@ local.properties
 *.local.properties
 *.local.gradle
 
-# Other tool caches and temporary dependencies
+# Tool caches and local dependencies -----------------------------------------
 .cache/
 cache/
 !**/src/main/java/**/cache/
 caches/
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.tox/
 .venv/
 venv/
-node_modules/
-.npm/
-.pnpm-store/
-.yarn/cache/
 
-# Credentials and local environment overrides (keep shareable examples)
+# Credentials and local environment overrides --------------------------------
 .env
 .env.*
 !.env.example
@@ -143,7 +142,7 @@ node_modules/
 credentials.json
 secrets.properties
 
-# Backups, editor swap files and scratch directories
+# Backups, editor swap files and scratch directories -------------------------
 /backups/
 /backup/
 tmp/
@@ -157,7 +156,7 @@ temp/
 *.swo
 *~
 
-# Windows / macOS desktop metadata
+# Desktop OS metadata --------------------------------------------------------
 .DS_Store
 ._*
 .Spotlight-V100/

@@ -48,12 +48,18 @@ public final class WheelCamera {
     }
     static void open() {
         var client = Minecraft.getInstance();
-        if (GeneralConfig.WHEEL_REDUCE_MOTION.get() || client.player != client.getCameraEntity() || RealCameraCompat.isActive()) { clear(); return; }
+        if (!isEnabled() || client.player != client.getCameraEntity() || RealCameraCompat.isActive()) {
+            clear();
+            return;
+        }
         long now = System.nanoTime();
         from = owner == client.player ? weight(now) : 0;
         owner = client.player;
         portrait = pressed;
         opening = true; started = previous = now; clearance = 1;
+    }
+    private static boolean isEnabled() {
+        return GeneralConfig.WHEEL_CHANGE_CAMERA.get() && !GeneralConfig.WHEEL_REDUCE_MOTION.get();
     }
     static void close() {
         if (owner == null || !opening) return;
@@ -77,8 +83,12 @@ public final class WheelCamera {
         if (owner == null) return null;
         var client = Minecraft.getInstance();
         if (camera != client.gameRenderer.mainCamera()) return null;
-        if (camera.entity()!=owner || client.player!=owner || !owner.isAlive() || !client.isWindowActive() || camera.isPanoramicMode()
-                || RealCameraCompat.isActive() || (opening ? !RouletteSessionController.owns(client.gui.screen()) : client.gui.screen()!=null)) { clear(); return null; }
+        if (!isEnabled() || camera.entity() != owner || client.player != owner || !owner.isAlive()
+                || !client.isWindowActive() || camera.isPanoramicMode() || RealCameraCompat.isActive()
+                || (opening ? !RouletteSessionController.owns(client.gui.screen()) : client.gui.screen() != null)) {
+            clear();
+            return null;
+        }
         long now = System.nanoTime(); double blend=weight(now);
         if (!opening && blend<=0) { clear(); return null; }
         double seconds=Math.clamp((now-previous)*1e-9,0,.1); previous=now;

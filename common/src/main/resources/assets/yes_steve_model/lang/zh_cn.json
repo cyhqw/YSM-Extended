@@ -53,6 +53,8 @@
   "gui.yes_steve_model.wheel.defaults": "恢复默认布局",
   "gui.yes_steve_model.config.wheel_hold_ms": "快速轮盘长按时长",
   "gui.yes_steve_model.config.wheel_hold_ms.desc": "在此时长前松开按键，将打开普通动作轮盘。",
+  "gui.yes_steve_model.config.wheel_change_camera": "动作轮盘切换镜头",
+  "gui.yes_steve_model.config.wheel_change_camera.desc": "点按动作轮盘键（默认 Z）时，将镜头移到角色正面。开启「减少轮盘动态效果」时，保持当前镜头。",
   "gui.yes_steve_model.config.wheel_reduce_motion": "减少轮盘动态效果",
   "gui.yes_steve_model.config.wheel_reduce_motion.desc": "保持当前镜头，并跳过轮盘展开动画。",
   "gui.yes_steve_model.config.model_blacklist.disable_short": "禁用",

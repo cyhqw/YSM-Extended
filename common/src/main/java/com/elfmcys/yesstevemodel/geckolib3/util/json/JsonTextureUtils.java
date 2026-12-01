@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.util.json;
 
-import com.elfmcys.yesstevemodel.compat.oculus.ShadersTextureType;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
+import com.elfmcys.yesstevemodel.client.texture.ShadersTextureType;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;

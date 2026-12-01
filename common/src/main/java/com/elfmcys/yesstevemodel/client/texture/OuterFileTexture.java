@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.client.texture;
 
-import com.elfmcys.yesstevemodel.compat.oculus.ShadersTextureType;
 import com.elfmcys.yesstevemodel.compat.iris.IrisPbrBridge;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.mojang.blaze3d.GpuFormat;

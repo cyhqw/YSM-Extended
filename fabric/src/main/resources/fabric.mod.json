@@ -14,7 +14,7 @@
     "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.2",
     "issues": "https://github.com/cyhqw/YSM-Extended/issues"
   },
-  "license": "MIT (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
+  "license": "Apache-2.0 (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
   "environment": "*",
   "entrypoints": {
     "jade": ["com.elfmcys.yesstevemodel.compat.jade.JadeModelPlugin"],

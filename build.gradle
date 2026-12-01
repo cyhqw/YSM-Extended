@@ -69,7 +69,7 @@ subprojects {
         from(rootProject.file('LICENSES')) {
             into 'META-INF/licenses'
         }
-        from(rootProject.files('THIRD_PARTY_NOTICES.md', 'MODEL_LICENSES.md')) {
+        from(rootProject.files('NOTICE', 'THIRD_PARTY_NOTICES.md', 'MODEL_LICENSES.md')) {
             into 'META-INF'
         }
     }

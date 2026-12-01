@@ -5,7 +5,6 @@ public final class CompatPolicy {
     public static final boolean CREATE = false;
     public static final boolean ELYTRA_SLOT = false;
     public static final boolean IRONS_SPELLBOOKS = false;
-    public static final boolean OCULUS = false;
     public static final boolean PARCOOL = false;
     public static final boolean PLAYER_ANIMATOR = false;
     public static final boolean SIMPLE_PLANES = false;

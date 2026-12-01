@@ -36,6 +36,10 @@ public final class ParcoolCompat {
     }
 
     public static void registerBindings(CtrlBinding binding) {
-        if (CompatPolicy.PARCOOL) ParcoolClientBridge.registerBindings(binding);
+        if (CompatPolicy.PARCOOL) {
+            ParcoolClientBridge.registerBindings(binding);
+        } else {
+            binding.livingEntityVar("parcool_state", ctx -> "");
+        }
     }
 }

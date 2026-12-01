@@ -5,7 +5,7 @@ Author: Yanbing Zhao (ustc-zzzz).
 License: LGPL-3.0; see AVIF-ImageIO-LGPL-3.0.txt and AVIF-ImageIO-GPL-3.0.txt.
 
 The unmodified dependency is included as a nested, replaceable JAR, never
-relocated into YSM-Extended's MIT code:
+relocated into YSM-Extended's Apache-2.0 code:
 
 `com.github.ustc-zzzz:avif-imageio-native-reader:3d344ee6a6`
 
