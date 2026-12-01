@@ -5,6 +5,8 @@ SPDX-License-Identifier: CC-BY-NC-SA-4.0
 Upstream license declaration: `ysm.json` -> `metadata.license`.
 Original author, role, contact and model links are preserved below.
 
+YSM-Extended modification: repaired the transition from the manual facial-expression state to the existing preset state in `player.parallel_7`.
+
 ```json
 {
   "name": "§6斯塔·柏",
