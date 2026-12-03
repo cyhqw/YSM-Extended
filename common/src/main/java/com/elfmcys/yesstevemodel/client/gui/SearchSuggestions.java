@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import net.minecraft.client.input.KeyEvent;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
@@ -192,23 +193,23 @@ public class SearchSuggestions {
         return mouseX >= left && mouseX <= left + getWidth() && mouseY >= top && mouseY <= top + height;
     }
 
-    public boolean keyPressed(int keyCode) {
+    public boolean keyPressed(KeyEvent event) {
         if (!isVisible()) {
             return false;
         }
-        if (keyCode == 264) {
+        if (event.isDown()) {
             move(1);
             return true;
         }
-        if (keyCode == 265) {
+        if (event.isUp()) {
             move(-1);
             return true;
         }
-        if (keyCode == 258 || keyCode == 257) {
+        if (event.isCycleFocus() || event.isConfirmation()) {
             pendingPackPath = applySelected();
             return true;
         }
-        if (keyCode == 256) {
+        if (event.isEscape()) {
             suppress();
             return true;
         }

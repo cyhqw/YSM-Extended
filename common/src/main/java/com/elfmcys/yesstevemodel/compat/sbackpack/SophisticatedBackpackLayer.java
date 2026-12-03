@@ -43,8 +43,8 @@ public final class SophisticatedBackpackLayer extends GeoLayerRenderer<CustomPla
         pose.pushPose();
         try {
             RenderUtils.prepMatrixForLocator(pose, animated.backpackBones());
-            pose.mulPose(Axis.XP.rotationDegrees(180));
-            pose.mulPose(Axis.YP.rotationDegrees(180));
+            pose.rotateDegrees(Axis.XP, 180);
+            pose.rotateDegrees(Axis.YP, 180);
             pose.translate(0, -.1, 0);
             ItemStackRenderState item = new ItemStackRenderState();
             if (wornContext != null) {
@@ -77,8 +77,8 @@ public final class SophisticatedBackpackLayer extends GeoLayerRenderer<CustomPla
         boolean player = entity.getType() == EntityTypes.PLAYER;
         if (witherSkeleton) pose.scale(1.2f, 1.2f, 1.2f);
         // YSM's old attachment model had no humanoid body transform and passed wearsArmor=false.
-        pose.mulPose(Axis.YP.rotationDegrees(180));
-        pose.mulPose(Axis.ZP.rotationDegrees(180));
+        pose.rotateDegrees(Axis.YP, 180);
+        pose.rotateDegrees(Axis.ZP, 180);
         float y = witherSkeleton ? 0 : -.25f;
         float z = -.3f;
         if (entity.isBaby() && !player) {

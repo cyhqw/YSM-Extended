@@ -58,8 +58,8 @@ public final class SWarfareClientEvents {
                 poses.translate((x - 1) / 16, (y - 2) / 16, z / 16);
             } else {
                 poses.translate(x / 16, (y + 7) / 16, z / 16);
-                poses.mulPose(Axis.YP.rotationDegrees(180));
-                poses.mulPose(Axis.ZP.rotationDegrees(180));
+                poses.rotateDegrees(Axis.YP, 180);
+                poses.rotateDegrees(Axis.ZP, 180);
             }
             int light = (int) OptionalMotionApi.number(OptionalMotionApi.call(event, "getPackedLightIn"));
             if (RendererManager.getHandRenderer().renderHandItem(assembly, capability, arm, poses, light, pass)) {

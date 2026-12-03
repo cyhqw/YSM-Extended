@@ -99,9 +99,9 @@ public final class ModelPreviewRenderer {
                     return;
                 }
                 float bodyRotation = CustomVehicleRenderer.getBodyRotation(vehicle, Mth.lerp(partialTick, vehicle.yRotO, vehicle.getYRot()), partialTick);
-                poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - bodyRotation));
+                poseStack.rotateDegrees(Axis.YP, 180.0f - bodyRotation);
                 RenderUtils.prepMatrixForLocator(poseStack, list);
-                poseStack.mulPose(Axis.YN.rotationDegrees(180.0f - bodyRotation));
+                poseStack.rotateDegrees(Axis.YN, 180.0f - bodyRotation);
                 double ridingOffset = passengerVerticalOffset(vehicle, entity);
                 if (entity instanceof Player && PlayerCapability.get(entity).isPresent()) ridingOffset -= 0.5d;
                 poseStack.translate(0.0d, ridingOffset, 0.0d);

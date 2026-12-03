@@ -126,7 +126,7 @@ public abstract class GeoEntityRenderer<TEntity extends Entity, T extends Animat
     protected void setupModelPose(TEntity entity, PoseStack pose, float partialTick, @Nullable PreviewOptions preview) {
         float yaw = preview == null || !preview.overridesPose() ? CustomVehicleRenderer.getBodyRotation(entity,
                 Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot()), partialTick) : preview.bodyYaw();
-        pose.mulPose(Axis.YP.rotationDegrees(180 - yaw));
+        pose.rotateDegrees(Axis.YP, 180 - yaw);
     }
 
     protected void extractLayers(TEntity entity, float partialTick, List<LayerSnapshot> output) {

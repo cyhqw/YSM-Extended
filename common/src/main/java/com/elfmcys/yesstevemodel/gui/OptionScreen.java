@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.elfmcys.yesstevemodel.client.gui.ModelMenuScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -449,7 +450,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
             for (OptionRow<?> row : activeRows) {
                 if (row.mouseClicked(new MouseButtonEvent(mouseX, adjY, event.buttonInfo()), doubleClick)) {
                     setFocused(row);
-                    if (button == 0) setDragging(true);
+                    if (button == InputConstants.MOUSE_BUTTON_LEFT) setDragging(true);
                     return true;
                 }
             }

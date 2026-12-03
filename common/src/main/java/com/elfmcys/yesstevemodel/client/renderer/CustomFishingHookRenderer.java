@@ -25,7 +25,7 @@ public final class CustomFishingHookRenderer {
         HumanoidArm arm = ToolActionBridge.canFishingRodCast(owner.getMainHandItem())
                 ? owner.getMainArm() : owner.getMainArm().getOpposite();
         int side = arm == HumanoidArm.RIGHT ? 1 : -1;
-        float swing = Mth.sin(Mth.sqrt(owner.getAttackAnim(partialTick)) * (float) Math.PI);
+        float swing = Mth.sin(Mth.sqrt(owner.getSwingAnimation(partialTick)) * (float) Math.PI);
         Vec3 hand;
         if (!dispatcher.options.getCameraType().isFirstPerson() || owner != minecraft.player) {
             float yaw = Mth.lerp(partialTick, owner.yBodyRotO, owner.yBodyRot) * (float) Math.PI / 180;

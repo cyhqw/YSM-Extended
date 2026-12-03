@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.KeyEvent;
 
 import net.minecraft.client.input.MouseButtonEvent;
@@ -508,7 +509,7 @@ public class AnimationRouletteScreen extends Screen {
             }
             if (guiEventListener.mouseClicked(new MouseButtonEvent(mouseX, scrolledMouseY, event.buttonInfo()), doubleClick)) {
                 setFocused(guiEventListener);
-                if (button == 0) {
+                if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                     setDragging(true);
                     return true;
                 }

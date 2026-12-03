@@ -9,7 +9,7 @@
   },
   "client": [
     "client.WheelKeyboardMixin", "client.WheelMouseMixin", "client.WheelCameraMixin",
-    "client.AvatarRendererHandMixin", "client.FirstPersonGameRendererMixin", "client.FirstPersonItemInHandRendererMixin", "client.GameRendererAccessor",
+    "client.AvatarRendererHandMixin", "client.FirstPersonGameRendererMixin", "client.FirstPersonHandsAndItemsRendererMixin", "client.GameRendererAccessor",
     "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.EntityRenderDispatcherMixin", "client.EntityWalkDistanceMixin",
     "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
     "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
@@ -17,5 +17,5 @@
     "client.RenderPipelinesAccessor", "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererPreviewMixin",
     "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
   ],
-  "mixins": ["EntityModelStateMixin", "ServerPlayerMixin", "ProjectileEntityMixin", "ServerCommonPacketListenerImplAccessor"]
+  "mixins": ["EntityModelStateMixin", "ServerPlayerMixin", "ProjectileEntityMixin", "ServerCommonPacketListenerImplAccessor", "LivingEntitySwingMixin", "SwingStateAccessor"]
 }

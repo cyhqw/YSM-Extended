@@ -10,7 +10,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 import java.util.*;
 
 final class WheelScreen extends Screen {
@@ -194,12 +194,12 @@ final class WheelScreen extends Screen {
                 if (layout.sector(event.x(), event.y()) == panel.sourceSlot && (catalog.entries(category).get(page * 8 + panel.sourceSlot).configOnly() || layout.inner(event.x(), event.y()))) panel.reopen();
                 swallowRelease = true;
             } else if (!panel.contains(event.x(), event.y())) { panel.close(); swallowRelease = true; }
-            else if (event.button() == 0) super.mouseClicked(event, twice);
+            else if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) super.mouseClicked(event, twice);
             return true;
         }
         if (super.mouseClicked(event, twice)) return true;
         int slot = layout.sector(event.x(), event.y());
-        if (slot < 0 || event.button() != 0) return false;
+        if (slot < 0 || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         choose(slot, layout.inner(event.x(), event.y())); swallowRelease = panel != null; return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent event) {
@@ -221,15 +221,15 @@ final class WheelScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (panel != null) {
             if (!panel.closing()) {
-                if (event.key() == GLFW.GLFW_KEY_PAGE_DOWN || event.key() == GLFW.GLFW_KEY_PAGE_UP) panel.scroll(event.key() == GLFW.GLFW_KEY_PAGE_DOWN ? 5 : -5);
+                if (event.key() == InputConstants.KEY_PAGEDOWN || event.key() == InputConstants.KEY_PAGEUP) panel.scroll(event.key() == InputConstants.KEY_PAGEDOWN ? 5 : -5);
                 else super.keyPressed(event);
             }
             return true;
         }
-        if (!quick && gearFocus >= 0 && event.key() == GLFW.GLFW_KEY_ENTER && getFocused() == null) { choose(gearFocus, true); return true; }
-        if (!quick && event.key() >= GLFW.GLFW_KEY_1 && event.key() <= GLFW.GLFW_KEY_8) {
-            int slot = event.key() - GLFW.GLFW_KEY_1;
-            boolean gear = (event.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (!quick && gearFocus >= 0 && event.isConfirmation() && getFocused() == null) { choose(gearFocus, true); return true; }
+        if (!quick && event.key() >= InputConstants.KEY_1 && event.key() <= InputConstants.KEY_8) {
+            int slot = event.key() - InputConstants.KEY_1;
+            boolean gear = event.hasShiftDown();
             if (!gear || enabled[slot] && catalog.entries(category).get(page * 8 + slot).group() != null) choose(slot, gear);
             return true;
         }

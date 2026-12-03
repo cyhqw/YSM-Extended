@@ -36,7 +36,7 @@ public final class ExtraAnimationKey {
         if (!initialized) {
             initialized = true;
             for (int i = 0; i <= 7; i++) {
-                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYSYM, -1, KeyMappingFactory.CATEGORY);
+                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), KeyMappingFactory.CATEGORY);
                 KEY_MAPPINGS.add(eventMapping);
             }
         }

@@ -52,7 +52,7 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
         try {
             if (!RenderUtils.prepMatrixForLocator(pose, chain)) {
                 pose.translate(0, -0.0625, -0.1);
-                pose.mulPose(Axis.XP.rotationDegrees(-90));
+                pose.rotateDegrees(Axis.XP, -90);
                 ItemStackRenderState item = new ItemStackRenderState();
                 items.updateForLiving(item, stack, context, entity);
                 output.add(new ItemLayerSnapshot(pose.last().pose(), item));

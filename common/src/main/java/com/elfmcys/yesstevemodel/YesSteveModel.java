@@ -46,7 +46,7 @@ public class YesSteveModel {
         if (!PlatformAPI.isServer()) {
             ConfigRegistration.register(MOD_ID, ModConfig.Type.CLIENT, GeneralConfig.buildSpec());
         }
-        ConfigRegistration.register(MOD_ID, ModConfig.Type.SERVER, ServerConfig.buildSpec());
+        ConfigRegistration.registerServer(MOD_ID, ServerConfig.buildSpec());
     }
 
     /** @deprecated Compatibility entry point. The Java implementation is always available. */

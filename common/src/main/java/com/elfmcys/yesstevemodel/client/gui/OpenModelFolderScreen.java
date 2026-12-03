@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
-import net.minecraft.util.Util;
+import com.mojang.blaze3d.Blaze3D;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -22,7 +22,7 @@ public class OpenModelFolderScreen extends ModelMenuScreen {
         int y = (this.height / 2) + 60;
         clearWidgets();
         addRenderableWidget(Button.builder(Component.translatable("gui.yes_steve_model.open_model_folder.open"), button -> {
-            Util.getPlatform().openFile(LocalModelRepository.CUSTOM.toFile());
+            Blaze3D.openPath(LocalModelRepository.CUSTOM);
         }).bounds(x, y, 150, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("gui.yes_steve_model.model.return"), button2 -> {
             Minecraft.getInstance().gui.setScreen(this.parentScreen);

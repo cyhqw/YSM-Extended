@@ -74,7 +74,7 @@ public final class SimpleHatsNativeRenderer {
     }
 
     static void applyHatTransform(PoseStack pose, LivingEntity entity, double yOffset) {
-        pose.mulPose(Axis.ZP.rotationDegrees(180));
+        pose.rotateDegrees(Axis.ZP, 180);
         pose.scale(1.01f, 1.01f, 1.01f);
         pose.translate(0, -yOffset, 0);
         boolean villager = entity.getType() == EntityTypes.VILLAGER;
@@ -86,7 +86,7 @@ public final class SimpleHatsNativeRenderer {
         }
         // The YSM head locator already supplies the attachment model's head transform.
         pose.translate(0, -.25f, 0);
-        pose.mulPose(Axis.YP.rotationDegrees(180));
+        pose.rotateDegrees(Axis.YP, 180);
         pose.scale(.625f, -.625f, -.625f);
         if (villagerShape) pose.translate(0, .1875f, 0);
     }

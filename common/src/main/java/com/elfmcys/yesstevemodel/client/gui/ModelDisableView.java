@@ -26,7 +26,8 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.sdl.SDLScancode;
 
 import java.util.*;
 
@@ -268,17 +269,17 @@ final class ModelDisableView implements AutoCloseable {
             else if (owner.getFocused() instanceof TreeMenuItem item) item.keyPressed(event);
             return true;
         }
-        if ((event.key() == GLFW.GLFW_KEY_MENU || (event.key() == GLFW.GLFW_KEY_F10 && event.hasShiftDown()))
+        if ((event.key() == SDLScancode.SDL_SCANCODE_APPLICATION || (event.key() == InputConstants.KEY_F10 && event.hasShiftDown()))
                 && owner.getFocused() instanceof AbstractWidget row && treeWidgets.contains(row)) {
             openTreeMenu(row, row.getX(), row.getBottom());
             treeMenu.cycleFocus(false);
             return true;
         }
-        if (event.key() == 256) { owner.leaveModelDisableMode(); return true; }
-        if (event.hasControlDownWithQuirk() && event.key() == 70) { owner.setFocused(search); search.setFocused(true); return true; }
-        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.key() == 65) { selection.selectVisible(); rebuild(); return true; }
-        if (!search.isFocused() && (event.key() == 266 || event.key() == 267)) {
-            selection.page += event.key() == 266 ? -1 : 1; rebuild(); return true;
+        if (event.isEscape()) { owner.leaveModelDisableMode(); return true; }
+        if (event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_F) { owner.setFocused(search); search.setFocused(true); return true; }
+        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_A) { selection.selectVisible(); rebuild(); return true; }
+        if (!search.isFocused() && (event.key() == InputConstants.KEY_PAGEUP || event.key() == InputConstants.KEY_PAGEDOWN)) {
+            selection.page += event.key() == InputConstants.KEY_PAGEUP ? -1 : 1; rebuild(); return true;
         }
         if (owner.getFocused() instanceof TreeButton tree && tree.entry.expandable() && (event.isLeft() || event.isRight())) {
             tree.expand(event.isRight()); return true;
@@ -374,13 +375,13 @@ final class ModelDisableView implements AutoCloseable {
         if (wasOpen) {
             for (TreeMenuItem item : treeMenu.items) {
                 if (item.getRectangle().containsPoint((int) event.x(), (int) event.y())) {
-                    if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) item.mouseClicked(event, doubleClick);
+                    if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) item.mouseClicked(event, doubleClick);
                     return true;
                 }
             }
             closeTreeMenu();
         }
-        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             for (AbstractWidget row : treeWidgets) {
                 if (row.isMouseOver(event.x(), event.y())) {
                     openTreeMenu(row, (int) event.x(), (int) event.y());

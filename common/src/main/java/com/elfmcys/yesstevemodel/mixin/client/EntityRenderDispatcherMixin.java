@@ -5,24 +5,37 @@ import com.elfmcys.yesstevemodel.client.renderer.CustomProjectileRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomVehicleRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmRenderState;
+import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.world.entity.projectile.Projectile;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
-import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering;
+
+import java.util.Map;
 
 @Mixin(EntityRenderDispatcher.class)
-public abstract class EntityRenderDispatcherMixin {
+public abstract class EntityRenderDispatcherMixin implements VanillaPlayerRendererAccess {
+    @Shadow private Map<PlayerModelType, AvatarRenderer<AbstractClientPlayer>> playerRenderers;
+
+    @Override
+    public AvatarRenderer<AbstractClientPlayer> ysm$getVanillaPlayerRenderer(AbstractClientPlayer player) {
+        return playerRenderers.getOrDefault(player.getSkin().model(), playerRenderers.get(PlayerModelType.WIDE));
+    }
+
     @ModifyArg(method = "onResourceManagerReload", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/entity/EntityRenderers;createEntityRenderers(Lnet/minecraft/client/renderer/entity/EntityRendererProvider$Context;)Ljava/util/Map;"), index = 0)
     private EntityRendererProvider.Context ysm$captureReloadContext(EntityRendererProvider.Context context) {

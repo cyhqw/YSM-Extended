@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.KeyEvent;
 
 import net.minecraft.client.input.MouseButtonEvent;
@@ -115,14 +116,14 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
         int button = event.button();
         boolean inLeftHandleX = ((double) (this.mouseStartX - this.offsetX)) < mouseX && mouseX < ((double) (this.mouseStartX + this.offsetX));
         boolean inLeftHandleY = ((double) (this.mouseStartY - this.offsetX)) < mouseY && mouseY < ((double) (this.mouseStartY + this.offsetX));
-        if (button == 0 && inLeftHandleX && inLeftHandleY) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && inLeftHandleX && inLeftHandleY) {
             this.isDragging = true;
         }
         int rightHandleX = (int) (this.mouseStartX + (this.rotationX));
         int rightHandleY = (int) (this.mouseStartY + (this.rotationX * 2.0f));
         boolean inRightHandleX = ((double) (rightHandleX - this.offsetX)) < mouseX && mouseX < ((double) (rightHandleX + this.offsetX));
         boolean inRightHandleY = ((double) (rightHandleY - this.offsetX)) < mouseY && mouseY < ((double) (rightHandleY + this.offsetX));
-        if (button == 0 && inRightHandleX && inRightHandleY) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && inRightHandleX && inRightHandleY) {
             this.isRightDragging = true;
         }
         return super.mouseClicked(event, doubleClick);
@@ -158,7 +159,7 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
     }
 
     public boolean keyPressed(KeyEvent event) {
-        if (event.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_R && event.hasAltDown()) {
+        if (event.shortcutKey() == InputConstants.KEYCODE_R && event.hasAltDown()) {
             resetTransform();
             return true;
         }

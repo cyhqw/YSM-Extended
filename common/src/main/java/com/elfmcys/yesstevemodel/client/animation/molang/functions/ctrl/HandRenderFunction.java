@@ -50,8 +50,8 @@ public class HandRenderFunction extends LivingEntityFunction {
     }
 
     public static HandRenderFunction createWhenSwinging() {
-        return new HandRenderFunction((entity, interactionHand) -> entity.swinging
-                && entity.swingingArm == interactionHand && !PreviewContext.isSleeping(entity));
+        return new HandRenderFunction((entity, interactionHand) -> entity.isSwinging()
+                && entity.getCurrentSwing().hand() == interactionHand && !PreviewContext.isSleeping(entity));
     }
 
     public static HandRenderFunction createWhenUsing() {

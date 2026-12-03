@@ -62,8 +62,8 @@ public final class SWarfareClientBridge {
             if (!RenderUtils.prepMatrixForLocator(poses, bones)) {
                 if (pistol) poses.translate(0, -0.125, 0);
                 poses.scale(0.65f, 0.65f, 0.65f);
-                poses.mulPose(Axis.YP.rotationDegrees(pistol ? 90 : -180));
-                if (pistol) poses.mulPose(Axis.ZP.rotationDegrees(-90));
+                poses.rotateDegrees(Axis.YP, pistol ? 90 : -180);
+                if (pistol) poses.rotateDegrees(Axis.ZP, -90);
                 ItemStackRenderState item = new ItemStackRenderState();
                 // Preserve the original renderStatic FIXED context, owner and seed.
                 items.updateForTopItem(item, stack, ItemDisplayContext.FIXED, entity.level(), null, entity.getId());

@@ -11,7 +11,6 @@ import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.google.common.collect.Lists;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.TextColor;
-import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -24,6 +23,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
+import java.net.URI;
 import java.util.List;
 
 public class AuthorButton extends Button {
@@ -163,13 +163,12 @@ public class AuthorButton extends Button {
             return;
         }
         if (link.startsWith("http://") || link.startsWith("https://")) {
-            Minecraft.getInstance().gui.setScreen(new ConfirmLinkScreen(confirmed -> {
-                if (confirmed) {
-                    Util.getPlatform().openUri(link);
-                }
-                Minecraft.getInstance().gui.setScreen(this.parentScreen);
-            }, link, true));
-            return;
+            try {
+                ConfirmLinkScreen.confirmLinkNow(this.parentScreen, URI.create(link));
+                return;
+            } catch (IllegalArgumentException ignored) {
+                // Keep malformed contact links available as copyable text.
+            }
         }
         Minecraft.getInstance().keyboardHandler.setClipboard(link);
         if (this.selectedContactIndex == -1) {

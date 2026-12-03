@@ -761,13 +761,13 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         double mouseX = event.x();
         double mouseY = event.y();
         int button = event.button();
-        if (button == 0 && this.suggestions != null && this.suggestions.mouseClicked(mouseX, mouseY)) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && this.suggestions != null && this.suggestions.mouseClicked(mouseX, mouseY)) {
             navigateToSuggestedPack();
             resetCurrentPage();
             init();
             return true;
         }
-        if (button == 0 && breadcrumbClicked(mouseX, mouseY)) {
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && breadcrumbClicked(mouseX, mouseY)) {
             return true;
         }
         if (this.searchBox.mouseClicked(event, doubleClick)) {
@@ -781,7 +781,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             }
         }
         boolean zMouseClicked = super.mouseClicked(event, doubleClick);
-        if (!zMouseClicked && category == Category.ALL && button == 1 && StringUtils.isNotBlank(currentPath)) {
+        if (!zMouseClicked && category == Category.ALL && button == InputConstants.MOUSE_BUTTON_RIGHT && StringUtils.isNotBlank(currentPath)) {
             Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
             navigateUp();
             zMouseClicked = true;
@@ -813,15 +813,14 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             if (disableView != null) disableView.reconcileFocus();
             return handled;
         }
-        int keyCode = event.key();
         if (handleToggleKey(event)) {
             return true;
         }
-        if (keyCode == InputConstants.KEY_F && event.hasControlDownWithQuirk()) {
+        if (event.shortcutKey() == InputConstants.KEYCODE_F && event.hasControlDownWithQuirk()) {
             toggleSearchFocus();
             return true;
         }
-        if (this.searchBox.isFocused() && this.suggestions != null && this.suggestions.keyPressed(keyCode)) {
+        if (this.searchBox.isFocused() && this.suggestions != null && this.suggestions.keyPressed(event)) {
             navigateToSuggestedPack();
             resetCurrentPage();
             init();
@@ -833,7 +832,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             return true;
         }
         if (!this.searchBox.keyPressed(event)) {
-            return (this.searchBox.isFocused() && this.searchBox.isVisible() && keyCode != 256) || super.keyPressed(event);
+            return (this.searchBox.isFocused() && this.searchBox.isVisible() && !event.isEscape()) || super.keyPressed(event);
         }
         if (!Objects.equals(value, this.searchBox.getValue())) {
             resetCurrentPage();

@@ -9,4 +9,8 @@ public final class ConfigRegistrationImpl {
     public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
         YesSteveModelNeoForge.container().registerConfig(type, spec);
     }
+
+    public static void registerServer(String modId, ModConfigSpec spec) {
+        YesSteveModelNeoForge.container().registerConfig(ModConfig.Type.SYNCED, spec, modId + "-server.toml");
+    }
 }

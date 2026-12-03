@@ -11,7 +11,7 @@ import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 import java.text.DecimalFormat;
 
@@ -93,8 +93,8 @@ public class RangedSliderWidget extends AbstractSliderButton {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int keyCode = event.key();
-        boolean flag = keyCode == GLFW.GLFW_KEY_LEFT;
-        if (this.canChangeValue && (flag || keyCode == GLFW.GLFW_KEY_RIGHT)) {
+        boolean flag = keyCode == InputConstants.KEY_LEFT;
+        if (this.canChangeValue && (flag || keyCode == InputConstants.KEY_RIGHT)) {
             if (this.minValue > this.maxValue) flag = !flag;
             float f = flag ? -1F : 1F;
             if (stepSize <= 0D) this.setValue(this.value + (f / (this.width - 8)));

@@ -158,7 +158,7 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         if (livePose && entity.getVehicle() != null) {
             VehicleCapability.get(entity.getVehicle()).ifPresent(cap -> {
                 Vector3f offset = cap.getExpressionOffset();
-                if (offset != null) local.mulPose(new Quaternionf().rotateZYX(offset.z, 0, offset.x).invert());
+                if (offset != null) local.rotate(new Quaternionf().rotateZYX(offset.z, 0, offset.x).invert());
             });
         }
         preRenderCallback(entity, local, partialTick);

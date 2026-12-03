@@ -30,10 +30,10 @@ public final class ModelItemTags {
         // Unknown YSM categories and every external namespace retain normal tag semantics.
         Item item = stack.getItem();
         return switch (tag.location().getPath()) {
-            case "axes" -> item instanceof AxeItem || stack.is(ItemTags.AXES);
-            case "hoes" -> item instanceof HoeItem || stack.is(ItemTags.HOES);
+            case "axes" -> stack.is(ItemTags.AXES);
+            case "hoes" -> stack.is(ItemTags.HOES);
             case "pickaxes" -> stack.is(ItemTags.PICKAXES) || hasToolRule(stack, BlockTags.MINEABLE_WITH_PICKAXE);
-            case "shovels" -> item instanceof ShovelItem || stack.is(ItemTags.SHOVELS);
+            case "shovels" -> stack.is(ItemTags.SHOVELS);
             case "swords" -> stack.is(ItemTags.SWORDS) || hasToolRule(stack, BlockTags.SWORD_EFFICIENT);
             case "bows" -> item instanceof BowItem || stack.is(COMMON_BOWS);
             case "crossbows" -> item instanceof CrossbowItem || stack.is(COMMON_CROSSBOWS);

@@ -12,7 +12,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 public final class RouletteSessionController {
     private static final WheelGesture gesture = new WheelGesture();
@@ -29,9 +29,9 @@ public final class RouletteSessionController {
     public static boolean key(long window, int action, KeyEvent event) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().handle()) return false;
-        if (event.key() == GLFW.GLFW_KEY_ESCAPE && action == GLFW.GLFW_PRESS && owns(client.gui.screen())) { close(); return true; }
+        if (event.key() == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS && owns(client.gui.screen())) { close(); return true; }
         if (client.gui.screen() instanceof WheelEditor editor && editor.typing()) return false;
-        int code = event.key() == GLFW.GLFW_KEY_UNKNOWN ? ~event.scancode() : event.key();
+        int code = event.key();
         boolean captured = gesture.state() != WheelGesture.State.IDLE && !mouseBinding && physicalKey == code;
         return (captured || InputUtil.isKeyPressed(event, AnimationRouletteKey.KEY_ROULETTE)) && handle(client, action, code, false);
     }
@@ -41,7 +41,7 @@ public final class RouletteSessionController {
     }
     private static boolean handle(Minecraft client, int action, int code, boolean mouse) {
         if (gesture.state() == WheelGesture.State.IDLE) {
-            if (action != GLFW.GLFW_PRESS || !InputUtil.isPlayerReady() || client.player == null || !client.player.isAlive() || !allowed()) return false;
+            if (action != InputConstants.PRESS || !InputUtil.isPlayerReady() || client.player == null || !client.player.isAlive() || !allowed()) return false;
             if (TouhouLittleMaidCompat.isMaidChatAvailable()) { TouhouLittleMaidCompat.openMaidChat(); return true; }
             var cap = PlayerCapability.get(client.player).orElse(null);
             if (cap == null || cap.getModelAssembly() == null) return false;
@@ -60,19 +60,19 @@ public final class RouletteSessionController {
         switch (gesture.state()) {
             case PENDING -> {
                 if (client.gui.screen() != null) { reset(false); return false; }
-                if (action == GLFW.GLFW_RELEASE) {
+                if (action == InputConstants.RELEASE) {
                     WheelCamera.release();
                     if (gesture.tap(System.nanoTime())) open(client, false, true, ""); else reset(false);
                 }
             }
             case FULL, QUICK -> {
                 if (!owns(client.gui.screen())) { reset(false); return false; }
-                if (gesture.state() == WheelGesture.State.QUICK && action == GLFW.GLFW_RELEASE) {
+                if (gesture.state() == WheelGesture.State.QUICK && action == InputConstants.RELEASE) {
                     WheelScreen selection = wheel;
                     var preset = selection.pointedPreset();
                     close();
                     if (preset != null) selection.executor.execute(preset);
-                } else if (gesture.state() == WheelGesture.State.FULL && action == GLFW.GLFW_PRESS) close();
+                } else if (gesture.state() == WheelGesture.State.FULL && action == InputConstants.PRESS) close();
             }
             default -> { return false; }
         }

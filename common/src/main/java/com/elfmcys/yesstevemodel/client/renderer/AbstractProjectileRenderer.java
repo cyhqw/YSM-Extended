@@ -23,7 +23,7 @@ public abstract class AbstractProjectileRenderer<TEntity extends Projectile, T e
         float yaw = overridesPose ? preview.bodyYaw() : Mth.rotLerp(partialTick, entity.yRotO, entity.getYRot());
         float pitch = overridesPose ? preview.pitch() : Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
         if (entity instanceof FishingHook) pitch = 0;
-        pose.mulPose(Axis.YP.rotationDegrees(yaw - 90));
-        pose.mulPose(Axis.ZP.rotationDegrees(pitch));
+        pose.rotateDegrees(Axis.YP, yaw - 90);
+        pose.rotateDegrees(Axis.ZP, pitch);
     }
 }

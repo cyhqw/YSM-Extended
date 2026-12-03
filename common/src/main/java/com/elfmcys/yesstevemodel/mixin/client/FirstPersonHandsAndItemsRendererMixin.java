@@ -8,21 +8,29 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.client.renderer.ItemInHandRenderer;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
-@Mixin(ItemInHandRenderer.class)
-public abstract class FirstPersonItemInHandRendererMixin {
+@Mixin(FirstPersonHandsAndItemsRenderer.class)
+public abstract class FirstPersonHandsAndItemsRendererMixin {
     @Shadow @Final private Minecraft minecraft;
 
     // Wrap actual submissions: Iris redirects the vanilla caller and submits its own hand passes.
     @WrapMethod(method = "submitHandsWithItems")
     private void ysm$submitFirstPerson(float partialTick, PoseStack poses, SubmitNodeCollector nodes,
-            LocalPlayer player, int packedLight, Operation<Void> original) {
+            PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState hands, Operation<Void> original) {
+        LocalPlayer player = minecraft.player;
+        var avatar = playerState.avatarRenderState;
+        if (player == null || avatar == null || avatar.id != player.getId() || hands.handRenderSelection == null) {
+            original.call(partialTick, poses, nodes, playerState, hands);
+            return;
+        }
         var gameRenderer = minecraft.gameRenderer;
         var gameRenderState = gameRenderer.gameRenderState();
         var camera = gameRenderState.levelRenderState.cameraRenderState;
@@ -33,8 +41,8 @@ public abstract class FirstPersonItemInHandRendererMixin {
         try (var pass = FirstPersonRenderContext.open(player, partialTick, nodes, projection,
                 gameRenderState.optionsRenderState.bobView && camera.entityRenderState.isPlayer,
                 camera.entityRenderState.backwardsInterpolatedWalkDistance, camera.entityRenderState.bob)) {
-            RenderFirstPlayerBackground.onRenderHand(poses, packedLight, pass);
-            original.call(partialTick, poses, nodes, player, packedLight);
+            RenderFirstPlayerBackground.onRenderHand(poses, avatar.lightCoords, pass);
+            original.call(partialTick, poses, nodes, playerState, hands);
         }
     }
 }

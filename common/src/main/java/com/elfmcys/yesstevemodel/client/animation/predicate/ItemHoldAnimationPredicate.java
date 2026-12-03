@@ -15,6 +15,7 @@ import com.elfmcys.yesstevemodel.client.entity.IPreviewAnimatable;
 import com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionSwing;
 import net.minecraft.world.InteractionHand;
+import com.elfmcys.yesstevemodel.util.accessors.LivingEntitySwingAccess;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import org.apache.commons.lang3.StringUtils;
@@ -54,21 +55,21 @@ public class ItemHoldAnimationPredicate implements IAnimationPredicate<LivingAni
                 return PlayState.CONTINUE;
             }
         }
-        if (livingEntity.swinging && !PreviewContext.isSleeping(livingEntity)) {
-            this.swingHand = livingEntity.swingingArm;
+        if (livingEntity.isSwinging() && !PreviewContext.isSleeping(livingEntity)) {
+            this.swingHand = livingEntity.getCurrentSwing().hand();
             this.swingItem = PreviewContext.itemInHand(livingEntity, this.swingHand).getItem();
-            if (livingEntity.swingTime == 0 && ((LivingAnimatable) event.getAnimatable()).getPositionTracker().markProcessed(1)) {
+            if (((LivingEntitySwingAccess) livingEntity).ysm$getSwingTicks() == 0 && event.getAnimatable().getPositionTracker().markProcessed(1)) {
                 event.getController().stopTransition();
             }
             ConditionManager conditionManager = event.getAnimatable().getModelConfig();
-            ConditionSwing conditionSwing = livingEntity.swingingArm == InteractionHand.MAIN_HAND ? conditionManager.getSwingMainhand() : conditionManager.getSwingOffhand();
+            ConditionSwing conditionSwing = this.swingHand == InteractionHand.MAIN_HAND ? conditionManager.getSwingMainhand() : conditionManager.getSwingOffhand();
             if (conditionSwing != null) {
-                String str2 = conditionSwing.doTest(livingEntity, livingEntity.swingingArm);
+                String str2 = conditionSwing.doTest(livingEntity, this.swingHand);
                 if (StringUtils.isNoneBlank(str2)) {
                     return playSwingAnimation(event, str2, i);
                 }
             }
-            return playSwingAnimation(event, livingEntity.swingingArm == InteractionHand.MAIN_HAND ? "swing_hand" : "swing_offhand", i);
+            return playSwingAnimation(event, this.swingHand == InteractionHand.MAIN_HAND ? "swing_hand" : "swing_offhand", i);
         }
         return PlayState.CONTINUE;
     }

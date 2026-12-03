@@ -11,7 +11,6 @@ import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import com.elfmcys.yesstevemodel.util.data.StringPair;
-import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.network.chat.Component;
@@ -19,6 +18,7 @@ import org.apache.commons.lang3.StringUtils;
 import com.elfmcys.yesstevemodel.gui.components.*;
 import com.elfmcys.yesstevemodel.gui.components.groups.InfoGroup;
 
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -115,9 +115,10 @@ public class ModernModelInfoScreen extends OptionScreen {
 
     public void openUrlWithConfirm(String url) {
         if (StringUtils.isBlank(url)) return;
-        Minecraft.getInstance().gui.setScreen(new ConfirmLinkScreen(confirmed -> {
-            if (confirmed) Util.getPlatform().openUri(url);
-            Minecraft.getInstance().gui.setScreen(this);
-        }, url, true));
+        try {
+            ConfirmLinkScreen.confirmLinkNow(this, URI.create(url));
+        } catch (IllegalArgumentException ignored) {
+            Minecraft.getInstance().keyboardHandler.setClipboard(url);
+        }
     }
 }

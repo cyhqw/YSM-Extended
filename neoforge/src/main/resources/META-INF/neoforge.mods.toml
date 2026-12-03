@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "YSM-Extended"
 displayURL = "https://github.com/cyhqw/YSM-Extended"
 authors = "cyhqw (YSM-Extended maintainer), ModernYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
-description = "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback."
+description = "Minecraft 26.3 model rendering with optional server handshake and model synchronization, and local fallback."
 
 [features.yes_steve_model]
 javaVersion = "[25,)"
@@ -22,20 +22,20 @@ config = "yes_steve_model_neoforge.mixins.json"
 [[dependencies.yes_steve_model]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.2.0.82,26.3)"
+versionRange = "[26.3.0.119,26.4)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.2]"
+versionRange = "[26.3]"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "architectury"
 type = "required"
-versionRange = "[21.1.12,22)"
+versionRange = "[22.1.7,23)"
 ordering = "AFTER"
 side = "BOTH"

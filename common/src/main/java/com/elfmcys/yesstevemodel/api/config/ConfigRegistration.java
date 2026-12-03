@@ -13,4 +13,9 @@ public final class ConfigRegistration {
     public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
         throw new AssertionError();
     }
+
+    @ExpectPlatform
+    public static void registerServer(String modId, ModConfigSpec spec) {
+        throw new AssertionError();
+    }
 }

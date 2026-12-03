@@ -25,7 +25,7 @@ public class ItemUseAnimationPredicate implements IAnimationPredicate<LivingAnim
         }
         ItemStack itemInHand = livingEntity.getItemInHand(InteractionHand.MAIN_HAND);
         this.gunAnimationState.resetOnGunChange(itemInHand, event);
-        if (!livingEntity.swinging && !livingEntity.isUsingItem()) {
+        if (!livingEntity.isSwinging() && !livingEntity.isUsingItem()) {
             PlayState playState = TacCompat.handleGunActionAnimState(itemInHand, event);
             if (playState == null) {
                 playState = SWarfareCompat.handleGunActionAnim(itemInHand, event);

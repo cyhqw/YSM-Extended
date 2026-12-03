@@ -20,8 +20,10 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.common.config.NeoForgeLocalConfig;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
+import net.neoforged.neoforge.network.registration.ChannelAttributes;
 import net.neoforged.neoforge.network.registration.NetworkRegistry;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import com.elfmcys.yesstevemodel.api.network.neoforge.client.ClientChannel;
@@ -56,7 +58,9 @@ public final class YSMChannelImpl {
             if (!NetworkRegistry.hasChannel(connection, ConnectionProtocol.PLAY, YSMPayload.TYPE.id())) {
                 if (!handshaken) return;
                 // A validated YSM hello proves support even if cross-loader PLAY advertisement was lost.
-                // Restore NeoForge's per-connection record so its normal outgoing packet check still applies.
+                // NeoForge disconnects peers that exceed its ad-hoc channel limit.
+                if (!NeoForgeLocalConfig.SPEC.isLoaded() || ChannelAttributes.getOrCreateAdHocChannels(connection).size()
+                        >= NeoForgeLocalConfig.INSTANCE.maxAdhocChannelLimit.getAsInt()) return;
                 NetworkRegistry.onMinecraftRegister(connection, Set.of(YSMPayload.TYPE.id()));
             }
             for (Packet<?> payload : NetworkHandler.toClientboundPackets(packet, player.getUUID())) player.connection.send(payload);

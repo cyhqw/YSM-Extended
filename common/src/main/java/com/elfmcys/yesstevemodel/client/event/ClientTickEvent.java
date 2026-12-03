@@ -36,7 +36,8 @@ public final class ClientTickEvent {
         ClientModelManager.updateModelLoadingMode();
         ClientModelManager.flushPendingModels();
         ObjectPool.cleanup();
-        refreshRate = client.getWindow().getRefreshRate();
+        var videoMode = client.getWindow().getActiveVideoMode();
+        refreshRate = videoMode == null ? 60 : Math.max(1, Math.round(videoMode.getRefreshRate()));
         if (localPlayer != null) {
             PlayerCapability.get(localPlayer).ifPresent(cap -> cap.tickAnimations());
         }

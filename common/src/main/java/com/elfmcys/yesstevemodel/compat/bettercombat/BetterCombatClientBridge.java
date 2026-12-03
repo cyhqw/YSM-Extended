@@ -2,7 +2,9 @@ package com.elfmcys.yesstevemodel.compat.bettercombat;
 
 import com.elfmcys.yesstevemodel.client.animation.molang.CtrlBinding;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.component.SwingAnimation;
 import com.elfmcys.yesstevemodel.compat.motion.OptionalMotionApi;
 
 import java.lang.reflect.InvocationHandler;
@@ -63,9 +65,9 @@ public final class BetterCombatClientBridge {
                 if (!initialized || !(args[0] instanceof LocalPlayer player) || args[1] == null) return null;
                 try {
                     boolean isOffHand = (boolean) offHand.invoke(args[1]);
-                    player.swingingArm = isOffHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-                    player.swingTime = -1;
-                    player.swinging = true;
+                    InteractionHand hand = isOffHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
+                    player.swing(hand, player.getItemInHand(hand)
+                            .getOrDefault(DataComponents.ATTACK_ANIMATION, SwingAnimation.DEFAULT), false);
                 } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
                     OptionalMotionApi.warn("Better Combat attack hand",
                             exception instanceof InvocationTargetException target ? target.getCause() : exception);

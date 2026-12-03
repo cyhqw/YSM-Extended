@@ -59,7 +59,7 @@ public final class CustomPlayerElytraLayer extends GeoLayerRenderer<CustomPlayer
             return;
         }
         // The locator already positions the wing roots in model space.
-        pose.mulPose(Axis.ZP.rotationDegrees(180));
+        pose.rotateDegrees(Axis.ZP, 180);
         Matrix4f transform = new Matrix4f(pose.last().pose());
         pose.popPose();
         HumanoidRenderState wings = new HumanoidRenderState();

@@ -35,8 +35,8 @@ public final class RenderFirstPlayerBackground {
     /** Invert the extracted camera bob in reverse matrix order, not live player fields. */
     public static void undoViewBob(PoseStack poses, float walkDistance, float bob) {
         float phase = walkDistance * Mth.PI;
-        poses.mulPose(Axis.XN.rotationDegrees(Math.abs(Mth.cos(phase - 0.2f) * bob) * 5.0f));
-        poses.mulPose(Axis.ZN.rotationDegrees(Mth.sin(phase) * bob * 3.0f));
+        poses.rotateDegrees(Axis.XN, Math.abs(Mth.cos(phase - 0.2f) * bob) * 5.0f);
+        poses.rotateDegrees(Axis.ZN, Mth.sin(phase) * bob * 3.0f);
         poses.translate(-Mth.sin(phase) * bob * 0.5f, Math.abs(Mth.cos(phase) * bob), 0.0);
     }
 }

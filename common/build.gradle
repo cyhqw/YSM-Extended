@@ -1,7 +1,6 @@
 architectury { common rootProject.enabled_platforms.split(',') }
 def sharedMixinApi = 'net.fabricmc:sponge-mixin:0.17.3+mixin.0.8.7'
-// Fabric's newer annotation API encodes Redirect/ModifyArg.at as arrays, which NeoForge's
-// bundled MixinExtras 0.5.4 cannot read. Compile shared classes against the common ABI only.
+// Keep shared injector annotations on the scalar Redirect/ModifyArg ABI for MixinExtras.
 ['compileClasspath', 'annotationProcessor'].each { configurationName ->
     configurations.named(configurationName) {
         resolutionStrategy.force sharedMixinApi
@@ -14,7 +13,7 @@ dependencies {
     compileOnly "dev.architectury:architectury:$rootProject.architectury_api_version"
     compileOnly "fuzs.forgeconfigapiport:forgeconfigapiport-common-neoforgeapi:$rootProject.forge_config_api_port_version"
     // ModConfig is supplied by FML, not the separate ModConfigSpec API artifact.
-    compileOnly('net.neoforged.fancymodloader:loader:11.0.16') { transitive false }
+    compileOnly("net.neoforged.fancymodloader:loader:$rootProject.fml_version") { transitive false }
     implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
     // Optional plugin API only; Jade is never bundled or required at runtime.

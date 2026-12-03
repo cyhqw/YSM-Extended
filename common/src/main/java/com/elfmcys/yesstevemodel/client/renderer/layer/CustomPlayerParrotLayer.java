@@ -40,7 +40,7 @@ public final class CustomPlayerParrotLayer extends GeoLayerRenderer<CustomPlayer
                 continue;
             }
             pose.translate(0, 1.5, 0);
-            pose.mulPose(Axis.ZP.rotationDegrees(180));
+            pose.rotateDegrees(Axis.ZP, 180);
             Matrix4f transform = new Matrix4f(pose.last().pose());
             pose.popPose();
             ParrotRenderState parrot = new ParrotRenderState();
@@ -55,7 +55,7 @@ public final class CustomPlayerParrotLayer extends GeoLayerRenderer<CustomPlayer
                 worldPose.pushPose();
                 worldPose.mulPose(transform);
                 nodes.submitModel(parrotModel, parrot, worldPose, texture,
-                        light, OverlayTexture.NO_OVERLAY, outline, null);
+                        light, OverlayTexture.NO_OVERLAY, outline);
                 worldPose.popPose();
             });
         }

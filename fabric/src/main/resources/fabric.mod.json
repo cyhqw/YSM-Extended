@@ -3,7 +3,7 @@
   "id": "yes_steve_model",
   "version": "${version}",
   "name": "YSM-Extended",
-  "description": "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback.",
+  "description": "Minecraft 26.3 model rendering with optional server handshake and model synchronization, and local fallback.",
   "authors": [
     "cyhqw (YSM-Extended maintainer)",
     "ModernYSM contributors",
@@ -11,7 +11,7 @@
   ],
   "contact": {
     "homepage": "https://github.com/cyhqw/YSM-Extended",
-    "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.2",
+    "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.3",
     "issues": "https://github.com/cyhqw/YSM-Extended/issues"
   },
   "license": "Apache-2.0 (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
@@ -31,10 +31,10 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "26.2",
+    "minecraft": "26.3",
     "java": ">=25",
-    "fabric-api": ">=0.161.0+26.2",
-    "architectury": ">=21.1.12 <22.0.0",
-    "forgeconfigapiport": ">=26.2.1 <26.3.0"
+    "fabric-api": ">=0.168.0+26.3",
+    "architectury": ">=22.1.7 <23.0.0",
+    "forgeconfigapiport": ">=26.3.1 <26.4.0"
   }
 }
