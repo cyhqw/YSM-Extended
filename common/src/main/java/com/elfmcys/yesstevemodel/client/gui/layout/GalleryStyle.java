@@ -4,9 +4,13 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.resources.Identifier;
 
 import java.io.Reader;
+import java.util.HashMap;
+import java.util.Map;
+
 /** Resource-pack editable geometry, palette and motion; reloaded when the menu opens. */
 public final class GalleryStyle {
     public static final Identifier RESOURCE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "gui/model_gallery.json");
@@ -80,18 +84,49 @@ public final class GalleryStyle {
         float scale = Math.min(1, Math.min(Math.max(1, width - 12) / number("width"), Math.max(1, height - 42) / number("height")));
         return new Frame(Math.round((width - number("width") * scale) / 2), Math.round((height - number("height") * scale) / 2), scale);
     }
-    public Grid grid(Frame frame) {
-        var bounds = rect("grid");
-        boolean scaleCards = frame.scale() >= number("minimumCardScale");
-        int cardWidth = scaleCards ? frame.size(number("cardWidth")) : integer("cardWidth");
-        int cardHeight = scaleCards ? frame.size(number("cardHeight")) : integer("cardHeight");
-        int columnGap = Math.round(number("columnGap") * frame.scale());
-        int rowGap = Math.round(number("rowGap") * frame.scale());
-        int columns = Math.clamp((frame.size(bounds.width()) + columnGap) / (cardWidth + columnGap), 1, integer("columns"));
-        int rows = Math.clamp((frame.size(bounds.height()) + rowGap) / (cardHeight + rowGap), 1, integer("rows"));
-        return new Grid(frame.x(bounds.x()), frame.y(bounds.y()), columns, rows, cardWidth, cardHeight, columnGap, rowGap);
+    public Layout layout(int width, int height) {
+        Frame frame = fit(width, height);
+        Map<String, ScreenRectangle> regions = new HashMap<>();
+        for (String key : json.getAsJsonObject("regions").keySet()) {
+            Rect bounds = rect(key);
+            regions.put(key, new ScreenRectangle(frame.x(bounds.x()), frame.y(bounds.y()),
+                    frame.size(bounds.width()), frame.size(bounds.height())));
+        }
+        return new Layout(frame, grid(frame, regions.get("grid")), Map.copyOf(regions));
     }
-    public record Grid(int x, int y, int columns, int rows, int cardWidth, int cardHeight, int columnGap, int rowGap) {
+
+    public Grid grid(Frame frame) {
+        Rect bounds = rect("grid");
+        return grid(frame, new ScreenRectangle(frame.x(bounds.x()), frame.y(bounds.y()),
+                frame.size(bounds.width()), frame.size(bounds.height())));
+    }
+
+    private Grid grid(Frame frame, ScreenRectangle bounds) {
+        float cardScale = Math.max(frame.scale(), Math.min(1, number("minimumCardScale")));
+        int gridWidth = bounds.width();
+        int gridHeight = bounds.height();
+        // Rounding each card and gap up can make an entire row or column stop fitting.
+        int cardWidth = Math.clamp((int) (number("cardWidth") * cardScale), 1, gridWidth);
+        int cardHeight = Math.clamp((int) (number("cardHeight") * cardScale), 1, gridHeight);
+        int columnGap = (int) (number("columnGap") * frame.scale());
+        int rowGap = (int) (number("rowGap") * frame.scale());
+        int columns = Math.min((gridWidth + columnGap) / (cardWidth + columnGap), integer("columns"));
+        int rows = Math.min((gridHeight + rowGap) / (cardHeight + rowGap), integer("rows"));
+        return new Grid(bounds.left(), bounds.top(), gridWidth, gridHeight, columns, rows, cardWidth, cardHeight, columnGap, rowGap);
+    }
+    public record Layout(Frame frame, Grid grid, Map<String, ScreenRectangle> regions) {
+        public ScreenRectangle region(String key) { return regions.get(key); }
+
+        public boolean containsBrowser(double x, double y) {
+            ScreenRectangle browser = region("browser");
+            return x >= browser.left() && x < browser.right() && y >= browser.top() && y < browser.bottom();
+        }
+    }
+
+    public record Grid(int x, int y, int width, int height, int columns, int rows,
+                       int cardWidth, int cardHeight, int columnGap, int rowGap) {
+        public int right() { return x + width; }
+        public int bottom() { return y + height; }
         public int pageSize() { return columns * rows; }
         public int cardX(int index) { return x + index % columns * (cardWidth + columnGap); }
         public int cardY(int index) { return y + index / columns * (cardHeight + rowGap); }

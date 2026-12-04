@@ -52,6 +52,7 @@ final class ModelDisableView implements AutoCloseable {
     private final Map<String, PlayerPreviewEntity> previews = new HashMap<>();
     private final Map<String, CardTextures> cardTextures = new HashMap<>();
     private final GalleryStyle style;
+    private GalleryStyle.Layout layout;
     private GalleryStyle.Frame frame;
     private Font font;
     private EditBox search;
@@ -81,7 +82,10 @@ final class ModelDisableView implements AutoCloseable {
         }
         return true;
     }
-    void init(GalleryStyle.Frame frame, GalleryStyle.Grid cardGrid) {
+    void init(GalleryStyle.Layout layout) {
+        this.layout = layout;
+        GalleryStyle.Frame frame = layout.frame();
+        GalleryStyle.Grid cardGrid = layout.grid();
         if (treeMenu != null) {
             treeMenu = null;
             owner.setFocused(null);
@@ -258,7 +262,7 @@ final class ModelDisableView implements AutoCloseable {
         if (treeMenu != null) return true;
         if (delta == 0) return false;
         if (style.rect("disableTree").contains(frame.localX(x), frame.localY(y))) selection.treeScroll += delta > 0 ? -3 : 3;
-        else if (style.rect("browser").contains(frame.localX(x), frame.localY(y))) selection.page += delta > 0 ? -1 : 1;
+        else if (layout.containsBrowser(x, y)) selection.page += delta > 0 ? -1 : 1;
         else return false;
         rebuild(); return true;
     }
