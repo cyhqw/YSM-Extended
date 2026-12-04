@@ -96,7 +96,7 @@ htmlcov/
 __pycache__/
 *.py[cod]
 
-# Quarantined or unlicensed model resources (see MODEL_LICENSES.md) ----------
+# Model resources that are not bundled ----------------------------------------
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/09_hailuo/
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/10_zhiban/
 /common/src/main/resources/assets/yes_steve_model/builtin/wine_fox/17_mini/

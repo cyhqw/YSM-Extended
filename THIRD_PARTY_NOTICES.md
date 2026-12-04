@@ -6,16 +6,10 @@ copyright notices and author credits must be retained in redistributions.
 
 ## Project lineage
 
-- Yes Steve Model (YSM): https://github.com/YesSteveModel/YesSteveModel,
-  Apache-2.0. YSM-Extended is an independent port of YSM; apart from the
-  decryptor noted below, its project code corresponds to the official
-  open-source YSM version and keeps that Apache-2.0 grant.
 - ModernYSM / OpenYSM: https://github.com/OpenYSMDev/ModernYSM, MIT.
-  OpenYSM code is itself derived from the YSM mod. Only the model decryptor
-  (`common/src/main/java/com/elfmcys/yesstevemodel/security/YsmCrypt.java`)
-  and a few other pieces absent from the official YSM source are inherited
-  from ModernYSM; the original `Copyright (c) 2026 OpenYSM` notice is
-  preserved in `LICENSES/ModernYSM-MIT.txt`.
+  YSM-Extended is an independent port based on ModernYSM; the original
+  `Copyright (c) 2026 OpenYSM` notice is preserved in
+  `LICENSES/ModernYSM-MIT.txt`.
 - YSM-Extended is an independently maintained port, not an official release of
   Minecraft, Mojang, Microsoft or the upstream YSM projects.
 
@@ -54,10 +48,8 @@ collisions with other mods. TwelveMonkeys ImageIO is shaded the same way.
 Architectury and Forge Config API Port are included as nested, replaceable JARs,
 not copied into the project's Apache-2.0 source. When distributing binaries, preserve
 their notices and provide the corresponding source for the exact versions under
-the applicable LGPL/MPL terms; links here are not a substitute for those duties.
-Forge Config API Port's asset notice reserves rights separately from its code;
-confirm upstream permission for redistributing those assets with the nested JAR,
-or ship the dependency separately rather than assuming MPL covers its artwork.
+the applicable LGPL/MPL terms.
+Forge Config API Port's asset notice reserves rights separately from its code.
 
 ## Image codecs
 
@@ -80,9 +72,8 @@ Linux ARM64 and other architectures are not included in this pinned artifact.
 See `MODEL_LICENSES.md` and every model's `LICENSE` / `LICENSE.txt`,
 `ATTRIBUTION.md`, and `ysm.json`. Default models use CC0-1.0
 (`LICENSES/CC0-1.0.txt`). Included wine-fox models use CC-BY-NC-SA-4.0
-(`LICENSES/CC-BY-NC-SA-4.0.txt`). Reserved-rights models are excluded. Model
-licenses do not apply to unrelated code, and the Apache-2.0 code license does
-not apply to model artwork.
+(`LICENSES/CC-BY-NC-SA-4.0.txt`). Model licenses do not apply to unrelated
+code, and the Apache-2.0 code license does not apply to model artwork.
 
 All files in `LICENSES/`, this notice, the model license index and model-local
 notices are included in the platform JARs. Runtime dependencies supplied by the

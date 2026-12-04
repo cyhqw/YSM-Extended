@@ -43,7 +43,4 @@ YSM-Extended modification: repaired the transition from the manual facial-expres
 }
 ```
 
-YSM-Extended changes (2026-11-08): added license/attribution files; removed
-unverified recordings and animation/controller sound-effect events where present.
-Inherited earlier local changes have not been reconstructed.
 This model is not relicensed under MIT.

@@ -9,8 +9,6 @@
   "gui.yes_steve_model.config.default_ui_mode.desc": "選擇設定、動作預覽與模型資訊面板要置中顯示，還是填滿遊戲視窗。",
   "gui.yes_steve_model.config.default_ui_mode.windowed": "視窗",
   "gui.yes_steve_model.config.default_ui_mode.fullscreen": "全螢幕",
-  "gui.yes_steve_model.config.on_demand_model_transfer": "按需傳輸模型",
-  "gui.yes_steve_model.config.on_demand_model_transfer.desc": "開啟後，在用到伺服器模型時才下載。關閉時，同步期間會下載所有缺少且未停用的模型。下次同步生效。",
   "gui.yes_steve_model.config.blur_gui": "介面背景模糊",
   "gui.yes_steve_model.config.blur_gui.desc": "模糊半透明面板後方的遊戲畫面。關閉後背景保持清晰。",
   "gui.yes_steve_model.config.model_blacklist": "模型停用",

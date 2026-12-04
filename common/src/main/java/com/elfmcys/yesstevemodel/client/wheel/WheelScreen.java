@@ -2,7 +2,6 @@ package com.elfmcys.yesstevemodel.client.wheel;
 
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.event.AnimationLockEvent;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -97,7 +96,7 @@ final class WheelScreen extends Screen {
     }
     private void drawWheel(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, float opacity) {
         int centerX = layout.x(), centerY = layout.y(), selected = panel != null ? panel.sourceSlot : gearFocus >= 0 ? gearFocus : layout.sector(mouseX, mouseY);
-        float progress = GeneralConfig.WHEEL_REDUCE_MOTION.get() ? 1 : (float)Math.clamp((System.nanoTime() - opened) / 140_000_000d, 0, 1);
+        float progress = (float)Math.clamp((System.nanoTime() - opened) / 140_000_000d, 0, 1);
         float radius = layout.radius() * (1 - .10f * (1-progress)*(1-progress));
         double heading = panel != null || gearFocus >= 0 ? (selected + .5) * WheelLayout.ANGLE : Math.atan2(mouseY - centerY, mouseX - centerX);
         boolean focus = panel == null && (layout.inHub(mouseX, mouseY) || !quick && lock.isFocused() && minecraft.getLastInputType().isKeyboard());

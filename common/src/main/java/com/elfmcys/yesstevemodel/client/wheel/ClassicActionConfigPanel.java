@@ -6,7 +6,6 @@ import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.gui.button.AnimationSlider;
 import com.elfmcys.yesstevemodel.client.gui.button.ConfigCheckBox;
 import com.elfmcys.yesstevemodel.client.gui.custom.configs.*;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
@@ -185,13 +184,12 @@ final class ClassicActionConfigPanel {
         int next = Math.clamp(scroll + delta, 0, Math.max(0, rows.size() - layout.rows()));
         if (next != scroll) { scroll = next; owner.attachPanel(); }
     }
-    private static boolean reduced() { return GeneralConfig.WHEEL_REDUCE_MOTION.get(); }
-    float progress() { return (float)motion.value(System.nanoTime(), reduced()); }
+    float progress() { return (float)motion.value(System.nanoTime()); }
     boolean overlaps() { return layout.overlapsWheel(); }
     boolean closing() { return motion.closing(); }
-    void close() { flush(); motion.toward(false, System.nanoTime(), reduced()); owner.setDragging(false); }
+    void close() { flush(); motion.toward(false, System.nanoTime()); owner.setDragging(false); }
     void reopen() {
-        motion.toward(true, System.nanoTime(), reduced());
+        motion.toward(true, System.nanoTime());
         if (needsRead) { needsRead = false; readValues(); }
     }
     boolean contains(double mouseX, double mouseY) {

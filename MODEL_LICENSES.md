@@ -5,13 +5,10 @@ own upstream license and author metadata in `ysm.json`. Attribution is also
 recorded beside the model. This index covers every model shipped in this tree.
 Full license texts: `LICENSES/CC0-1.0.txt` and `LICENSES/CC-BY-NC-SA-4.0.txt`.
 
-Source collection: https://github.com/OpenYSMDev/ModernYSM (inherited local snapshot).
+Source collection: https://github.com/OpenYSMDev/ModernYSM.
 Original model links and author contacts remain in each `ysm.json`.
 
-YSM-Extended changes (2026-11-08): unverified recordings and sound-effect events
-were removed; license and attribution files were added. Earlier local changes
-may be present in this inherited snapshot; it is not represented as an unchanged
-upstream release. CC BY-NC-SA model adaptations remain CC BY-NC-SA 4.0.
+CC BY-NC-SA model adaptations are licensed under CC BY-NC-SA 4.0.
 
 | Model path (under `common/src/main/resources/assets/yes_steve_model/builtin/`) | License | Credited authors |
 | --- | --- | --- |
@@ -39,15 +36,6 @@ upstream release. CC BY-NC-SA model adaptations remain CC BY-NC-SA 4.0.
 | `wine_fox/20_survivor` | CC-BY-NC-SA-4.0 | 玫间霂绒 |
 | `wine_fox/21_saint` | CC-BY-NC-SA-4.0 | 星海境, 缇可拉 |
 | `wine_fox/22_elf` | CC-BY-NC-SA-4.0 | 星海境, 缇可拉 |
-
-## Excluded resources
-
-These models declare `All Rights Reserved` and are not distributed:
-`wine_fox/09_hailuo`, `wine_fox/10_zhiban`, `wine_fox/17_mini`.
-
-Model recordings lacking separate redistribution evidence are not distributed.
-The maintainer retains the excluded originals outside the repository. Do not
-restore them without documented permission covering the intended distribution.
 
 The wine-fox models have a noncommercial/share-alike restriction. This is a
 mixed-license repository; the Apache-2.0 code license does not cover these

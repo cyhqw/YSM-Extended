@@ -25,15 +25,15 @@ record ConfigPopupLayout(int left, int top, int width, int header, int rows, int
         private long start;
         private boolean opening;
         Motion(long now) { start = now; opening = true; }
-        double value(long now, boolean reduced) {
+        double value(long now) {
             double target = opening ? 1 : 0;
-            if (from == target || reduced) return target;
+            if (from == target) return target;
             double time = Math.clamp((now - start) / ((opening ? 160e6 : 120e6) * Math.abs(target - from)), 0, 1);
             return target + (from - target) * Math.pow(1 - time, 3);
         }
-        void toward(boolean open, long now, boolean reduced) {
+        void toward(boolean open, long now) {
             if (open == opening) return;
-            from = value(now, reduced); start = now; opening = open;
+            from = value(now); start = now; opening = open;
         }
         boolean closing() { return !opening; }
     }

@@ -1,13 +1,9 @@
 YSM-Extended
 Copyright 2026 cyhqw and YSM-Extended contributors
 
-This product is a port of Yes Steve Model
-(https://github.com/YesSteveModel/YesSteveModel), Copyright 2023-2026
-YesSteveModel contributors, licensed under the Apache License 2.0.
-
-The model decryptor is inherited from ModernYSM / OpenYSM
-(https://github.com/OpenYSMDev/ModernYSM), Copyright (c) 2026 OpenYSM, and
-remains available under the MIT License; see LICENSES/ModernYSM-MIT.txt.
+This product is based on ModernYSM / OpenYSM
+(https://github.com/OpenYSMDev/ModernYSM), Copyright (c) 2026 OpenYSM,
+licensed under the MIT License; see LICENSES/ModernYSM-MIT.txt.
 
 Bundled third-party components and model assets keep their own licenses.
 See THIRD_PARTY_NOTICES.md, MODEL_LICENSES.md and LICENSES/.
