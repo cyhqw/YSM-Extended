@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "YSM-Extended"
 displayURL = "https://github.com/cyhqw/YSM-Extended"
 logoFile = "icon.png"
-authors = "YSM Development Team, cyhqw(YSM-E maintainer)"
+authors = "YSM Development Team, ModernYSM Contributors, cyhqw(YSM-E maintainer)"
 description = "A mod based on GeckoLib that modifies the player model"
 
 [features.yes_steve_model]

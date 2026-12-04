@@ -12,8 +12,7 @@ relocated into YSM-Extended's Apache-2.0 code:
 Our adapter corrects the pinned reader's alpha channel layout through public
 Raster APIs: the JNI produces BGRA, while the reader describes it as ABGR.
 The dependency itself is unmodified. Alpha and RGB are covered by independent
-libavif reference fixtures; do not remove this correction without retesting
-when updating the reader.
+libavif reference fixtures.
 
 ## Corresponding source
 
@@ -35,8 +34,7 @@ Gradle wrapper/build scripts and the upstream prebuilt native libraries.
 Native rebuilds require the toolchain/SDK described by the relevant
 `native/toolchains/*.cmake`; `native/build.gradle.kts` defines each setup/build
 task and `:jdk:jar` packages the JNI resources. Supply the corresponding source
-and build materials alongside distributed binaries; links alone are not a
-substitute for the LGPL's distribution obligations.
+and build materials alongside distributed binaries.
 
 ## Replacement / relinking
 
@@ -56,4 +54,4 @@ or signature controlled by YSM-Extended is needed to install a rebuilt mod JAR.
 The pinned JAR contains Windows x86-64/ARM64, macOS x86-64/ARM64 and Linux
 x86-64 binaries. It does not contain Linux ARM64 or 32-bit binaries. JNI is
 loaded from a temporary file by the reader; Java must be permitted to load
-native libraries. Only Windows x86-64 is exercised by the local codec tests.
+native libraries.
