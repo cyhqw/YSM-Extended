@@ -6,16 +6,10 @@ copyright notices and author credits must be retained in redistributions.
 
 ## Project lineage
 
-- Yes Steve Model (YSM): https://github.com/YesSteveModel/YesSteveModel,
-  Apache-2.0. YSM-Extended is an independent port of YSM; apart from the
-  decryptor noted below, its project code corresponds to the official
-  open-source YSM version and keeps that Apache-2.0 grant.
 - ModernYSM / OpenYSM: https://github.com/OpenYSMDev/ModernYSM, MIT.
-  OpenYSM code is itself derived from the YSM mod. Only the model decryptor
-  (`common/src/main/java/com/elfmcys/yesstevemodel/security/YsmCrypt.java`)
-  and a few other pieces absent from the official YSM source are inherited
-  from ModernYSM; the original `Copyright (c) 2026 OpenYSM` notice is
-  preserved in `LICENSES/ModernYSM-MIT.txt`.
+  YSM-Extended is an independent port based on ModernYSM; the original
+  `Copyright (c) 2026 OpenYSM` notice is preserved in
+  `LICENSES/ModernYSM-MIT.txt`.
 - YSM-Extended is an independently maintained port, not an official release of
   Minecraft, Mojang, Microsoft or the upstream YSM projects.
 

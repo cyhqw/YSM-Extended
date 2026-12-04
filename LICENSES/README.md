@@ -8,7 +8,7 @@ narrative notice, and this file is the file-by-file index.
 | File | Component | License | Where it is used |
 | --- | --- | --- | --- |
 | `Apache-2.0.txt` | Shared Apache-2.0 text | Apache-2.0 | Referenced by the VorbisJava and Aircompressor notices |
-| `ModernYSM-MIT.txt` | ModernYSM / OpenYSM code (model decryptor and a few pieces absent from official YSM) | MIT | Original upstream notice for code inherited from ModernYSM |
+| `ModernYSM-MIT.txt` | ModernYSM / OpenYSM code | MIT | Original upstream notice for code inherited from ModernYSM |
 | `AhoCorasick-LICENSE.txt` | Aho-Corasick 0.4.0 | Apache-2.0 | Runtime dependency of TinyPinyin; shaded to `internal.ahocorasick` |
 | `TinyPinyin-LICENSE.txt` | TinyPinyin 2.0.3 | Apache-2.0 | `common/src/main/java/com/elfmcys/yesstevemodel/pinyin/`; shaded to `internal.tinypinyin` |
 | `Aircompressor-NOTICE.md` | Airlift aircompressor-derived Zstd | Apache-2.0 | Vendored under `common/src/main/java/com/elfmcys/yesstevemodel/zstd/` |

@@ -1,8 +1,7 @@
 # YSM-Extended
 
-**Minecraft 26.2** 的 [Yes steve model模组](https://modrinth.com/mod/yes-steve-model) 移植，支持 **Fabric / NeoForge**。
-本项目基于 [Yes Steve Model](https://github.com/YesSteveModel/YesSteveModel)。
-模型解析参考 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 。
+**Minecraft 26.2** 的 YSM 模组移植，支持 **Fabric / NeoForge**。
+本项目基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护。
 
 **当前为开发版本，不保证稳定性。** 依赖的许可和对应源码要求见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
