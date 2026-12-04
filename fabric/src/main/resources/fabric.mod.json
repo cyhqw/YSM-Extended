@@ -15,6 +15,7 @@
     "issues": "https://github.com/cyhqw/YSM-Extended/issues"
   },
   "license": "MIT (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
+  "icon": "icon.png",
   "environment": "*",
   "entrypoints": {
     "jade": ["com.elfmcys.yesstevemodel.compat.jade.JadeModelPlugin"],
