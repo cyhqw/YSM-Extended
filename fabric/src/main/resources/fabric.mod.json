@@ -3,11 +3,10 @@
   "id": "yes_steve_model",
   "version": "${version}",
   "name": "YSM-Extended",
-  "description": "Minecraft 26.2 model rendering with optional server handshake and model synchronization, and local fallback.",
+  "description": "A mod based on GeckoLib that modifies the player model",
   "authors": [
-    "cyhqw (YSM-Extended maintainer)",
-    "ModernYSM contributors",
-    "Tianjin Accessible Care Innovation Development Co., Ltd."
+    "YSM Development Team",
+    "cyhqw(YSM-E maintainer)"
   ],
   "contact": {
     "homepage": "https://github.com/cyhqw/YSM-Extended",
@@ -15,6 +14,7 @@
     "issues": "https://github.com/cyhqw/YSM-Extended/issues"
   },
   "license": "Apache-2.0 (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
+  "icon": "icon.png",
   "environment": "*",
   "entrypoints": {
     "jade": ["com.elfmcys.yesstevemodel.compat.jade.JadeModelPlugin"],
