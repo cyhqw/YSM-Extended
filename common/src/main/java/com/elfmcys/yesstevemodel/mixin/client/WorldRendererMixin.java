@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.mixin.client;
 
 import com.elfmcys.yesstevemodel.client.entity.EntityRenderCache;
+import com.elfmcys.yesstevemodel.client.renderer.VanillaPlayerRendererAccess;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Camera;

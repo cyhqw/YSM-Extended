@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.client.event.ReplacePlayerRenderEvent;
 import com.elfmcys.yesstevemodel.client.renderer.CustomProjectileRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomVehicleRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
+import com.elfmcys.yesstevemodel.client.renderer.VanillaPlayerRendererAccess;
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmRenderState;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
