@@ -180,16 +180,20 @@ public class ModelButton extends Button {
         Font font = minecraft.font;
         int x = getX();
         int y = getY();
+        int previewHeight = Math.max(1, this.height - 20);
         guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
 
             guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
-            drawPending(guiGraphics, font, targetModelId, x, y, width, height - 20, transferMotion);
+            drawPending(guiGraphics, font, targetModelId, x, y, width, previewHeight, transferMotion);
         } else {
-            guiGraphics.enableScissor(x, y, x + this.width, y + this.height - 20);
-            ModelPreviewRenderer.renderLivingEntityPreview(guiGraphics, x + (this.width / 2.0f), y + (this.height / 2.0f) + 20.0f, 30.0f, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), this.modelIdHolder, RendererManager.getPlayerRenderer(), this.disablePreviewRotation, true);
+            float previewScale = 30.0f * Math.min(1.0f, Math.min(this.width / 52.0f, previewHeight / 70.0f));
+            guiGraphics.enableScissor(x, y, x + this.width, y + previewHeight);
+            ModelPreviewRenderer.renderLivingEntityPreview(guiGraphics, x + this.width / 2.0f, y + previewHeight - previewScale / 6.0f,
+                    previewScale, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), this.modelIdHolder,
+                    RendererManager.getPlayerRenderer(), this.disablePreviewRotation, true);
             guiGraphics.disableScissor();
         }
         guiGraphics.nextStratum();

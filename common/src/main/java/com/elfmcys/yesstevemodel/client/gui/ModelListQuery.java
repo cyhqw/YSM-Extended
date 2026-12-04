@@ -17,7 +17,6 @@ import java.util.Map;
 import java.util.Set;
 
 final class ModelListQuery {
-    static final int PAGE_SIZE = 10;
     private static final String AUTHOR_SEARCH_PREFIX = "@";
     private static final String TAG_SEARCH_PREFIX = "#";
 
@@ -32,14 +31,10 @@ final class ModelListQuery {
         }
     }
 
-    record PlayerAccess(boolean present, boolean localOnly, Set<String> authorizedModels, Set<String> starredModels) {
+    record PlayerAccess(boolean localOnly, Set<String> authorizedModels, Set<String> starredModels) {
         PlayerAccess {
             authorizedModels = Set.copyOf(authorizedModels);
             starredModels = Set.copyOf(starredModels);
-        }
-
-        static PlayerAccess unavailable() {
-            return new PlayerAccess(false, false, Set.of(), Set.of());
         }
 
         private boolean isLocked(String id, ModelAssembly model) {
@@ -55,62 +50,52 @@ final class ModelListQuery {
     record PackEntry(String id, ModelPackData pack) implements Entry {}
     record Page(int index, int maxPage, List<Entry> entries) {}
 
-    record Result(Map<String, ModelPackData> packCatalog, List<Entry> entries) {
-        Result {
-            packCatalog = Collections.unmodifiableMap(new LinkedHashMap<>(packCatalog));
-            entries = List.copyOf(entries);
-        }
-
-        Page page(int requestedPage) {
-            return page(requestedPage, PAGE_SIZE);
-        }
-
-        Page page(int requestedPage, int pageSize) {
-            if (pageSize < 1) throw new IllegalArgumentException("Page size must be positive");
-            int maxPage = Math.max(0, (entries.size() - 1) / pageSize);
-            int index = requestedPage > maxPage || requestedPage < 0 ? 0 : requestedPage;
-            int start = index * pageSize;
-            return new Page(index, maxPage, entries.subList(start, Math.min(start + pageSize, entries.size())));
-        }
-    }
-
-    static Result query(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs,
-                        Filters filters, PlayerAccess access) {
-        return query(models, packs, filters, access, Set.of());
-    }
-
-    static Result query(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs,
-                        Filters filters, PlayerAccess access, Set<String> disabledModels) {
-        if (!access.present()) return new Result(packs, List.of());
-
-        Map<String, ModelPackData> packCatalog = new LinkedHashMap<>(packs);
-        List<Entry> packEntries = new ArrayList<>();
-        if (filters.category() == Category.ALL) {
+    record Catalog(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs, Set<String> disabledModels) {
+        Catalog {
+            models = Collections.unmodifiableMap(new LinkedHashMap<>(models));
+            Map<String, ModelPackData> folders = new LinkedHashMap<>(packs);
             for (String id : models.keySet()) {
-                ensurePackHierarchy(FileTypeUtil.splitFileNameAndParentDir(id).right(), packCatalog);
+                ensurePackHierarchy(FileTypeUtil.splitFileNameAndParentDir(id).right(), folders);
             }
-            packCatalog.forEach((path, pack) -> {
-                if (disabledModels.stream().anyMatch(id -> id.startsWith(path))
-                        && models.keySet().stream().noneMatch(id -> id.startsWith(path))) return;
+            packs = Collections.unmodifiableMap(folders);
+            disabledModels = Set.copyOf(disabledModels);
+        }
+    }
+
+    static Page page(List<Entry> entries, int requestedPage, int capacity) {
+        if (capacity < 1) throw new IllegalArgumentException("Page size must be positive");
+        int maxPage = Math.max(0, (entries.size() - 1) / capacity);
+        int index = requestedPage > maxPage || requestedPage < 0 ? 0 : requestedPage;
+        int start = index * capacity;
+        return new Page(index, maxPage, entries.subList(start, Math.min(start + capacity, entries.size())));
+    }
+
+    static List<Entry> query(Catalog catalog, Filters filters, PlayerAccess access) {
+        List<Entry> entries = new ArrayList<>();
+        if (filters.category() == Category.ALL) {
+            catalog.packs().forEach((path, pack) -> {
+                if (catalog.disabledModels().stream().anyMatch(id -> id.startsWith(path))
+                        && catalog.models().keySet().stream().noneMatch(id -> id.startsWith(path))) return;
                 if (withinPath(path, filters.path()) && matchesPack(path, pack, filters)) {
-                    packEntries.add(new PackEntry(path, pack));
+                    entries.add(new PackEntry(path, pack));
                 }
             });
         }
 
-        List<Entry> modelEntries = new ArrayList<>();
-        models.forEach((id, model) -> {
+        catalog.models().forEach((id, model) -> {
             if (filters.category() == Category.ALL && !withinPath(id, filters.path())) return;
             if (filters.category() == Category.AUTH && access.isLocked(id, model)) return;
             if (filters.category() == Category.STAR && !access.starredModels().contains(id)) return;
             if (matchesModel(id, model, filters)) {
-                modelEntries.add(new ModelEntry(id, model, access.isLocked(id, model)));
+                entries.add(new ModelEntry(id, model, access.isLocked(id, model)));
             }
         });
-        packEntries.sort(Comparator.comparing(Entry::id));
-        modelEntries.sort(Comparator.comparing(Entry::id));
-        packEntries.addAll(modelEntries);
-        return new Result(packCatalog, packEntries);
+        boolean browsingRoot = filters.category() == Category.ALL && filters.path().isEmpty() && filters.search().isBlank();
+        entries.sort(Comparator.<Entry>comparingInt(entry -> {
+            if (browsingRoot && "default".equals(entry.id())) return 0;
+            return entry instanceof PackEntry ? 1 : 2;
+        }).thenComparing(Entry::id));
+        return List.copyOf(entries);
     }
 
     private static boolean withinPath(String id, String path) {

@@ -22,29 +22,32 @@ import java.util.List;
 
 public class PackIconButton extends Button {
 
-    private static final Identifier default_pack_icon = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/default_pack_icon.png");
+    private static final Identifier DEFAULT_PACK_ICON = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/default_pack_icon.png");
 
     private final ModelPackData packData;
+    private final Identifier uploadedIcon;
+    private final Identifier fallbackIcon;
 
     public PackIconButton(int x, int y, int width, int height, ModelPackData packData, OnPress onPress) {
         super(x, y, width, height, Component.literal(ModelMetadataPresenter.getLocalizedString(packData, "name", packData.getName())), onPress, DEFAULT_NARRATION);
         this.packData = packData;
+        this.uploadedIcon = FileTypeUtil.getPackIconLocation(packData.getPath());
+        Identifier builtinIcon = Identifier.tryBuild(YesSteveModel.MOD_ID, "builtin/" + packData.getPath() + "ysm-pack.png");
+        fallbackIcon = builtinIcon != null && Minecraft.getInstance().getResourceManager().getResource(builtinIcon).isPresent()
+                ? builtinIcon : DEFAULT_PACK_ICON;
     }
 
+    @Override
     public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -6598176, -6598176);
-        Identifier location = FileTypeUtil.getPackIconLocation(this.packData.getPath());
-        if (!UploadManager.isNamedTextureReady(location)) {
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, default_pack_icon, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
-        } else {
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
-        }
-        List listSplit = font.split(getMessage(), Math.max(1, this.width - 7));
+        Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, icon, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+        List<FormattedCharSequence> listSplit = font.split(getMessage(), Math.max(1, this.width - 7));
         if (listSplit.size() > 1) {
-            drawCenteredString(guiGraphics, font, (FormattedCharSequence) listSplit.get(0), getX() + (this.width / 2), (getY() + this.height) - 19, 0xFF555555);
-            drawCenteredString(guiGraphics, font, (FormattedCharSequence) listSplit.get(1), getX() + (this.width / 2), (getY() + this.height) - 10, 0xFF555555);
+            drawCenteredString(guiGraphics, font, listSplit.get(0), getX() + (this.width / 2), (getY() + this.height) - 19, 0xFF555555);
+            drawCenteredString(guiGraphics, font, listSplit.get(1), getX() + (this.width / 2), (getY() + this.height) - 10, 0xFF555555);
         } else {
             drawCenteredString(guiGraphics, font, getMessage(), getX() + (this.width / 2), (getY() + this.height) - 15, 0xFF555555);
         }
