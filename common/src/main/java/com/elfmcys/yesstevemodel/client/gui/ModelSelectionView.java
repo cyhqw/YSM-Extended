@@ -45,6 +45,7 @@ final class ModelSelectionView {
     private final ModelSelectionCards cards;
     private final List<AbstractWidget> controls = new ArrayList<>();
     private final Set<String> hiddenModels;
+    private final ModelSyncProgressBar syncProgressBar = new ModelSyncProgressBar();
     private Category category = Category.ALL;
     private GalleryStyle style;
     private GalleryStyle.Layout layout;
@@ -444,21 +445,25 @@ final class ModelSelectionView {
 
     private void renderSyncStatus(GuiGraphicsExtractor guiGraphics) {
         var transfer = ClientModelManager.currentTransfer();
-        if (transfer != null) {
+        var state = ClientModelManager.getSyncStatus().getCurrentState();
+        var progress = ClientModelManager.remoteSyncProgress();
+        if (transfer != null || state == ClientModelManager.SyncState.SYNCING && progress.totalModels() > 0) {
             int right = uiX("syncStatus") + uiWidth("syncStatus");
             int left = Math.max(uiX("syncStatus"), uiX("next") + uiWidth("next") + 3);
             int top = uiY("syncStatus");
             if (right > left) {
-                String label = this.font.plainSubstrByWidth(ModelTransferIndicator.compactLabel(transfer), right - left);
+                String label = transfer != null ? ModelTransferIndicator.compactLabel(transfer)
+                        : progress.syncedModels() + "/" + progress.totalModels();
+                label = this.font.plainSubstrByWidth(label, right - left);
                 guiGraphics.text(this.font, label, right - this.font.width(label), top, style.color("text"));
-                ModelTransferIndicator.drawRail(guiGraphics, left, top + this.font.lineHeight + 1, right - left,
-                        transfer, style.motionEnabled());
+                syncProgressBar.render(guiGraphics, left, top + this.font.lineHeight + 1, right - left, 3,
+                        progress, transfer, state == ClientModelManager.SyncState.IDLE, style.motionEnabled());
             }
             return;
         }
+        syncProgressBar.reset();
         MutableComponent mutableComponentLiteral;
-        ClientModelManager.SyncStatus currentState = ClientModelManager.getSyncStatus();
-        switch (currentState.getCurrentState()) {
+        switch (state) {
             case WAITING:
                 mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.waiting");
                 break;
@@ -469,13 +474,8 @@ final class ModelSelectionView {
                 mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.preparing");
                 break;
             case SYNCING:
-                if (currentState.getSyncedModels() == 0) {
-                    mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.syncing");
-                    break;
-                } else {
-                    mutableComponentLiteral = Component.literal(String.format("%s/%s", currentState.getSyncedModels(), currentState.getTotalModels()));
-                    break;
-                }
+                mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.syncing");
+                break;
             default:
                 return;
         }

@@ -34,7 +34,7 @@ import java.util.*;
 /** A mode of PlayerModelScreen, sharing its lifetime and navigation, never a separate Screen. */
 final class ModelDisableView implements AutoCloseable {
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
-    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}, {80, 0}};
+    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}};
     private static final int[] CHECK_ICON = {192, 0};
     private static final Component WATERMARK_BRAND = Component.literal("YSME");
     private static final int WATERMARK_ROW_STEP = 16;
@@ -151,11 +151,17 @@ final class ModelDisableView implements AutoCloseable {
             if (icon == 1) button.active = !selection.selected.isEmpty();
             add(button);
         }
-        var folderButton = style.rect("folder");
-        ActionButton up = button(folderButton.x(), folderButton.y(), folderButton.width(), folderButton.height(),
-                Component.translatable("gui.yes_steve_model.config.model_blacklist.parent"),
-                () -> navigate(selection.current().parent()), false);
-        up.icon = 4; up.active = !selection.current().equals(Branch.ALL);
+        Checkbox disabledOnly = Checkbox.builder(text("show_disabled_only"), font)
+                .pos(cardGrid.x(), Math.max(1, layout.region("showId").top()))
+                .maxWidth(cardGrid.width())
+                .selected(selection.showDisabledOnly)
+                .onValueChange((checkbox, checked) -> {
+                    selection.showDisabledOnly = checked;
+                    selection.page = 0;
+                    rebuild();
+                }).build();
+        disabledOnly.setX(cardGrid.right() - disabledOnly.getWidth());
+        add(disabledOnly);
         pageSize = cardGrid.pageSize();
         var visible = selection.page(pageSize);
         Set<String> visibleIds = new HashSet<>();

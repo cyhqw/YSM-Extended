@@ -28,6 +28,7 @@ final class GallerySelection {
     final Set<String> selected = new LinkedHashSet<>();
     private Branch current = Branch.ALL;
     String search = "";
+    boolean showDisabledOnly;
     int page, treeScroll;
 
     void replace(Collection<Model> entries) {
@@ -52,6 +53,7 @@ final class GallerySelection {
         String query = search.toLowerCase(Locale.ROOT);
         return models.values().stream().filter(model ->
                 current.contains(model.source, model.id)
+                        && (!showDisabledOnly || model.disabled)
                         && (query.isEmpty() || PinyinMatcher.contains(model.id, query) || PinyinMatcher.contains(model.name, query))).toList();
     }
     List<Model> page(int size) {

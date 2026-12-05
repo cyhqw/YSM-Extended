@@ -5,13 +5,11 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.util.Util;
 import org.jetbrains.annotations.Nullable;
 
 public final class ModelTransferIndicator {
     private static final int MINT = 0xFF86EEE5;
     private static final int MUTED = 0xFFB2C0C7;
-    private static final int RAIL = 0xFF35484E;
 
     private ModelTransferIndicator() {}
 
@@ -62,22 +60,5 @@ public final class ModelTransferIndicator {
     static String compactLabel(@Nullable ModelTransferProgress transfer) {
         return transfer != null && transfer.stage() == ModelTransferProgress.Stage.RECEIVING
                 ? transfer.percent() + "%" : status(transfer).getString();
-    }
-
-    static void drawRail(GuiGraphicsExtractor graphics, int left, int railY, int railWidth,
-                         ModelTransferProgress transfer, boolean motion) {
-        if (railWidth <= 0) return;
-        graphics.fill(left, railY, left + railWidth, railY + 3, RAIL);
-        int filled = Math.round(railWidth * transfer.fraction());
-        if (filled > 0) {
-            graphics.fill(left, railY, left + filled, railY + 3, 0xFF42BFB9);
-            graphics.fill(left + filled - 1, railY, left + filled, railY + 3, MINT);
-            if (motion && transfer.stage() == ModelTransferProgress.Stage.RECEIVING && filled > 3) {
-                int packet = (int) (Util.getMillis() % 1200 * filled / 1200);
-                graphics.fill(left + packet, railY, left + Math.min(packet + 3, filled), railY + 3, MINT);
-            }
-        }
-        for (int notch = 5; notch < railWidth; notch += 6)
-            graphics.fill(left + notch, railY + 1, left + notch + 1, railY + 3, 0xFF172B30);
     }
 }

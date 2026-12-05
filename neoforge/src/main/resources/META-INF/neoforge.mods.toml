@@ -23,7 +23,7 @@ config = "yes_steve_model_neoforge.mixins.json"
 [[dependencies.yes_steve_model]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.3.0.119,26.4)"
+versionRange = "[26.3.0.76,26.4)"
 ordering = "NONE"
 side = "BOTH"
 

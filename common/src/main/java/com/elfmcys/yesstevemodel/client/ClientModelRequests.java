@@ -145,6 +145,11 @@ final class ClientModelRequests {
         return request == null ? null : request.priority;
     }
 
+    long startedNanos(String id) {
+        Request request = requests.get(id);
+        return request != null && request.current() && !failed(id, request.source) ? request.started : 0L;
+    }
+
     ModelCatalogEntry.State state(String id) {
         Source source = sources.get(id);
         if (source != null && failed(id, source)) return ModelCatalogEntry.State.FAILED;
@@ -219,12 +224,11 @@ final class ClientModelRequests {
         if (model.request() != null) requests.remove(model.modelId(), model.request());
     }
 
-    ClientModelResidency.Revision revision(PendingModel model) {
+    @Nullable String revision(PendingModel model) {
         Source source = model.source() != null ? model.source() : sources.get(model.modelId());
         if (source == null) return null;
         Request request = model.request();
-        String revision = request != null && request.resolved != null ? request.resolved.revision() : source.revision();
-        return new ClientModelResidency.Revision(revision, source.alwaysLazy());
+        return request != null && request.resolved != null ? request.resolved.revision() : source.revision();
     }
 
     private void queueMetadata(Request request, ResolvedSource resolved) {

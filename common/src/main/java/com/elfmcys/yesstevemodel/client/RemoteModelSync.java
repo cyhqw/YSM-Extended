@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.client.ClientModelManager.RemoteSyncProgress;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
@@ -43,6 +44,7 @@ final class RemoteModelSync {
     private static final long INDEX_INTERVAL = TimeUnit.SECONDS.toNanos(2);
     private static final int BATCH_SIZE = 32;
     private static final long QUEUE_LIMIT = Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 16);
+    private static final RemoteSyncProgress EMPTY_PROGRESS = new RemoteSyncProgress(-1L, 0, 0, 0.0);
     private static final AtomicLong queuedBytes = new AtomicLong();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ThreadPoolExecutor IO = new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS,
@@ -71,6 +73,10 @@ final class RemoteModelSync {
             if (first == null || transfer.stage() == ModelTransferProgress.Stage.PROCESSING) first = transfer;
         }
         return first;
+    }
+    static RemoteSyncProgress syncProgress() {
+        Job job = active;
+        return job != null && job.current() ? job.catalogProgress : EMPTY_PROGRESS;
     }
     static void requestModel(String id) {
         Job job = active;
@@ -200,7 +206,7 @@ final class RemoteModelSync {
         volatile Thread runner;
         long session, catalogVersion;
         volatile int step = 1;
-        int pending;
+        volatile RemoteSyncProgress catalogProgress = EMPTY_PROGRESS;
         int unsavedModels;
         long lastInstallation, lastIndexSave;
         byte[] key, responseKey, serverKey, clientKey;
@@ -301,6 +307,7 @@ final class RemoteModelSync {
             });
             session = started.get();
             check();
+            catalogProgress = new RemoteSyncProgress(session, 0, 0, 0.0);
         }
 
         void readCatalog(YSMByteBuf buffer) throws Exception {
@@ -320,7 +327,7 @@ final class RemoteModelSync {
             String address = integratedWorld != null ? integratedWorld : server == null ? String.valueOf(connection.getRemoteAddress()) : server.ip;
             namespace = RemoteModelIndex.namespace(address, directoryId, serverKey);
             index = new RemoteModelIndex(LocalModelRepository.CACHE_INTERNAL, namespace);
-            int count = boundedCount(buffer, "model"); pending = count; models.clear();
+            int count = boundedCount(buffer, "model"); models.clear();
             setProgress("Catalog: reading model entries (" + count + ")");
             pendingInstallations.clear(); unsavedModels = 0;
             lastInstallation = lastIndexSave = System.nanoTime();
@@ -330,7 +337,7 @@ final class RemoteModelSync {
                 String id = entry.id();
                 setProgress("Catalog: reading model entry " + (i + 1) + "/" + count, id, "Java");
                 if (!ids.add(id)) throw new IllegalArgumentException("Duplicate remote model ID");
-                if ("default".equals(id)) { pending--; defaults++; continue; }
+                if ("default".equals(id)) { defaults++; continue; }
                 RemoteModel model = new RemoteModel(entry.hash(), entry.legacyFingerprint(), id, entry.authorized(), entry.format());
                 RemoteModel existing = models.putIfAbsent(entry.hash(), model);
                 if (existing != null) {
@@ -350,6 +357,7 @@ final class RemoteModelSync {
             index.retain(currentModels, disabledIds);
             setProgress("Catalog: reading pack resources");
             List<ModelPackData> packs = readPacks(this, buffer); long catalogSession = session; int defaultCount = defaults;
+            catalogProgress = new RemoteSyncProgress(session, count, count - defaults, 0.0);
             Minecraft.getInstance().execute(() -> {
                 if (!current() || !ClientModelManager.isRemoteSession(catalogSession)) {
                     for (ModelPackData pack : packs) if (pack.getTexture() != null) pack.getTexture().discardPreparedImage();
@@ -419,7 +427,7 @@ final class RemoteModelSync {
                 sendRequests(requested);
             }
             if (integratedWorld != null) YesSteveModel.LOGGER.info("[YSM] Integrated server catalog: {} shared model caches, {} model downloads requested", sharedModels, requested.size());
-            if (pending == 0) complete();
+            if (catalogProgress.pendingModels() == 0) complete();
         }
         boolean restoreIntegrated(RemoteModel model, List<ClientModelManager.RemoteInstallation> ready) {
             if (integratedWorld == null || !Arrays.equals(serverKey, ServerModelManager.serverKey)) return false;
@@ -500,7 +508,9 @@ final class RemoteModelSync {
             }
             if (model.finished) {
                 model.finished = false;
-                pending += 1 + model.aliases.size();
+                RemoteSyncProgress progress = catalogProgress;
+                catalogProgress = new RemoteSyncProgress(session, progress.totalModels(),
+                        progress.pendingModels() + model.catalogEntryCount(), progress.receivingModels());
             }
             try {
                 if (extendedSync) {
@@ -570,7 +580,7 @@ final class RemoteModelSync {
             if (next != null && next.requested && next.downloadDeadline == 0) next.touchDownload();
             finishModel(model);
             if (extendedSync) pumpDownloads();
-            if (pending == 0) complete();
+            if (catalogProgress.pendingModels() == 0) complete();
         }
 
         boolean restoreLegacy(RemoteModel model) {
@@ -637,7 +647,8 @@ final class RemoteModelSync {
                 model.discarded = true;
                 model.transfer = null;
                 deleteTemporary(model.download); model.download = null;
-                buffer.getRawBuf().skipBytes(length); model.received += length;
+                buffer.getRawBuf().skipBytes(length);
+                recordReceivedBytes(model, length);
                 if (model.received == size) finishDownload(model);
                 return;
             }
@@ -655,7 +666,7 @@ final class RemoteModelSync {
                 finishDownload(model);
                 return;
             }
-            model.received += length;
+            recordReceivedBytes(model, length);
             model.transfer = ModelTransferProgress.received(model.id, offset, model.received, size);
             if (model.received < size) return;
             try {
@@ -701,6 +712,16 @@ final class RemoteModelSync {
             } finally { deleteTemporary(model.download); model.download = null; }
             finishDownload(model);
         }
+
+        void recordReceivedBytes(RemoteModel model, int length) {
+            model.received += length;
+            double receivingEntries = (double) model.received * model.catalogEntryCount() / model.size;
+            RemoteSyncProgress progress = catalogProgress;
+            double receivingModels = progress.receivingModels() + (receivingEntries - model.receivingEntries);
+            model.receivingEntries = receivingEntries;
+            catalogProgress = new RemoteSyncProgress(session, progress.totalModels(), progress.pendingModels(), receivingModels);
+        }
+
         Map<UUID, List<Path>> legacyCandidates() throws Exception {
             Map<UUID, List<Path>> result = new LinkedHashMap<>();
             for (Path directory : legacyDirectories) {
@@ -766,7 +787,12 @@ final class RemoteModelSync {
             if (!model.finished) {
                 transfers.remove(model);
                 recordDisabledModels(model);
-                model.finished = true; pending -= 1 + model.aliases.size();
+                model.finished = true;
+                RemoteSyncProgress progress = catalogProgress;
+                int pendingModels = progress.pendingModels() - model.catalogEntryCount();
+                double receivingModels = pendingModels == 0 ? 0.0 : Math.max(0.0, progress.receivingModels() - model.receivingEntries);
+                model.receivingEntries = 0.0;
+                catalogProgress = new RemoteSyncProgress(session, progress.totalModels(), pendingModels, receivingModels);
             }
         }
         void complete() {
@@ -872,6 +898,7 @@ final class RemoteModelSync {
         final Set<String> accountedIds = new HashSet<>();
         List<String> cacheIds;
         Path download; int size, received; boolean finished, discarded, downloadable, requested, queued, ignoreLatePackets;
+        double receivingEntries;
         RemoteModel nextInBatch;
         volatile long downloadDeadline;
         volatile ModelTransferProgress transfer;
@@ -881,6 +908,7 @@ final class RemoteModelSync {
         }
         void touchDownload() { downloadDeadline = System.nanoTime() + DOWNLOAD_TIMEOUT; }
         boolean hasExpired(long now) { long deadline = downloadDeadline; return deadline != 0 && now - deadline >= 0; }
+        int catalogEntryCount() { return 1 + aliases.size(); }
         boolean hasEnabledId() {
             return !ClientModelBlacklist.isDisabled(id) || aliases.stream().anyMatch(alias -> !ClientModelBlacklist.isDisabled(alias.id));
         }

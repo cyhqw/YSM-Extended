@@ -54,9 +54,6 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_vehicle_model", GeneralConfig.DISABLE_VEHICLE_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_external_first_person_anim", GeneralConfig.DISABLE_EXTERNAL_FP_ANIM)));
 
-        OptionGroup performance = new OptionGroup("performance")
-                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("lazy_model_loading", GeneralConfig.LAZY_MODEL_LOADING)));
-
         OptionGroup misc = new OptionGroup("misc")
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("wheel_change_camera", GeneralConfig.WHEEL_CHANGE_CAMERA)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("wheel_hold_ms", GeneralConfig.WHEEL_HOLD_MS), 100, 600, 10, " ms"))
@@ -66,7 +63,6 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
 
         groups.add(general);
         groups.add(rendering);
-        groups.add(performance);
         groups.add(misc);
     }
 }
