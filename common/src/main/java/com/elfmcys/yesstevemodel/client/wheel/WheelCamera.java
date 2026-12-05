@@ -39,7 +39,8 @@ public final class WheelCamera {
         if (heldPlayer == null || entity != heldPlayer) return null;
         var client = Minecraft.getInstance();
         var camera = client.gameRenderer.mainCamera();
-        if (client.player != heldPlayer || camera.entity() != entity || !camera.isDetached() || camera.isPanoramicMode()
+        if (!client.options.getCameraType().isFirstPerson() || client.player != heldPlayer
+                || camera.entity() != entity || !camera.isDetached() || camera.isPanoramicMode()
                 || !client.isWindowActive() || RealCameraCompat.isActive()) return null;
         Vec3 eyes = entity.getPosition(partial).add(0, pressed.size.eyes() * heldPlayer.getScale(), 0);
         Vec3 toLens = camera.position().subtract(eyes);
@@ -48,7 +49,8 @@ public final class WheelCamera {
     }
     static void open() {
         var client = Minecraft.getInstance();
-        if (!isEnabled() || client.player != client.getCameraEntity() || RealCameraCompat.isActive()) {
+        if (!isEnabled() || !client.options.getCameraType().isFirstPerson()
+                || client.player != client.getCameraEntity() || RealCameraCompat.isActive()) {
             clear();
             return;
         }
@@ -69,7 +71,9 @@ public final class WheelCamera {
     static void checkOwner(Minecraft client) {
         if (owner != null && (owner != client.player || client.level != owner.level() || !client.isWindowActive() || !owner.isAlive())) clear();
     }
-    public static CameraType effective(CameraType original) { return detached ? CameraType.THIRD_PERSON_FRONT : original; }
+    public static CameraType effective(CameraType original) {
+        return detached && original.isFirstPerson() ? CameraType.THIRD_PERSON_FRONT : original;
+    }
     public static boolean showingBody() { return detached; }
     static double ease(double time) { double unit = Math.clamp(time,0,1); return unit*unit*(3-2*unit); }
     private static double weight(long now) {
@@ -83,7 +87,8 @@ public final class WheelCamera {
         if (owner == null) return null;
         var client = Minecraft.getInstance();
         if (camera != client.gameRenderer.mainCamera()) return null;
-        if (!isEnabled() || camera.entity() != owner || client.player != owner || !owner.isAlive()
+        if (!isEnabled() || !client.options.getCameraType().isFirstPerson()
+                || camera.entity() != owner || client.player != owner || !owner.isAlive()
                 || !client.isWindowActive() || camera.isPanoramicMode() || RealCameraCompat.isActive()
                 || (opening ? !RouletteSessionController.owns(client.gui.screen()) : client.gui.screen() != null)) {
             clear();

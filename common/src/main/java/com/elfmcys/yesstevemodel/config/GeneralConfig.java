@@ -30,7 +30,6 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue PARCOOL;
 
-    public static ModConfigSpec.BooleanValue LAZY_MODEL_LOADING;
     public static ModConfigSpec.BooleanValue ON_DEMAND_MODEL_TRANSFER;
 
     public static ModConfigSpec.IntValue MODEL_DECOMPRESSION_LIMIT_MIB;
@@ -100,7 +99,6 @@ public class GeneralConfig {
         DISABLE_VEHICLE_MODEL = builder.define("DisableVehicleModel", false);
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
-        LAZY_MODEL_LOADING = builder.define("LazyModelLoading", true);
         builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
         ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");

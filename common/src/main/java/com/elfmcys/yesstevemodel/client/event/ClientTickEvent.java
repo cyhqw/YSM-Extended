@@ -33,7 +33,6 @@ public final class ClientTickEvent {
         UploadManager.processPendingUploads();
         ClientModelManager.publishLocalCatalogBatch();
         ClientModelManager.expireUnusedRequests();
-        ClientModelManager.updateModelLoadingMode();
         ClientModelManager.flushPendingModels();
         ObjectPool.cleanup();
         var videoMode = client.getWindow().getActiveVideoMode();

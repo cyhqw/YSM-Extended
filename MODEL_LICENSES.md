@@ -5,7 +5,6 @@ own upstream license and author metadata in `ysm.json`. Attribution is also
 recorded beside the model. This index covers every model shipped in this tree.
 Full license texts: `LICENSES/CC0-1.0.txt` and `LICENSES/CC-BY-NC-SA-4.0.txt`.
 
-Source collection: https://github.com/OpenYSMDev/ModernYSM.
 Original model links and author contacts remain in each `ysm.json`.
 
 CC BY-NC-SA model adaptations are licensed under CC BY-NC-SA 4.0.

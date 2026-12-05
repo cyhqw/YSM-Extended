@@ -20,6 +20,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 import net.minecraft.server.level.ServerLevel;
+import net.neoforged.neoforge.common.ModConfigSpec;
 import net.neoforged.neoforge.common.config.NeoForgeLocalConfig;
 import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
@@ -60,7 +61,7 @@ public final class YSMChannelImpl {
                 // A validated YSM hello proves support even if cross-loader PLAY advertisement was lost.
                 // NeoForge disconnects peers that exceed its ad-hoc channel limit.
                 if (!NeoForgeLocalConfig.SPEC.isLoaded() || ChannelAttributes.getOrCreateAdHocChannels(connection).size()
-                        >= NeoForgeLocalConfig.INSTANCE.maxAdhocChannelLimit.getAsInt()) return;
+                        >= maxAdhocChannelLimit()) return;
                 NetworkRegistry.onMinecraftRegister(connection, Set.of(YSMPayload.TYPE.id()));
             }
             for (Packet<?> payload : NetworkHandler.toClientboundPackets(packet, player.getUUID())) player.connection.send(payload);
@@ -68,6 +69,12 @@ public final class YSMChannelImpl {
             NetworkHandler.disableConnection(connection);
             YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().name(), error);
         }
+    }
+
+    private static int maxAdhocChannelLimit() {
+        // Older NeoForge builds define no such config and enforce no ad-hoc channel limit.
+        Object value = NeoForgeLocalConfig.SPEC.getValues().get("maxAdhocChannelLimit");
+        return value instanceof ModConfigSpec.IntValue limit ? limit.getAsInt() : Integer.MAX_VALUE;
     }
 
     public static void sendToAll(Object packet) {
