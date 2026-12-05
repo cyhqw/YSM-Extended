@@ -25,11 +25,9 @@ import java.util.function.LongSupplier;
 /** Owns installed and retained resources; the manager decides which session may install them. */
 @Environment(EnvType.CLIENT)
 final class ClientModelResidency {
-    record Revision(String value, boolean alwaysLazy) {}
-
     private volatile Map<String, ModelAssembly> models = Object2ReferenceMaps.emptyMap();
     private volatile Map<String, ModelPackData> packs = new Object2ReferenceOpenHashMap<>();
-    private final LinkedHashMap<String, Revision> access = new LinkedHashMap<>(64, 0.75f, true);
+    private final LinkedHashMap<String, String> access = new LinkedHashMap<>(64, 0.75f, true);
     private final RetainedModelCache retained;
     private final int maxLoaded;
     private final Consumer<ModelAssembly> release;
@@ -71,7 +69,7 @@ final class ClientModelResidency {
     final class Installation {
         private final Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(models);
 
-        void install(String id, ModelAssembly assembly, @Nullable Revision revision) {
+        void install(String id, ModelAssembly assembly, @Nullable String revision) {
             ModelAssembly replaced = next.put(id, assembly);
             if (replaced != null && replaced != assembly) release.accept(replaced);
             synchronized (access) {
@@ -80,8 +78,8 @@ final class ClientModelResidency {
             }
         }
 
-        Set<String> finish(boolean localLazyLoading, Set<String> inUse, Set<String> requested) {
-            return trim(next, localLazyLoading, inUse, requested);
+        void finish(Set<String> inUse, Set<String> requested) {
+            trim(next, inUse, requested);
         }
     }
 
@@ -102,35 +100,25 @@ final class ClientModelResidency {
         if (removed != null) release.accept(removed);
     }
 
-    Set<String> trim(boolean localLazyLoading, Set<String> inUse, Set<String> requested) {
-        return trim(new Object2ReferenceOpenHashMap<>(models), localLazyLoading, inUse, requested);
-    }
-
-    private Set<String> trim(Map<String, ModelAssembly> next, boolean localLazyLoading,
-                             Set<String> inUse, Set<String> requested) {
-        Set<String> removedIds = new LinkedHashSet<>();
+    private void trim(Map<String, ModelAssembly> next, Set<String> inUse, Set<String> requested) {
         List<ModelAssembly> removed = new ArrayList<>();
         synchronized (access) {
-            Iterator<Map.Entry<String, Revision>> iterator = access.entrySet().iterator();
+            Iterator<String> iterator = access.keySet().iterator();
             while (access.size() > maxLoaded && iterator.hasNext()) {
-                Map.Entry<String, Revision> entry = iterator.next();
-                String id = entry.getKey();
+                String id = iterator.next();
                 ModelAssembly assembly = next.get(id);
                 if (assembly == null) {
                     iterator.remove();
                     continue;
                 }
-                if (!entry.getValue().alwaysLazy() && !localLazyLoading) continue;
                 if (inUse.contains(id) || requested.contains(id)) continue;
                 next.remove(id);
-                removedIds.add(id);
                 iterator.remove();
                 removed.add(assembly);
             }
         }
         models = next;
         removed.forEach(release);
-        return removedIds;
     }
 
     void reset(boolean retainResources, @Nullable String preferred, @Nullable ModelAssembly fallback) {
@@ -145,10 +133,10 @@ final class ClientModelResidency {
                 if (order.remove(preferred)) order.add(preferred);
                 for (String id : order) {
                     ModelAssembly assembly = oldModels.get(id);
-                    Revision revision = access.get(id);
+                    String revision = access.get(id);
                     if (assembly != null) {
                         transferred.add(assembly);
-                        var admission = retained.put(id, revision.value(), assembly, assembly.getEstimatedRetainedBytes());
+                        var admission = retained.put(id, revision, assembly, assembly.getEstimatedRetainedBytes());
                         YesSteveModel.LOGGER.info("[YSM Retention] {}: decision={}, rebuild={}ms, estimated={}MiB, budget={}MiB",
                                 id, admission, assembly.getRebuildNanos() / 1_000_000,
                                 assembly.getEstimatedRetainedBytes() / (1024 * 1024), retained.budgetBytes() / (1024 * 1024));

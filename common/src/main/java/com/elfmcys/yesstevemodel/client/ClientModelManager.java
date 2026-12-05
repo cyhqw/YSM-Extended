@@ -12,7 +12,6 @@ import com.elfmcys.yesstevemodel.client.model.*;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.model.*;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository.CachedModelSource;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
@@ -53,7 +52,6 @@ public class ClientModelManager {
     private static final Map<String, CatalogItem> catalogEntries = Collections.synchronizedMap(new LinkedHashMap<>());
     private static Set<String> serverCatalogIds = Set.of();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
-    private static final Set<String> backgroundCandidates = new LinkedHashSet<>();
     private static final Map<String, Long> usedModels = new HashMap<>();
     private static volatile String confirmedModelId;
     private static volatile String confirmedTexture;
@@ -86,7 +84,6 @@ public class ClientModelManager {
                 }
                 @Override public void failed(String id, Source source) { onModelLoadFailed(id, source); }
             });
-    private static Boolean lastLazyModelLoading;
     private static long selectedModelStarted;
     private static String selectedModelAwaitingReady;
     private static String lastRequestedLocalModelId;
@@ -186,7 +183,6 @@ public class ClientModelManager {
                 local.file() + ":" + local.archiveEntry() + ":" + local.generation(), local);
         loads.replaceSource(entry.id(), source);
         batch.put(entry.id(), new CatalogItem(entry));
-        if (!isLazyModelLoadingEnabled()) backgroundCandidates.add(entry.id());
     }
 
     private static void putCatalogEntry(ModelCatalogEntry entry) {
@@ -241,7 +237,6 @@ public class ClientModelManager {
         loads.replaceSource(modelId, source);
         putCatalogEntry(new ModelCatalogEntry(modelId, source, source.modelInfo(), source.isAuth(), ModelCatalogEntry.State.DISCOVERED));
         notifyCatalogUpdated();
-        if (!isLazyModelLoadingEnabled()) backgroundCandidates.add(modelId);
         ModelAssembly reused = residency.takeRetained(modelId, source.revision());
         if (reused != null) loads.enqueue(new PendingModel(reused, modelId, loads.generation(), source));
     }
@@ -393,7 +388,7 @@ public class ClientModelManager {
             }
             loads.requestedAt(ModelLoadPriority.CURRENT).stream()
                     .filter(id -> !id.equals(selected) && !id.equals(switchingModelId))
-                    .forEach(ClientModelManager::cancelLoad);
+                    .forEach(loads::cancel);
             requestModel(selected, ModelLoadPriority.CURRENT);
             if (isModelPending(selected)) return;
             applySelection(cap, selected, ClientOnlySelection.getTextureId(), residency.models(),
@@ -412,7 +407,6 @@ public class ClientModelManager {
             if (ids.contains(id)) continue;
             loads.removeSource(id);
             catalogEntries.remove(id);
-            backgroundCandidates.remove(id);
             residency.remove(id);
         }
     }
@@ -446,7 +440,6 @@ public class ClientModelManager {
         loads.reset(localModelContext);
         residency.reset(retainResources, preferred, localModelContext);
         previewOwners.clear();
-        backgroundCandidates.clear();
         usedModels.clear();
         catalogEntries.clear();
         serverCatalogIds = Set.of();
@@ -926,7 +919,7 @@ public class ClientModelManager {
             }
             installed++;
         }
-        installation.finish(isLazyModelLoadingEnabled(), inUseModelIds(), loads.requestedIds());
+        installation.finish(inUseModelIds(), loads.requestedIds());
         if (catalogChanged) forEachGuiWidget(IGuiWidget::onModelMetadataUpdated);
         forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         finishRequestedSwitch();
@@ -1014,13 +1007,7 @@ public class ClientModelManager {
         ModelLoadPriority priority = loads.priority(id);
         if (priority == null || priority == ModelLoadPriority.BACKGROUND || inUse(id)
                 || previewOwners.values().stream().anyMatch(ids -> ids.contains(id))) return;
-        cancelLoad(id);
-    }
-
-    private static void cancelLoad(String id) {
         loads.cancel(id);
-        Source source = loads.source(id);
-        if (!isLazyModelLoadingEnabled() && source != null && !source.alwaysLazy()) backgroundCandidates.add(id);
     }
 
     /** Selecting a placeholder keeps authorization and server confirmation on the normal path. */
@@ -1069,7 +1056,6 @@ public class ClientModelManager {
             if (!ClientModelBlacklist.isDisabled(id)) continue;
             changed = true;
             loads.cancel(id);
-            backgroundCandidates.remove(id);
         }
         notifyCatalogUpdated();
         forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
@@ -1102,9 +1088,7 @@ public class ClientModelManager {
         Set<String> missing = new LinkedHashSet<>();
         for (String id : modelIds) {
             if (ClientModelBlacklist.isDisabled(id)) continue;
-            Source source = loads.source(id);
-            if (source == null) missing.add(id);
-            else if (!isLazyModelLoadingEnabled() && !source.alwaysLazy()) backgroundCandidates.add(id);
+            if (loads.source(id) == null) missing.add(id);
         }
         if (!missing.isEmpty()) {
             if (ClientOnlyMode.isActive()) restoreLocalModelSources(missing);
@@ -1135,34 +1119,6 @@ public class ClientModelManager {
                 YesSteveModel.LOGGER.error("[YSM] Failed to rediscover enabled models {}", ids, error);
             }
         });
-    }
-
-    private static boolean isLazyModelLoadingEnabled() {
-        return GeneralConfig.LAZY_MODEL_LOADING == null || GeneralConfig.LAZY_MODEL_LOADING.get();
-    }
-
-    public static void updateModelLoadingMode() {
-        boolean enabled = isLazyModelLoadingEnabled();
-        if (lastLazyModelLoading == null || lastLazyModelLoading != enabled) {
-            lastLazyModelLoading = enabled;
-            if (enabled) {
-                backgroundCandidates.clear();
-                loads.requestedAt(ModelLoadPriority.BACKGROUND).forEach(loads::cancel);
-                residency.trim(true, inUseModelIds(), loads.requestedIds());
-                forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
-            } else {
-                backgroundCandidates.addAll(loads.sourceIds());
-            }
-        }
-        if (enabled || backgroundCandidates.isEmpty() || !loads.requestedAt(ModelLoadPriority.BACKGROUND).isEmpty()) return;
-        // Keep one background assembly in flight. The existing loader yields to foreground jobs.
-        for (Iterator<String> iterator = backgroundCandidates.iterator(); iterator.hasNext();) {
-            String id = iterator.next();
-            iterator.remove();
-            Source source = loads.source(id);
-            if (source == null || source.alwaysLazy() || residency.get(id) != null || loads.priority(id) != null) continue;
-            if (loads.request(id, ModelLoadPriority.BACKGROUND, null) != null) break;
-        }
     }
 
     private static Set<String> inUseModelIds() {
@@ -1213,6 +1169,11 @@ public class ClientModelManager {
         return loads.pendingCount();
     }
 
+    public static long currentModelLoadStartedNanos() {
+        String id = switchingModelId != null ? switchingModelId : preferredModelId();
+        return id == null ? 0L : loads.startedNanos(id);
+    }
+
     public static boolean isModelPending(String modelId) {
         return !ClientModelBlacklist.isDisabled(modelId)
                 && catalogEntries.containsKey(modelId) && !residency.models().containsKey(modelId);
@@ -1226,8 +1187,24 @@ public class ClientModelManager {
         return RemoteModelSync.currentTransfer();
     }
 
+    public static RemoteSyncProgress remoteSyncProgress() {
+        return RemoteModelSync.syncProgress();
+    }
+
     public static @Nullable ModelTransferProgress modelTransfer(String id) {
         return RemoteModelSync.transferFor(id);
+    }
+
+    public record RemoteSyncProgress(long session, int totalModels, int pendingModels, double receivingModels) {
+        public int syncedModels() {
+            return totalModels - pendingModels;
+        }
+
+        public float fraction() {
+            if (totalModels == 0) return 0.0f;
+            if (pendingModels == 0) return 1.0f;
+            return (float) Math.clamp((syncedModels() + receivingModels) / totalModels, 0.0, Math.nextDown(1.0f));
+        }
     }
 
     public static class SyncStatus {

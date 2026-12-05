@@ -4,7 +4,6 @@ import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.input.AnimationRouletteKey;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouLittleMaidCompat;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.util.InputUtil;
@@ -15,6 +14,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import org.lwjgl.glfw.GLFW;
 
 public final class RouletteSessionController {
+    private static final long WHEEL_HOLD_MILLIS = 220L;
     private static final WheelGesture gesture = new WheelGesture();
     private static PlayerCapability player;
     private static ModelAssembly assembly;
@@ -52,7 +52,7 @@ public final class RouletteSessionController {
             physicalKey = code;
             mouseBinding = mouse;
             WheelCamera.press(cap);
-            gesture.press(System.nanoTime(), GeneralConfig.WHEEL_HOLD_MS.get().longValue());
+            gesture.press(System.nanoTime(), WHEEL_HOLD_MILLIS);
             return true;
         }
         if (physicalKey != Integer.MIN_VALUE && (mouse != mouseBinding || code != physicalKey)) return false;

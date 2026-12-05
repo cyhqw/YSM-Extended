@@ -2,7 +2,6 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
@@ -166,12 +165,7 @@ public class SearchSuggestions {
         return PinyinMatcher.indexOf(value, query);
     }
 
-    private static int maxVisible() {
-        if (GeneralConfig.SEARCH_SUGGESTION_COUNT == null) {
-            return 8;
-        }
-        return (int) Math.round(GeneralConfig.SEARCH_SUGGESTION_COUNT.get());
-    }
+    private static final int MAX_VISIBLE = 8;
 
     public boolean isVisible() {
         if (suppressed || !searchBox.isFocused()) return false;
@@ -188,7 +182,7 @@ public class SearchSuggestions {
         }
         int left = getLeft();
         int top = getTop();
-        int height = Math.min(entries.size(), maxVisible()) * 12;
+        int height = Math.min(entries.size(), MAX_VISIBLE) * 12;
         return mouseX >= left && mouseX <= left + getWidth() && mouseY >= top && mouseY <= top + height;
     }
 
@@ -219,8 +213,8 @@ public class SearchSuggestions {
         selected = Math.floorMod(selected + delta, entries.size());
         if (selected < scrollOffset) {
             scrollOffset = selected;
-        } else if (selected >= scrollOffset + maxVisible()) {
-            scrollOffset = selected - maxVisible() + 1;
+        } else if (selected >= scrollOffset + MAX_VISIBLE) {
+            scrollOffset = selected - MAX_VISIBLE + 1;
         }
     }
 
@@ -247,13 +241,13 @@ public class SearchSuggestions {
         if (!isVisible() || indexAt(mouseX, mouseY) < 0) {
             return false;
         }
-        int max = Math.max(0, entries.size() - maxVisible());
+        int max = Math.max(0, entries.size() - MAX_VISIBLE);
         scrollOffset = Mth.clamp(scrollOffset - (int) Math.signum(delta), 0, max);
         return true;
     }
 
     private int indexAt(double mouseX, double mouseY) {
-        int visibleCount = Math.min(entries.size(), maxVisible());
+        int visibleCount = Math.min(entries.size(), MAX_VISIBLE);
         int left = getLeft();
         int top = getTop();
         if (mouseX < left || mouseX > left + getWidth() || mouseY < top || mouseY > top + visibleCount * 12) {
@@ -318,7 +312,7 @@ public class SearchSuggestions {
         selectionDisplay += (selected - selectionDisplay) * (1.0f - (float) Math.exp(-dt * 25.0f));
         scrollDisplay += (scrollOffset - scrollDisplay) * (1.0f - (float) Math.exp(-dt * 20.0f));
 
-        int visibleCount = Math.min(entries.size(), maxVisible());
+        int visibleCount = Math.min(entries.size(), MAX_VISIBLE);
         int left = getLeft();
         int top = getTop();
         int width = getWidth();
@@ -351,7 +345,7 @@ public class SearchSuggestions {
         }
         guiGraphics.disableScissor();
 
-        if (entries.size() > maxVisible()) {
+        if (entries.size() > MAX_VISIBLE) {
             int barHeight = Math.max(8, height * visibleCount / entries.size());
             int maxScroll = Math.max(1, entries.size() - visibleCount);
             int barY = top + Math.round((height - barHeight) * (scrollDisplay / maxScroll));

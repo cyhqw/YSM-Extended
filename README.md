@@ -3,9 +3,11 @@
 **Minecraft 26.2** 的 YSM 模组移植，支持 **Fabric / NeoForge**。
 本项目基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护。
 
-**当前为开发版本，不保证稳定性。** 依赖的许可和对应源码要求见[第三方声明](THIRD_PARTY_NOTICES.md)。
+依赖的许可和对应源码要求见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
-移植任务基本完成，支持 Vulkan 渲染。
+## 下载
+
+前往 [GitHub Releases](https://github.com/cyhqw/YSM-Extended/releases) 下载对应 Minecraft 版本与平台的 JAR。
 
 ## 构建
 
@@ -15,7 +17,7 @@
 | Java 编译目标 | `25` |
 | Gradle Wrapper | `9.5.1` |
 | Architectury Loom | `loom-no-remap 1.17-SNAPSHOT` |
-| Fabric Loader / API | `0.20.1` / `0.161.0+26.2` |
+| Fabric Loader / API | `0.19.5` / `0.160.0+26.2` |
 | NeoForge | `26.2.0.82` |
 | Architectury API | `21.1.12` |
 | Forge Config API Port | `26.2.1` |
