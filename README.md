@@ -1,7 +1,7 @@
 # YSM-Extended
 
-**Minecraft 26.2** 的 YSM 模组移植，支持 **Fabric / NeoForge**。
-本项目基于 [ModernYSM](https://github.com/OpenYSMDev/ModernYSM) 的独立移植与维护。
+YSM-Extended 是一个独立维护的 YSM 移植版，适用于 Minecraft 26.2 及以上版本，支持 Fabric 和 NeoForge 框架。它将默认玩家外观替换为自定义玩家模型和动画，并支持基岩版（Bedrock Edition）的模型和动画文件。
+YSM-Extended 的绝大多数行为与 YSM 保持一致，因此您可以像使用 YSM 一样使用它。它支持加载与 YSM 兼容的模型，并提供完整的功能（包括粒子效果、音频播放、动画控制器等）。即使是复杂的模型也能正常运行。YSM-Extended 兼容 Iris 和 Vulkan 渲染。如果您遇到任何错误，欢迎在 GitHub 上提交问题 :)
 
 依赖的许可和对应源码要求见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
@@ -35,6 +35,7 @@
 部分模组联动未适配 Minecraft 26.2，详见[暂停的模组联动](docs/DEFERRED-COMPATIBILITY.md)。
 ## 许可证与来源
 
+本项目是基于ModernYSM的独立移植和延续。
 项目主体代码采用 [Apache License 2.0](LICENSE.txt)。第三方库保留各自许可，见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 **模型资源不适用项目 Apache-2.0 许可证。** 每个模型都有自己的 `LICENSE` / `LICENSE.txt`、`ATTRIBUTION.md` 和原始 `ysm.json` 作者信息；完整清单见 [MODEL_LICENSES.md](MODEL_LICENSES.md)。
