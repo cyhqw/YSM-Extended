@@ -14,24 +14,25 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 
 public final class BetterCombatClientBridge {
+    private static final String CLIENT_EVENTS = "net.bettercombat.api.client.BetterCombatClientEvents";
     private static boolean initializationAttempted;
     private static volatile boolean initialized;
     private BetterCombatClientBridge() { }
     public static boolean isLoaded() {
-        return OptionalMotionApi.loaded("bettercombat", "net.bettercombat.client.animation.AttackAnimationSubStack");
+        return OptionalMotionApi.loaded("bettercombat", CLIENT_EVENTS);
     }
     public static synchronized void initialize() {
         if (initializationAttempted) return;
         try {
             if (!isLoaded()) return;
             initializationAttempted = true;
-            Class<?> listenerType = OptionalMotionApi.type("net.bettercombat.api.client.BetterCombatClientEvents$PlayerAttackStart");
+            Class<?> listenerType = OptionalMotionApi.type(CLIENT_EVENTS + "$PlayerAttackStart");
             Class<?> attackHandType = OptionalMotionApi.type("net.bettercombat.api.AttackHand");
-            Object publisher = OptionalMotionApi.staticField("net.bettercombat.api.client.BetterCombatClientEvents", "ATTACK_START");
+            Object publisher = OptionalMotionApi.staticField(CLIENT_EVENTS, "ATTACK_START");
             if (listenerType == null || attackHandType == null || publisher == null) {
                 throw new NoSuchMethodException("Better Combat attack-start API is unavailable");
             }
-            // Publisher<T>.register(T) erases to Object in the verified legacy API.
+            // Publisher<T>.register(T) erases to Object.
             Method register = publisher.getClass().getMethod("register", Object.class);
             if (Modifier.isStatic(register.getModifiers()) || register.getReturnType() != void.class) {
                 throw new NoSuchMethodException("Better Combat publisher contract differs");
@@ -85,7 +86,7 @@ public final class BetterCombatClientBridge {
     }
     public static void registerBindings(CtrlBinding binding) {
         binding.clientPlayerEntityVar("bcombat_attack_animation", ctx -> {
-            if (!isLoaded()) return "";
+            if (!OptionalMotionApi.loaded("bettercombat", "net.bettercombat.client.animation.AttackAnimationSubStack")) return "";
             Object stack = OptionalMotionApi.field(ctx.entity(), "attackAnimation");
             return OptionalMotionApi.keyframeName(OptionalMotionApi.field(stack, "base"));
         });
