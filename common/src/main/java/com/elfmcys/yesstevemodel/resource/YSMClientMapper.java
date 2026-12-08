@@ -85,13 +85,18 @@ public class YSMClientMapper {
     }
 
     public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision, String preferredTexture) {
+        return buildParsedBundle(raw, modelId, revision, preferredTexture, null);
+    }
+
+    public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision,
+                                                    String preferredTexture, ModelExpressionParser.DeferredExpressions deferred) {
         Vector3v.beginConstantPooling();
         BuildTextures previousTextures = BUILD_TEXTURES.get();
         BuildTextures textures = new BuildTextures(raw);
         BUILD_TEXTURES.set(textures);
         boolean completed = false;
         long started = System.nanoTime();
-        try (var expressions = ModelExpressionParser.begin();
+        try (var expressions = ModelExpressionParser.begin(deferred);
              var cache = ModelBakeCache.open(revision == null ? null : LocalModelRepository.CACHE_INTERNAL, revision)) {
             Map<String, OuterFileTexture> mainTextures = new LinkedHashMap<>();
             for (var rt : raw.mainEntity.textures.values()) mainTextures.put(rt.name, toTextureWithPbr(rt));
@@ -232,7 +237,8 @@ public class YSMClientMapper {
     private static GeoModel buildPreparedMesh(RawYsmModel.RawGeometry raw, GeometryDescription context, int textureCount,
                                              TranslucencyScanner scanner, boolean allCutout, ModelBakeCache.Session cache,
                                              String name, ModelBakeCache.Geometry previous, boolean cacheable) {
-        var next = previous == null && raw != null && cacheable ? new ModelBakeCache.Geometry(raw, textureCount) : null;
+        var next = previous == null && raw != null && cacheable
+                ? new ModelBakeCache.Geometry(raw, textureCount, scanner != null) : null;
         ModelLoadCheckpoint.check();
         GeoModel mesh = buildMesh(raw, context, textureCount, scanner, allCutout, previous, next);
         if (next != null) cache.put(name, next);
@@ -254,6 +260,9 @@ public class YSMClientMapper {
         List<GeoModel.BakedBone> bakedBones = new ArrayList<>(geoBones.length);
         Map<String, String> parentMap = new HashMap<>(geoBones.length);
         Map<String, Integer> boneIndices = new HashMap<>(geoBones.length);
+        byte[] alphaPasses = previous != null ? previous.alphaPasses
+                : scanner != null && next != null ? next.alphaPasses : null;
+        if (alphaPasses != null && alphaPasses.length == 0) alphaPasses = null;
         int boneIndex = 0, cubeIndex = 0, faceIndex = 0;
         for (var rb : rawGeo.bones) {
             parentMap.put(rb.name, rb.parentName);
@@ -270,8 +279,9 @@ public class YSMClientMapper {
                 var bc = new GeoModel.BakedCube();
                 boolean cubeHasHole = false;
                 for (var rf : rc.faces) {
+                    int passOffset = alphaPasses == null ? -1 : faceIndex * textureCount;
                     int state = previous != null ? previous.faces[faceIndex]
-                            : scanner != null ? scanner.scan(rf) : TranslucencyScanner.FLAG_VISIBLE;
+                            : scanner != null ? scanner.scan(rf, alphaPasses, passOffset) : TranslucencyScanner.FLAG_VISIBLE;
                     if (next != null) next.faces[faceIndex] = (byte) state;
                     faceIndex++;
                     if ((state & TranslucencyScanner.FLAG_VISIBLE) == 0) continue;
@@ -281,6 +291,7 @@ public class YSMClientMapper {
                     }
                     var bq = new GeoModel.BakedQuad();
                     bq.isTranslucent = (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0;
+                    bq.alphaPassOffset = passOffset;
                     System.arraycopy(rf.normal, 0, bq.normal, 0, 3);
                     for (int vertex = 0; vertex < 4; vertex++) {
                         System.arraycopy(rf.positions[vertex], 0, bq.positions, vertex * 3, 3);
@@ -326,6 +337,7 @@ public class YSMClientMapper {
         if (next != null) System.arraycopy(translucent, 0, next.translucent, 0, translucent.length);
         GeoModel mesh = buildMesh(geoBones, parentMap, context, translucent);
         mesh.bakedBones = bakedBones;
+        if (alphaPasses != null) mesh.setFaceAlphaPasses(alphaPasses, textureCount);
         return mesh;
     }
 

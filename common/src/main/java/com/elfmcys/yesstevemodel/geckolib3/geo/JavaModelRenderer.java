@@ -4,6 +4,7 @@ package com.elfmcys.yesstevemodel.geckolib3.geo;
 
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -25,19 +26,27 @@ public class JavaModelRenderer {
 
     interface VertexSink {
         void vertex(float x, float y, float z, float u, float v, int light,
-                float nx, float ny, float nz, boolean cullable);
+                float nx, float ny, float nz, int quadFlags);
     }
 
     /** Extract once while the animation is current; never retain a scratch lease in a render state. */
     public static PreparedModelMesh prepareMesh(PoseStack.Pose localPose, GeoModel model,
             float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
             int packedOverlay, float red, float green, float blue, float alpha) {
+        return prepareMesh(localPose, model, boneParams, stateBuffer, renderPartMask, packedLight,
+                packedOverlay, red, green, blue, alpha, -1);
+    }
+
+    static PreparedModelMesh prepareMesh(PoseStack.Pose localPose, GeoModel model,
+            float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
+            int packedOverlay, float red, float green, float blue, float alpha, int textureIndex) {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new PreparedModelMesh.Builder(0, packedOverlay, red, green, blue, alpha).build();
         }
         PreparedModelMesh.Builder result = new PreparedModelMesh.Builder(packedOverlay, red, green, blue, alpha);
         try (MeshRenderScratch lease = MeshRenderScratch.acquire(model.bakedBones.size())) {
-            renderModelInto(selectPart(result, renderPartMask), localPose, null, true, model, boneParams, stateBuffer, packedLight, lease);
+            renderModelInto(selectPart(result, renderPartMask), localPose, null, true, model, boneParams, stateBuffer,
+                    packedLight, textureIndex, lease);
         }
         return result.build();
     }
@@ -45,14 +54,19 @@ public class JavaModelRenderer {
     public record HandMeshes(PreparedModelMesh left, PreparedModelMesh right, PreparedModelMesh background) {}
 
     public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots, int light, int overlay) {
+        return prepareHands(pose, model, params, pivots, light, overlay, -1);
+    }
+
+    public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots,
+            int light, int overlay, int textureIndex) {
         var left = model.hasCustomLeftHand ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
         var right = model.hasCustomRightHand ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
         var background = model.hasCustomLimbs ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
         if ((left != null || right != null || background != null) && model.bakedBones != null && !model.bakedBones.isEmpty()) {
-            VertexSink shared = (x, y, z, u, v, packedLight, nx, ny, nz, cullable) -> {
-                if (left != null) left.vertex(x, y, z, u, v, packedLight, nx, ny, nz, cullable);
-                if (right != null) right.vertex(x, y, z, u, v, packedLight, nx, ny, nz, cullable);
-                if (background != null) background.vertex(x, y, z, u, v, packedLight, nx, ny, nz, cullable);
+            VertexSink shared = (x, y, z, u, v, packedLight, nx, ny, nz, flags) -> {
+                if (left != null) left.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
+                if (right != null) right.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
+                if (background != null) background.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
             };
             try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
                 renderModelInto(part -> switch (part) {
@@ -60,7 +74,7 @@ public class JavaModelRenderer {
                     case LayerTypeConstants.TYPE_RIGHT -> right;
                     case 3 -> shared;
                     default -> null;
-                }, pose, null, true, model, params, pivots, light, scratch);
+                }, pose, null, true, model, params, pivots, light, textureIndex, scratch);
             }
         }
         return new HandMeshes(left == null ? null : left.build(), right == null ? null : right.build(),
@@ -72,15 +86,41 @@ public class JavaModelRenderer {
             Matrix4fc projection, PreparedModelMesh mesh, RenderType type, boolean disableCulling,
             int outlineColor) {
         if (mesh.isEmpty()) return;
-        PreparedModelMesh transformed = mesh.transformed(worldPose.last(), projection, disableCulling);
-        if (transformed.isEmpty()) return;
+        Identifier texture = CustomEntityTranslucentRenderType.alphaPassesReady()
+                ? CustomEntityTranslucentRenderType.textureOf(type) : null;
+        int passes = mesh.alphaPasses();
+        var submission = PreparedModelMesh.SubmissionPose.capture(worldPose.last(), projection, disableCulling);
         PoseStack identity = new PoseStack();
-        Identifier texture = CustomEntityTranslucentRenderType.textureOf(type);
-        if (texture != null && CustomEntityTranslucentRenderType.alphaPassesReady()) {
-            nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.opaquePass(texture),
-                    (pose, consumer) -> transformed.emit(consumer));
-            nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.transparentPass(texture),
-                    (pose, consumer) -> transformed.emit(consumer));
+        if (outlineColor == 0) {
+            if (texture == null) {
+                nodes.submitCustomGeometry(identity, type,
+                        (pose, consumer) -> mesh.emitTransformed(consumer, submission, 0));
+                return;
+            }
+            if (passes != TextureAlpha.BOTH_PASSES) {
+                if (passes != 0) {
+                    RenderType pass = passes == TextureAlpha.OPAQUE_PASS
+                            ? CustomEntityTranslucentRenderType.opaquePass(texture)
+                            : CustomEntityTranslucentRenderType.transparentPass(texture);
+                    nodes.submitCustomGeometry(identity, pass,
+                            (pose, consumer) -> mesh.emitTransformed(consumer, submission, passes));
+                }
+                return;
+            }
+        }
+
+        PreparedModelMesh transformed = mesh.transformed(submission);
+        if (transformed.isEmpty()) return;
+        if (texture != null) {
+            int visiblePasses = transformed.alphaPasses();
+            if ((visiblePasses & TextureAlpha.OPAQUE_PASS) != 0) {
+                nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.opaquePass(texture),
+                        (pose, consumer) -> transformed.emitPass(consumer, TextureAlpha.OPAQUE_PASS));
+            }
+            if ((visiblePasses & TextureAlpha.TRANSPARENT_PASS) != 0) {
+                nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.transparentPass(texture),
+                        (pose, consumer) -> transformed.emitPass(consumer, TextureAlpha.TRANSPARENT_PASS));
+            }
         } else {
             nodes.submitCustomGeometry(identity, type, (pose, consumer) -> {
                 if (type.isOutline() && outlineColor != 0) transformed.emitOutline(consumer, outlineColor);
@@ -129,12 +169,12 @@ public class JavaModelRenderer {
 
         if (mesh.bakedBones == null || mesh.bakedBones.isEmpty()) return;
         try (MeshRenderScratch lease = MeshRenderScratch.acquire(mesh.bakedBones.size())) {
-            VertexSink sink = (x, y, z, u, v, light, nx, ny, nz, cullable) -> vertexConsumer
+            VertexSink sink = (x, y, z, u, v, light, nx, ny, nz, flags) -> vertexConsumer
                     .addVertex(x, y, z).setColor(r, g, b, a).setUv(u, v)
                     .setOverlay(packedOverlay).setLight(light).setNormal(nx, ny, nz);
             renderModelInto(selectPart(sink, renderPartMask), pose, projectionMatrix,
                     isCompatMode || (!isPreview && IrisCompat.isRenderingShadowPass()), mesh,
-                    boneParams, stateBuffer, packedLight, lease);
+                    boneParams, stateBuffer, packedLight, -1, lease);
         }
     }
 
@@ -144,7 +184,7 @@ public class JavaModelRenderer {
 
     private static void renderModelInto(IntFunction<VertexSink> parts, PoseStack.Pose pose, Matrix4fc projection,
             boolean disableCulling, GeoModel mesh, float[] boneParams, float[] stateBuffer,
-            int packedLight, MeshRenderScratch scratch) {
+            int packedLight, int textureIndex, MeshRenderScratch scratch) {
         Matrix4f rootPoseMat = pose.pose();
         Matrix3f rootNormalMC = pose.normal();
 
@@ -190,13 +230,14 @@ public class JavaModelRenderer {
                         }
                     }
                     tempNorm.set(quad.normal[0], quad.normal[1], quad.normal[2]).mul(globalNormalMat).normalize();
+                    int flags = PreparedModelMesh.quadFlags(cube.cullable, mesh.alphaPasses(quad, textureIndex));
                     for (int v = 0; v < 4; v++) {
                         int positionOffset = v * 3;
                         int uvOffset = v * 2;
                         tempPos.set(quad.positions[positionOffset], quad.positions[positionOffset + 1], quad.positions[positionOffset + 2], 1.0f).mul(globalBoneMat);
                         sink.vertex(tempPos.x(), tempPos.y(), tempPos.z(), quad.uvs[uvOffset],
                                 quad.uvs[uvOffset + 1], currentPackedLight, tempNorm.x(), tempNorm.y(),
-                                tempNorm.z(), cube.cullable);
+                                tempNorm.z(), flags);
                     }
                 }
             }

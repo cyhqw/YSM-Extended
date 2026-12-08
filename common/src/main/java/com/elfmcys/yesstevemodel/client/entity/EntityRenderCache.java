@@ -21,9 +21,14 @@ public class EntityRenderCache {
     private static final ReferenceArrayList<GeoEntity<?>> strongRefs = new ReferenceArrayList<>(16);
 
     private static long frameIndex;
+    private static boolean extracting;
 
     public static long frameIndex() {
         return frameIndex;
+    }
+
+    static boolean isExtracting() {
+        return extracting;
     }
 
     public static void register(GeoEntity<?> entity) {
@@ -41,6 +46,7 @@ public class EntityRenderCache {
         if (Minecraft.getInstance().player == null) {
             return;
         }
+        extracting = true;
         ObjectListIterator<WeakReference<GeoEntity<?>>> it = weakRefs.iterator();
         while (it.hasNext()) {
             GeoEntity geoEntity = (GeoEntity) ((WeakReference<?>) it.next()).get();
@@ -101,10 +107,11 @@ public class EntityRenderCache {
     }
 
     public static void clear() {
+        extracting = false;
         ObjectListIterator<GeoEntity<?>> it = strongRefs.iterator();
         while (it.hasNext()) {
             try {
-                it.next().awaitAsyncResult();
+                it.next().finishWorldFrame();
             } catch (Throwable th) {
                 th.printStackTrace();
             }

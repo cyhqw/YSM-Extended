@@ -583,6 +583,15 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     private record ImageMeta(int width, int height, int format) {}
 
+    static boolean matchesImageMetadata(byte[] data, int format, int width, int height) {
+        try {
+            ImageMeta meta = parseImageMeta(data, "YSM V3");
+            return meta.format() == format && meta.width() == width && meta.height() == height;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
+
 
     private static ImageMeta parseImageMeta(byte[] data, String path) {
         if (data == null || data.length < 8) {

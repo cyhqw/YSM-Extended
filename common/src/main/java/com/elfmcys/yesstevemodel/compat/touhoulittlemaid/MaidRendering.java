@@ -28,7 +28,7 @@ public final class MaidRendering {
         if (id.isBlank()) return Optional.empty();
         // Rendering explicitly requests the model; catalog queries remain side-effect free.
         ClientModelManager.requestUsedModel(id, false, null);
-        Optional<ModelAssembly> assembly = ClientModelManager.getModelContext(id);
+        Optional<ModelAssembly> assembly = ClientModelManager.getFullModelContext(id);
         if (assembly.isEmpty()) return Optional.empty();
         if (texture.isBlank()) texture = assembly.get().getAnimationBundle().getDefaultTextureName();
         if (!assembly.get().getAnimationBundle().getTextures().containsKey(texture)) return Optional.empty();

@@ -22,12 +22,27 @@ import java.util.function.Consumer;
 public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPreviewAnimatable {
 
     private final AnimationTracker animationStateMachine;
+    private final boolean allowDeferredMolang;
 
     private boolean customAnimationActive;
 
     public PlayerPreviewEntity() {
+        this(false);
+    }
+
+    private PlayerPreviewEntity(boolean allowDeferredMolang) {
         super(new DummyPlayer(), false, false);
+        this.allowDeferredMolang = allowDeferredMolang;
         this.animationStateMachine = new AnimationTracker();
+    }
+
+    public static PlayerPreviewEntity forCard() {
+        return new PlayerPreviewEntity(true);
+    }
+
+    @Override
+    protected boolean allowsDeferredMolang() {
+        return this.allowDeferredMolang;
     }
 
     @Override

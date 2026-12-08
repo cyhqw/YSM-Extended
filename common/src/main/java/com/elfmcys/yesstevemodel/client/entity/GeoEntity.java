@@ -17,6 +17,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.AnimationProcessor;
+import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
 import com.elfmcys.yesstevemodel.util.*;
 import com.elfmcys.yesstevemodel.util.log.ChatLogger;
@@ -24,9 +25,11 @@ import com.elfmcys.yesstevemodel.util.log.ILogger;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.util.Mth;
 import net.minecraft.world.phys.AABB;
 import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCompat;
 import org.jetbrains.annotations.Nullable;
@@ -60,7 +63,11 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     @Nullable
     private CompletableFuture<AnimationEvent<?>> modelFuture;
 
+    private @Nullable WorldPose worldPose;
+    private boolean asyncPoseReusable;
+    private long poseSamples;
     private long lastRenderedFrame;
+    private boolean reusableWorldPose;
     private boolean independentPoseSampling;
     private volatile boolean poseResamplingUnsafe;
     private boolean safelyOffscreen;
@@ -140,12 +147,16 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
             if (this.modelAssembly != null || this.renderShape != null) clearModel();
             return;
         }
-        if (!(this instanceof IPreviewAnimatable)) {
+        boolean allowDeferredMolang = allowsDeferredMolang();
+        var available = allowDeferredMolang ? ClientModelManager.getModelContext(this.modelId)
+                : ClientModelManager.getFullModelContext(this.modelId);
+        boolean needsFullPreview = !allowDeferredMolang && available.isEmpty() && !"default".equals(this.modelId);
+        if (!(this instanceof IPreviewAnimatable) || needsFullPreview) {
             ClientModelManager.requestUsedModel(this.modelId,
                     this instanceof PlayerCapability && this.entity == net.minecraft.client.Minecraft.getInstance().player,
                     this instanceof CustomPlayerEntity player ? player.currentTextureName : null);
         }
-        ClientModelManager.getModelContext(this.modelId).ifPresentOrElse(assembly -> {
+        available.ifPresentOrElse(assembly -> {
             if (this.renderShape == null || this.renderShape.isDefault || assembly != this.renderShape.context) {
                 this.renderShape = buildRenderShape(assembly, false);
             }
@@ -172,6 +183,10 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         }
     }
 
+    protected boolean allowsDeferredMolang() {
+        return false;
+    }
+
     public final ModelWrapper getRenderShape() {
         return this.renderShape;
     }
@@ -194,8 +209,10 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     public void reset() {
         if (this.modelFuture != null) awaitAsyncResult();
         super.reset();
+        this.worldPose = null;
         this.bones = null;
         this.updateTicks = 0;
+        this.reusableWorldPose = false;
         this.independentPoseSampling = false;
         this.poseResamplingUnsafe = false;
         this.safelyOffscreen = false;
@@ -267,18 +284,29 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     void prepareAsyncUpdate() {
         RenderSystem.assertOnRenderThread();
         awaitAsyncResult();
+        this.worldPose = null;
+        this.asyncPoseReusable = false;
         this.modelFuture = new CompletableFuture<>();
+    }
+
+    void finishWorldFrame() {
+        this.worldPose = null;
+        awaitAsyncResult();
     }
 
     void updateFrameVisibility(long frame, @Nullable Frustum frustum) {
         this.safelyOffscreen = false;
+        this.reusableWorldPose = false;
         this.independentPoseSampling = false;
         if (!(this instanceof CustomPlayerEntity playerModel) || requiresFullRateAnimation()
                 || this.modelAssembly == null
                 || this.poseResamplingUnsafe || this.boneLookup != null
                 || !this.physicsManager.isEmpty() || this.bones != null && !this.bones.isEmpty()) return;
-        double radius = OffscreenPosePolicy.radius(this.modelAssembly);
-        if (!Double.isFinite(radius) || !getEvaluationContext().supportsPoseResampling()) return;
+        var modelPose = OffscreenPosePolicy.modelPose(this.modelAssembly);
+        if (!modelPose.reusable() || !getEvaluationContext().supportsPoseResampling()) return;
+        this.reusableWorldPose = true;
+        double radius = modelPose.offscreenRadius();
+        if (!Double.isFinite(radius)) return;
         this.independentPoseSampling = true;
         if (GeneralConfig.OFFSCREEN_ANIMATION_THROTTLE == null || !GeneralConfig.OFFSCREEN_ANIMATION_THROTTLE.get()
                 || frustum == null || frame - this.lastRenderedFrame <= 2
@@ -319,6 +347,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     @Override
     protected void onPoseSampled(float currentTick) {
         this.lastPoseSample = currentTick;
+        this.poseSamples++;
     }
 
     @Override
@@ -333,7 +362,14 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     void runAsyncUpdate(float partialTick) {
         CompletableFuture<AnimationEvent<?>> completion = this.modelFuture;
         try {
-            completion.complete(super.processAnimationImpl(partialTick, true, null));
+            long samplesBefore = this.poseSamples;
+            float previousTick = this.lastTick;
+            boolean alreadyAdvanced = this.hasUpdatedThisTick;
+            AnimationEvent<?> event = super.processAnimationImpl(partialTick, true, null);
+            boolean advanced = this.hasUpdatedThisTick && (!alreadyAdvanced || previousTick != this.lastTick);
+            // A controller update can change transitions. Share only the worker's pose-only sample.
+            this.asyncPoseReusable = this.poseSamples != samplesBefore && !advanced && canReuseWorldPose();
+            completion.complete(event);
         } catch (Throwable failure) {
             completion.completeExceptionally(failure);
         }
@@ -350,6 +386,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     public AnimationEvent<?> processAnimationImpl(float partialTick, boolean isFirstPerson,
                                                  @Nullable Consumer<EntityModelData> overrides) {
         RenderSystem.assertOnRenderThread();
+        this.worldPose = null;
         boolean hadAsyncUpdate = this.modelFuture != null;
         AnimationEvent<?> event = awaitAsyncResult();
         this.lastRenderedFrame = EntityRenderCache.frameIndex();
@@ -361,6 +398,65 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         }
         return super.processAnimationImpl(partialTick, isFirstPerson, overrides);
     }
+
+    @Nullable
+    public AnimationEvent<?> processWorldAnimation(float partialTick) {
+        RenderSystem.assertOnRenderThread();
+        if (!EntityRenderCache.isExtracting() || !canReuseWorldPose()
+                || !(this.entity instanceof LivingEntity living) || living.isPassenger()
+                || IrisCompat.isShaderPackInUse() || RealCameraCompat.isLoaded()) {
+            return processAnimationImpl(partialTick, false, null);
+        }
+
+        long frame = EntityRenderCache.frameIndex();
+        AnimatedGeoModel model = getCurrentModel();
+        WorldPose existing = this.worldPose;
+        if (existing != null && existing.frame() == frame && existing.model() == model
+                && matchesWorldSample(existing.event(), living, partialTick)) {
+            return existing.event();
+        }
+
+        this.worldPose = null;
+        AnimationEvent<?> event = awaitAsyncResult();
+        this.lastRenderedFrame = frame;
+        this.safelyOffscreen = false;
+        if (event != null && this.asyncPoseReusable && canReuseWorldPose()
+                && matchesWorldSample(event, living, partialTick)) {
+            event = event.asWorldPose();
+            // The ordinary draw has consumed a pose-only sample for the next worker update.
+            this.wasAnimationActiveLastTick = true;
+        } else {
+            event = super.processAnimationImpl(partialTick, false, null);
+        }
+        if (event != null && model == getCurrentModel() && canReuseWorldPose()) {
+            this.worldPose = new WorldPose(frame, model, event);
+        }
+        return event;
+    }
+
+    private boolean canReuseWorldPose() {
+        return this.reusableWorldPose && !this.poseResamplingUnsafe;
+    }
+
+    private static boolean matchesWorldSample(AnimationEvent<?> event, LivingEntity entity, float partialTick) {
+        if (event.getPartialTick() != partialTick || event.getTickCount() != entity.tickCount) return false;
+        float frameTime = partialTick != 1.0f ? partialTick
+                : Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
+        if (event.getFrameTime() != frameTime) return false;
+        EntityModelData data = event.getModelData();
+        float bodyYaw = Mth.rotLerp(partialTick, entity.yBodyRotO, entity.yBodyRot);
+        float headYaw = Mth.rotLerp(partialTick, entity.yHeadRotO, entity.yHeadRot);
+        boolean child = entity.isBaby();
+        float limbSwing = entity.isAlive() ? entity.walkAnimation.position(partialTick) : 0.0f;
+        float limbSwingAmount = entity.isAlive() ? entity.walkAnimation.speed(partialTick) : 0.0f;
+        return !data.isSitting && data.isChild == child && data.lerpBodyRot == bodyYaw
+                && data.rawNetHeadYaw == headYaw - bodyYaw
+                && data.rawHeadPitch == Mth.lerp(partialTick, entity.xRotO, entity.getXRot())
+                && event.getLimbSwing() == (child ? limbSwing * 3.0f : limbSwing)
+                && event.getLimbSwingAmount() == limbSwingAmount;
+    }
+
+    private record WorldPose(long frame, AnimatedGeoModel model, AnimationEvent<?> event) {}
 
     public AnimationEvent<?> awaitAsyncResult() {
         CompletableFuture<AnimationEvent<?>> completion = this.modelFuture;

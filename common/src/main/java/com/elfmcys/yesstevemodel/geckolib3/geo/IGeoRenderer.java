@@ -17,10 +17,17 @@ public interface IGeoRenderer<T extends AnimatableEntity<?>> {
     default PreparedModelMesh extractMesh(AnimatedGeoModel model, T animatable, PoseStack localPose,
             int renderPartMask, int packedLight, int packedOverlay,
             float red, float green, float blue, float alpha) {
+        return extractMesh(model, animatable, localPose, renderPartMask, packedLight, packedOverlay,
+                red, green, blue, alpha, -1);
+    }
+
+    default PreparedModelMesh extractMesh(AnimatedGeoModel model, T animatable, PoseStack localPose,
+            int renderPartMask, int packedLight, int packedOverlay,
+            float red, float green, float blue, float alpha, int textureIndex) {
         animatable.resetAnimationState();
         PreparedModelMesh mesh = JavaModelRenderer.prepareMesh(localPose.last(), model.getGeoModel(),
                 model.getMatrixData(), model.getAbsPivotData(), renderPartMask, packedLight,
-                packedOverlay, red, green, blue, alpha);
+                packedOverlay, red, green, blue, alpha, textureIndex);
         setCurrentModelRenderCycle(EModelRenderCycle.REPEATED);
         return mesh;
     }

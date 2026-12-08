@@ -640,6 +640,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             model.properties.guiBackground = reader.readString();
 
             int avatarsCount = reader.readVarInt();
+            var avatars = new ArrayList<RawYsmModel.RawImage>();
             for (int i = 0; i < avatarsCount; i++) {
                 RawYsmModel.RawImage avatar = new RawYsmModel.RawImage();
                 avatar.name = reader.readString();
@@ -648,13 +649,9 @@ public class YSMBinaryDeserializer implements AutoCloseable{
                 avatar.height = reader.readVarInt();
                 avatar.format = reader.readVarInt();
                 avatar.unknownFlag = reader.readVarInt();
-                if (i < model.metadata.authors.size()) {
-                    model.metadata.authors.get(i).avatar = avatar.name;
-                    model.metadata.authors.get(i).avatarImage = avatar;
-                } else {
-                    model.metadata.extraAvatars.add(avatar);
-                }
+                avatars.add(avatar);
             }
+            bindCacheAvatars(avatars);
         }
 
         if (format <= 15) return;
@@ -670,6 +667,33 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             bg.unknownFlag = reader.readVarInt();
             model.properties.backgroundImages.add(bg);
         }
+    }
+
+    private void bindCacheAvatars(List<RawYsmModel.RawImage> avatars) {
+        if (avatars.isEmpty()) return;
+        var authorNames = new HashSet<String>();
+        for (var author : model.metadata.authors) authorNames.add(author.name);
+        var namedAvatars = new HashMap<String, RawYsmModel.RawImage>();
+        for (var avatar : avatars) {
+            if (!authorNames.contains(avatar.name)) {
+                for (int i = 0; i < avatars.size(); i++) {
+                    var positional = avatars.get(i);
+                    if (i < model.metadata.authors.size()) setAvatar(model.metadata.authors.get(i), positional);
+                    else model.metadata.extraAvatars.add(positional);
+                }
+                return;
+            }
+            namedAvatars.putIfAbsent(avatar.name, avatar);
+        }
+        for (var author : model.metadata.authors) {
+            var avatar = namedAvatars.get(author.name);
+            if (avatar != null) setAvatar(author, avatar);
+        }
+    }
+
+    private static void setAvatar(RawYsmModel.RawMetadata.Author author, RawYsmModel.RawImage avatar) {
+        author.avatar = avatar.name;
+        author.avatarImage = avatar;
     }
 
     private void parseLegacyYSMInfo() {

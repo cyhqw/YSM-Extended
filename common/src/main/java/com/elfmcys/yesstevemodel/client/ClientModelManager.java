@@ -417,7 +417,7 @@ public class ClientModelManager {
         boolean requestedExists = catalog.containsKey(requestedId);
         String modelId = requestedExists ? requestedId : "default";
         ModelAssembly model = catalog.get(modelId);
-        if (model == null) return false;
+        if (model == null || !model.hasPreparedMolang()) return false;
         var textures = model.getAnimationBundle().getTextures();
         if (textures.isEmpty()) return false;
         String preferredTexture = requestedExists ? requestedTexture : model.getModelData().getModelProperties().getDefaultTexture();
@@ -478,6 +478,10 @@ public class ClientModelManager {
 
     public static Optional<ModelAssembly> getModelContext(String id) {
         return Optional.ofNullable(residency.models().get(id));
+    }
+
+    public static Optional<ModelAssembly> getFullModelContext(String id) {
+        return getModelContext(id).filter(ModelAssembly::hasPreparedMolang);
     }
 
     public static Map<String, ModelCatalogEntry> getCatalogEntries() {
@@ -890,6 +894,7 @@ public class ClientModelManager {
     public static void flushPendingModels() {
         if (loads.pendingCount() == 0) return;
         ClientModelResidency.Installation installation = residency.beginInstallation();
+        Map<String, ModelLoadPriority> fullRequests = new HashMap<>();
         long started = System.nanoTime();
         int installed = 0;
         boolean catalogChanged = false;
@@ -898,7 +903,12 @@ public class ClientModelManager {
             if (pending == null) break;
             if (!loads.isCurrent(pending)) {
                 loads.complete(pending);
-                residency.release(pending.assembly());
+                if (!pending.preparesResidentModel()) residency.release(pending.assembly());
+                continue;
+            }
+            installed++;
+            if (pending.preparesResidentModel()) {
+                loads.complete(pending);
                 continue;
             }
             installation.install(pending.modelId(), pending.assembly(), loads.revision(pending));
@@ -910,16 +920,23 @@ public class ClientModelManager {
                 catalogChanged |= updateCatalogMetadata(pending.modelId(), source.local() == null ? source : source.local(),
                         info, source.isAuth());
                 ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), request.priority.ordinal());
-                YesSteveModel.LOGGER.info("[YSM Load] {}: complete assembly installed after {}ms", pending.modelId(), elapsedMillis(request.started));
+                YesSteveModel.LOGGER.info("[YSM Load] {}: assembly installed after {}ms (Molang fully prepared: {})",
+                        pending.modelId(), elapsedMillis(request.started), pending.assembly().hasPreparedMolang());
             } else {
                 if (inUse(pending.modelId())) {
                     ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), pending.modelId().equals(preferredModelId())
                             ? ModelLoadPriority.CURRENT.ordinal() : ModelLoadPriority.WORLD.ordinal());
                 }
             }
-            installed++;
+            if (!pending.assembly().hasPreparedMolang()) {
+                String id = pending.modelId();
+                if (id.equals(preferredModelId()) || id.equals(switchingModelId)) fullRequests.put(id, ModelLoadPriority.CURRENT);
+                else if (inUse(id)) fullRequests.put(id, ModelLoadPriority.WORLD);
+                else if (request != null && request.priority != ModelLoadPriority.PREVIEW) fullRequests.put(id, request.priority);
+            }
         }
         installation.finish(inUseModelIds(), loads.requestedIds());
+        fullRequests.forEach(ClientModelManager::requestModel);
         if (catalogChanged) forEachGuiWidget(IGuiWidget::onModelMetadataUpdated);
         forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         finishRequestedSwitch();
@@ -939,9 +956,9 @@ public class ClientModelManager {
                 residency.touch(modelId);
                 ClientModelResidency.prioritize(loaded, preferredTexture(modelId), priority.ordinal());
             }
-            return;
+            if (priority == ModelLoadPriority.PREVIEW || loaded.hasPreparedMolang()) return;
         }
-        loads.request(modelId, priority, preferredTexture(modelId));
+        loads.request(modelId, priority, preferredTexture(modelId), loaded);
     }
 
     public static String preferredModelId() {
@@ -1024,13 +1041,15 @@ public class ClientModelManager {
 
     private static void finishRequestedSwitch() {
         if (switchingModelId == null) return;
-        if (ClientModelBlacklist.isDisabled(switchingModelId) || modelState(switchingModelId) == ModelCatalogEntry.State.FAILED) {
+        Source source = loads.source(switchingModelId);
+        if (ClientModelBlacklist.isDisabled(switchingModelId) || modelState(switchingModelId) == ModelCatalogEntry.State.FAILED
+                || source != null && loads.failed(switchingModelId, source)) {
             switchingModelId = null;
             switchingTexture = null;
             return;
         }
-        ModelAssembly assembly = residency.models().get(switchingModelId);
-        if (assembly == null) return;
+        ModelAssembly assembly = residency.get(switchingModelId);
+        if (assembly == null || !assembly.hasPreparedMolang()) return;
         String id = switchingModelId;
         var textures = assembly.getAnimationBundle().getTextures();
         String texture = textures.containsKey(switchingTexture) ? switchingTexture : assembly.getAnimationBundle().getDefaultTextureName();

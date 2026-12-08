@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo.render.built;
 
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.resource.models.GeometryDescription;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -68,6 +69,8 @@ public class GeoModel {
     private final GeometryDescription properties;
 
     private boolean[] translucentTexture;
+    private byte[] faceAlphaPasses = new byte[0];
+    private int alphaTextureCount;
 
     @NotNull
     public final List<IntList> extraLeftHandGroups = new ObjectArrayList<>();
@@ -102,6 +105,7 @@ public class GeoModel {
         public final float[] uvs = new float[8];
         public final float[] normal = new float[3];
         public boolean isTranslucent;
+        public int alphaPassOffset = -1;
     }
 
     /** @deprecated Java geometry owns no native or per-model GPU allocation to release. */
@@ -171,6 +175,18 @@ public class GeoModel {
             return false;
         }
         return this.translucentTexture[i];
+    }
+
+    public void setFaceAlphaPasses(byte[] passes, int textureCount) {
+        this.faceAlphaPasses = passes;
+        this.alphaTextureCount = textureCount;
+    }
+
+    public int alphaPasses(BakedQuad quad, int textureIndex) {
+        if (quad.alphaPassOffset < 0 || textureIndex < 0 || textureIndex >= alphaTextureCount) {
+            return TextureAlpha.BOTH_PASSES;
+        }
+        return faceAlphaPasses[quad.alphaPassOffset + textureIndex];
     }
 
     public void setTranslucentTexture(int i, boolean translucent) {

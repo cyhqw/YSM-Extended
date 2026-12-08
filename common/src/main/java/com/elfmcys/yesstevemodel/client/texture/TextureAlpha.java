@@ -6,7 +6,14 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 
 /** Combines alpha extraction, visibility classification and 8x8 tile aggregation. */
-final class TextureAlpha {
+public final class TextureAlpha {
+    public static final int VISIBLE = 1;
+    public static final int HAS_HOLE = 2;
+    public static final int TRANSLUCENT = 4;
+    public static final int OPAQUE_PASS = 8;
+    public static final int TRANSPARENT_PASS = 16;
+    public static final int BOTH_PASSES = OPAQUE_PASS | TRANSPARENT_PASS;
+
     static final int TILE_SIZE = 8;
     private static final long ALPHA_MASK = 0xff000000ff000000L;
     private static final VarHandle FLAG_WORDS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
@@ -33,11 +40,11 @@ final class TextureAlpha {
                     int offset = (row + start) * 4;
                     long a = source.getLong(offset), b = source.getLong(offset + 8);
                     long c = source.getLong(offset + 16), d = source.getLong(offset + 24);
-                    int flag = ((a | b | c | d) & ALPHA_MASK) == 0 ? 2
-                            : ((a & b & c & d) & ALPHA_MASK) == ALPHA_MASK ? 1 : 0;
+                    int flag = ((a | b | c | d) & ALPHA_MASK) == 0 ? HAS_HOLE
+                            : ((a & b & c & d) & ALPHA_MASK) == ALPHA_MASK ? VISIBLE | OPAQUE_PASS : 0;
                     if (flag != 0) {
                         // Eight fully transparent/opaque pixels need four loads and one packed flag store.
-                        FLAG_WORDS.set(flags, row + start, flag == 1 ? 0x0101010101010101L : 0x0202020202020202L);
+                        FLAG_WORDS.set(flags, row + start, flag * 0x0101010101010101L);
                         flags[tiles + tile] |= (byte) flag;
                         if (flag != uniform) uniform = 0;
                         continue;
@@ -56,7 +63,11 @@ final class TextureAlpha {
         return new OuterFileTexture.AlphaData(width, height, flags, true, uniform, 0, 0, 0);
     }
 
-    private static int flagsForAlpha(int alpha) {
-        return alpha == 0 ? 2 : alpha == 255 ? 1 : 7;
+    public static int flagsForAlpha(int alpha) {
+        if (alpha == 0) return HAS_HOLE;
+        if (alpha == 255) return VISIBLE | OPAQUE_PASS;
+        // model_alpha.fsh discards below 0.1 and routes 0.99 or higher to the opaque pass.
+        int pass = alpha >= 253 ? OPAQUE_PASS : alpha >= 26 ? TRANSPARENT_PASS : 0;
+        return VISIBLE | HAS_HOLE | TRANSLUCENT | pass;
     }
 }

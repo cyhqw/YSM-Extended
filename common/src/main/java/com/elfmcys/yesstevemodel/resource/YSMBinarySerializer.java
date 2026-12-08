@@ -2,29 +2,49 @@ package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
+import com.elfmcys.yesstevemodel.security.YsmCrypt;
 import io.netty.buffer.Unpooled;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.*;
 
 public class YSMBinarySerializer {
 
+    private enum Output { CACHE, NETWORK, STANDALONE }
+
+    public static byte[] encodeV3(RawYsmModel model, String random, long timestamp, String extra) throws Exception {
+        try (YSMByteBuf buf = new YSMByteBuf(Unpooled.buffer())) {
+            int format = 32;
+            buf.writeDword(format);
+            writeModern(buf, model, format, Output.STANDALONE);
+            buf.writeVarInt(model.footer.version == 65535 ? format : model.footer.version);
+            buf.writeVarInt(1);
+            buf.writeString(random);
+            buf.writeVarLong(timestamp);
+            buf.writeString(extra == null ? "" : extra);
+            buf.writeString(""); // order_info
+            return YsmCrypt.encryptYsmFile(buf.toArray());
+        }
+    }
+
     public static YSMByteBuf serialize(RawYsmModel model, int format, boolean writeFooter) {
-        return serialize(model, format, writeFooter, true);
+        return serialize(model, format, writeFooter, Output.NETWORK);
     }
 
     /** The private cache reader accepts RGBA directly; only public exports need image transcoding. */
     public static YSMByteBuf serializeCache(RawYsmModel model) {
-        return serialize(model, 32, true, false);
+        return serialize(model, 32, true, Output.CACHE);
     }
 
-    private static YSMByteBuf serialize(RawYsmModel model, int format, boolean writeFooter, boolean portableImages) {
+    private static YSMByteBuf serialize(RawYsmModel model, int format, boolean writeFooter, Output output) {
         YSMByteBuf buf = new YSMByteBuf(Unpooled.buffer());
         if (format >= 16) {
-            writeModern(buf, model, format, portableImages);
+            writeModern(buf, model, format, output);
 
             if (writeFooter) {
                 writeFooter(buf, model); // 这个是服务器模型模型下发的，不是导出.ysm的，两个很像，待分析尝试合并
@@ -45,7 +65,7 @@ public class YSMBinarySerializer {
             return;
         }
 
-        buf.writeVarInt(model.footer.version != 0 ? model.footer.version : 65535);
+        buf.writeVarInt(model.footer.version);
 
         buf.writeVarInt(model.footer.unkInt1);
 
@@ -61,15 +81,17 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeModern(YSMByteBuf buf, RawYsmModel model, int format, boolean portableImages) {
+    private static void writeModern(YSMByteBuf buf, RawYsmModel model, int format, Output output) {
+        boolean standalone = output == Output.STANDALONE;
+        boolean mergeInstructions = standalone && model.properties.mergeMultilineExpr;
         writeSoundFiles(buf, model.soundFiles, format);
         writeFunctionFiles(buf, model.functionFiles);
         writeLanguageFiles(buf, model.languageFiles);
         if (format < 26) {
             throw new UnsupportedOperationException();
         } else {
-            writeSubEntities(buf, model.vehicles, format, portableImages);
-            writeSubEntities(buf, model.projectiles, format, portableImages);
+            writeSubEntities(buf, model.vehicles, format, output, mergeInstructions);
+            writeSubEntities(buf, model.projectiles, format, output, mergeInstructions);
         }
         buf.writeVarInt(1); // unknown
 
@@ -78,11 +100,11 @@ public class YSMBinarySerializer {
         for (RawYsmModel.RawAnimationFile animFile : mainAnimFiles.values()) {
             buf.writeVarInt(animFile.animType);
             buf.writeString(animFile.fileHash != null ? animFile.fileHash : "");
-            writeAnimationFileContent(buf, animFile, format);
+            writeAnimationFileContent(buf, animFile, format, standalone, mergeInstructions);
         }
 
-        writeAnimationControllers(buf, model.mainEntity.animationControllerFiles, format, true);
-        writeTextureFiles(buf, model.mainEntity.textures, portableImages);
+        writeAnimationControllers(buf, model.mainEntity.animationControllerFiles, format, true, mergeInstructions);
+        writeTextureFiles(buf, model.mainEntity.textures, output);
 
         List<RawYsmModel.RawGeometry> geoList = new ArrayList<>();
         if (model.mainEntity.mainModel != null) geoList.add(model.mainEntity.mainModel);
@@ -94,13 +116,15 @@ public class YSMBinarySerializer {
         for (RawYsmModel.RawGeometry geo : geoList) {
             buf.writeVarInt(geo.modelType);
             buf.writeString(geo.sha256 != null ? geo.sha256 : "");
-            writeGeometry(buf, geo, format);
+            writeGeometry(buf, geo, standalone);
         }
 
-        writeYsmJson(buf, model, format, portableImages);
+        writeYsmJson(buf, model, format, output);
     }
 
-    private static void writeSubEntities(YSMByteBuf buf, List<RawYsmModel.RawSubEntity> entities, int format, boolean portableImages) {
+    private static void writeSubEntities(YSMByteBuf buf, List<RawYsmModel.RawSubEntity> entities, int format,
+                                         Output output, boolean mergeInstructions) {
+        boolean standalone = output == Output.STANDALONE;
         buf.writeVarInt(entities.size());
         for (RawYsmModel.RawSubEntity sub : entities) {
 
@@ -108,43 +132,24 @@ public class YSMBinarySerializer {
                 buf.writeString(sub.matchIds != null && sub.matchIds.length > 0 ? sub.matchIds[0] : "unknown");
             }
 
-            buf.writeVarInt(sub.animationFiles.size());
-            for (RawYsmModel.RawAnimationFile animFile : sub.animationFiles.values()) {
+            var animations = sub.animationFiles.values();
+            if (standalone && animations.size() > 1) animations = List.of(new ArrayList<>(animations).getLast());
+            buf.writeVarInt(animations.size());
+            for (RawYsmModel.RawAnimationFile animFile : animations) {
                 buf.writeString(animFile.fileHash != null ? animFile.fileHash : "");
-                writeAnimationFileContent(buf, animFile, format);
+                writeAnimationFileContent(buf, animFile, format, standalone, mergeInstructions);
             }
 
-            writeAnimationControllers(buf, sub.animationControllerFiles, format, false);
-
-            RawYsmModel.RawTexture baseTex = sub.textures.values().iterator().next();
-            byte[] baseData = baseTex.data;
-            int baseFormat = baseTex.imageFormat;
-            if (baseFormat == -1 && portableImages) {
-                baseData = convertRgbaToPng(baseData, baseTex.width, baseTex.height);
-                baseFormat = 2;
+            var controllers = sub.animationControllerFiles;
+            if (standalone && controllers.size() > 1) {
+                var combined = new RawYsmModel.RawAnimationControllerFile();
+                for (var file : controllers) combined.controllers.putAll(file.controllers);
+                controllers = List.of(combined);
             }
-            writeSpecialImage(buf, baseTex.hash, baseData);
-            buf.writeVarInt(baseTex.width);
-            buf.writeVarInt(baseTex.height);
-            buf.writeVarInt(baseFormat);
-            buf.writeVarInt(baseTex.unknownFlag);
-            buf.writeVarInt(baseTex.subTextures.size());
-            for (RawYsmModel.RawTexture.SubTexture subTex : baseTex.subTextures) {
-                buf.writeVarInt(subTex.specularType);
-                byte[] subData = subTex.data;
-                int subFormat = subTex.imageFormat;
-                if (subFormat == -1 && portableImages) {
-                    subData = convertRgbaToPng(subData, subTex.width, subTex.height);
-                    subFormat = 2;
-                }
-                writeSpecialImage(buf, subTex.hash, subData);
-                buf.writeVarInt(subTex.width);
-                buf.writeVarInt(subTex.height);
-                buf.writeVarInt(subFormat);
-                buf.writeVarInt(subTex.unknownFlag);
-            }
+            writeAnimationControllers(buf, controllers, format, false, mergeInstructions);
+            writeTexture(buf, sub.textures.values().iterator().next(), output);
             buf.writeString(sub.model != null && sub.model.sha256 != null ? sub.model.sha256 : "");
-            writeGeometry(buf, sub.model, format);
+            writeGeometry(buf, sub.model, standalone);
             if (format > 26) {
                 if (sub.matchIds != null && sub.matchIds.length > 0) {
                     buf.writeVarInt(sub.matchIds.length);
@@ -158,7 +163,7 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeGeometry(YSMByteBuf buf, RawYsmModel.RawGeometry geo, int format) {
+    private static void writeGeometry(YSMByteBuf buf, RawYsmModel.RawGeometry geo, boolean standalone) {
         buf.writeVarInt(geo.bones.size());
         for (RawYsmModel.RawBone bone : geo.bones) {
             buf.writeString(bone.parentName != null ? bone.parentName : "");
@@ -173,16 +178,16 @@ public class YSMBinarySerializer {
                         buf.writeFloat(face.v[v]);
                     }
                 }
-                buf.writeVarInt(cube.unkInt1);
-                buf.writeVarInt(cube.unkInt2);
-                buf.writeVarInt(cube.unkInt3);
+                writeFlag(buf, standalone, cube.unkInt1);
+                writeFlag(buf, standalone, cube.unkInt2);
+                writeFlag(buf, standalone, cube.unkInt3);
             }
             buf.writeString(bone.name != null ? bone.name : "");
-            buf.writeVarInt(bone.unkPad1);
-            buf.writeVarInt(bone.unkPad2);
-            buf.writeVarInt(bone.unkPad3);
-            buf.writeVarInt(bone.unkPad4);
-            buf.writeVarInt(bone.unkPad5);
+            writeFlag(buf, standalone, bone.unkPad1);
+            writeFlag(buf, standalone, bone.unkPad2);
+            writeFlag(buf, standalone, bone.unkPad3);
+            writeFlag(buf, standalone, bone.unkPad4);
+            writeFlag(buf, standalone, bone.unkPad5);
             writeVector3D(buf, bone.pivot);
             writeVector3D(buf, bone.rotation);
         }
@@ -198,11 +203,16 @@ public class YSMBinarySerializer {
         buf.writeFloat(geo.unkFloat1);
         buf.writeFloat(geo.unkFloat2);
         buf.writeVarInt(0); // hasInfoJsonFlag
-        buf.writeVarInt(geo.footerPad1);
-        buf.writeVarInt(geo.footerPad2);
-        buf.writeVarInt(geo.footerPad3);
+        buf.writeVarInt(standalone ? 0 : geo.footerPad1);
+        buf.writeVarInt(standalone ? 0 : geo.footerPad2);
+        buf.writeVarInt(standalone ? 0 : geo.footerPad3);
     }
-    private static void writeAnimationFileContent(YSMByteBuf buf, RawYsmModel.RawAnimationFile animFile, int format) {
+
+    private static void writeFlag(YSMByteBuf buf, boolean standalone, int flag) {
+        buf.writeVarInt(standalone && flag != 0 ? 1 : flag);
+    }
+    private static void writeAnimationFileContent(YSMByteBuf buf, RawYsmModel.RawAnimationFile animFile, int format,
+                                                  boolean standalone, boolean mergeInstructions) {
         buf.writeVarInt(animFile.animations.size());
         for (RawYsmModel.RawAnimation anim : animFile.animations.values()) {
             buf.writeString(anim.name);
@@ -210,15 +220,15 @@ public class YSMBinarySerializer {
             buf.writeVarInt(anim.loopMode);
 
             if (format > 9) {
-                buf.writeVarInt(anim.unkInt1);
-                buf.writeVarInt(anim.unkInt2);
+                buf.writeVarInt(standalone ? 0 : anim.unkInt1);
+                buf.writeVarInt(standalone ? 0 : anim.unkInt2);
 
                 int hasBlend = (anim.blendWeight != null) ? 1 : 0;
                 buf.writeVarInt(hasBlend);
                 if (hasBlend > 0) {
                     writeMolangValue(buf, anim.blendWeight);
                 }
-                buf.writeVarInt(anim.unkInt4);
+                buf.writeVarInt(standalone ? 0 : anim.unkInt4);
             }
 
             // 骨骼动画
@@ -233,8 +243,7 @@ public class YSMBinarySerializer {
             // timeline
             buf.writeVarInt(anim.timelineEvents.size());
             for (RawYsmModel.RawTimelineEvent event : anim.timelineEvents) {
-                buf.writeVarInt(event.events.size());
-                for (String e : event.events) buf.writeString(e);
+                writeInstructions(buf, event.events, mergeInstructions);
                 buf.writeFloat(event.timestamp * 20f);
             }
 
@@ -267,7 +276,9 @@ public class YSMBinarySerializer {
     }
 
     private static void writeMolangValue(YSMByteBuf buf, Object val) {
-        if (val instanceof Float) {
+        if (val == null) {
+            buf.writeByte((byte) 0);
+        } else if (val instanceof Float) {
             buf.writeByte((byte) 0x01);
             buf.writeFloat((Float) val);
         } else if (val instanceof String) {
@@ -278,17 +289,29 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeAnimationControllers(YSMByteBuf buf, List<RawYsmModel.RawAnimationControllerFile> files, int format, boolean writeName) {
+    private static void writeInstructions(YSMByteBuf buf, List<String> instructions, boolean merge) {
+        if (merge && instructions.size() > 1) {
+            buf.writeVarInt(1);
+            buf.writeString(String.join("\n", instructions));
+        } else {
+            buf.writeVarInt(instructions.size());
+            for (String instruction : instructions) buf.writeString(instruction);
+        }
+    }
+
+    private static void writeAnimationControllers(YSMByteBuf buf, List<RawYsmModel.RawAnimationControllerFile> files,
+                                                  int format, boolean writeName, boolean mergeInstructions) {
         buf.writeVarInt(files.size());
 
         for (RawYsmModel.RawAnimationControllerFile file : files) {
             if (writeName) buf.writeString(file.name != null ? file.name : "");
             buf.writeString(file.hash != null ? file.hash : "");
-            writeAnimationControllerBody(buf, file.controllers, format);
+            writeAnimationControllerBody(buf, file.controllers, format, mergeInstructions);
         }
     }
 
-    private static void writeAnimationControllerBody(YSMByteBuf buf, Map<String, RawYsmModel.RawAnimationController> controllers, int format) {
+    private static void writeAnimationControllerBody(YSMByteBuf buf, Map<String, RawYsmModel.RawAnimationController> controllers,
+                                                      int format, boolean mergeInstructions) {
         buf.writeVarInt(controllers.size()); // 对应 animationCount
         for (RawYsmModel.RawAnimationController ac : controllers.values()) {
             buf.writeString(ac.animationName);
@@ -313,12 +336,10 @@ public class YSMBinarySerializer {
                 }
 
                 // on_entry
-                buf.writeVarInt(state.onEntry.size());
-                for (String s : state.onEntry) buf.writeString(s);
+                writeInstructions(buf, state.onEntry, mergeInstructions);
 
                 // on_exit
-                buf.writeVarInt(state.onExit.size());
-                for (String s : state.onExit) buf.writeString(s);
+                writeInstructions(buf, state.onExit, mergeInstructions);
 
                 // blend_transition
                 if (!state.blendTransitions.isEmpty()) {
@@ -343,38 +364,22 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeTextureFiles(YSMByteBuf buf, Map<String, RawYsmModel.RawTexture> textures, boolean portableImages) {
+    private static void writeTextureFiles(YSMByteBuf buf, Map<String, RawYsmModel.RawTexture> textures, Output output) {
         buf.writeVarInt(textures.size());
         for (RawYsmModel.RawTexture tex : textures.values()) {
             buf.writeString(tex.name);
-            buf.writeString(tex.hash != null ? tex.hash : "");
-            byte[] texData = tex.data;
-            int texFormat = tex.imageFormat;
-            if (texFormat == -1 && portableImages) {
-                texData = convertRgbaToPng(texData, tex.width, tex.height);
-                texFormat = 2;
-            }
-            buf.writeByteArray(texData);
-            buf.writeVarInt(tex.width);
-            buf.writeVarInt(tex.height);
-            buf.writeVarInt(texFormat);
-            buf.writeVarInt(tex.unknownFlag);
+            writeTexture(buf, tex, output);
+        }
+    }
 
-            buf.writeVarInt(tex.subTextures.size());
-            for (RawYsmModel.RawTexture.SubTexture sub : tex.subTextures) {
-                buf.writeVarInt(sub.specularType);
-                byte[] subData = sub.data;
-                int subFormat = sub.imageFormat;
-                if (subFormat == -1 && portableImages) {
-                    subData = convertRgbaToPng(subData, sub.width, sub.height);
-                    subFormat = 2;
-                }
-                writeSpecialImage(buf, sub.hash, subData);
-                buf.writeVarInt(sub.width);
-                buf.writeVarInt(sub.height);
-                buf.writeVarInt(subFormat);
-                buf.writeVarInt(sub.unknownFlag);
-            }
+    private static void writeTexture(YSMByteBuf buf, RawYsmModel.RawTexture texture, Output output) {
+        buf.writeString(texture.hash == null ? "" : texture.hash);
+        writeImage(buf, texture.data, texture.width, texture.height, texture.imageFormat, texture.unknownFlag, output);
+        buf.writeVarInt(texture.subTextures.size());
+        for (var layer : texture.subTextures) {
+            buf.writeVarInt(layer.specularType);
+            buf.writeString(layer.hash == null ? "" : layer.hash);
+            writeImage(buf, layer.data, layer.width, layer.height, layer.imageFormat, layer.unknownFlag, output);
         }
     }
 
@@ -412,9 +417,25 @@ public class YSMBinarySerializer {
         }
     }
 
-    private static void writeSpecialImage(YSMByteBuf buf, String hash, byte[] data) {
-        buf.writeString(hash != null ? hash : "");
+    private static void writeImage(YSMByteBuf buf, byte[] data, int width, int height, int format, int frames, Output output) {
+        if (format == -1 && output == Output.NETWORK) {
+            data = convertRgbaToPng(data, width, height);
+            format = 2;
+        }
+        if (output == Output.STANDALONE) {
+            if (format == 1) {
+                // Standalone V3 reserves encoding 1 for raw RGBA. Folder/cache encoding 1 is BMP.
+                data = transcodeBmpToPng(data);
+                format = 2;
+            } else if (format == -1) {
+                format = 1;
+            }
+        }
         buf.writeByteArray(data);
+        buf.writeVarInt(width);
+        buf.writeVarInt(height);
+        buf.writeVarInt(format);
+        buf.writeVarInt(output == Output.STANDALONE ? 1 : frames);
     }
 
     private static void writeVector3D(YSMByteBuf buf, float[] vec) {
@@ -423,9 +444,10 @@ public class YSMBinarySerializer {
         buf.writeFloat(vec[2]);
     }
 
-    private static void writeYsmJson(YSMByteBuf buf, RawYsmModel model, int format, boolean portableImages) {
+    private static void writeYsmJson(YSMByteBuf buf, RawYsmModel model, int format, Output output) {
         RawYsmModel.RawProperties props = model.properties;
         RawYsmModel.RawMetadata meta = model.metadata;
+        boolean standalone = output == Output.STANDALONE;
 
         buf.writeString(props.sha256 != null ? props.sha256 : "");
         buf.writeVarInt(1); // isNewVersionYsm
@@ -453,8 +475,8 @@ public class YSMBinarySerializer {
             buf.writeString(l.getValue());
         }
 
-        buf.writeFloat(props.widthScale);
-        buf.writeFloat(props.heightScale);
+        buf.writeFloat(standalone ? props.heightScale : props.widthScale);
+        buf.writeFloat(standalone ? props.widthScale : props.heightScale);
 
         // extra_animation
         buf.writeVarInt(props.extraAnimations.size());
@@ -521,28 +543,7 @@ public class YSMBinarySerializer {
             buf.writeString(props.guiBackground != null ? props.guiBackground : "");
 
             // 头像
-            List<RawYsmModel.RawImage> avatars = new ArrayList<>();
-            for (RawYsmModel.RawMetadata.Author author : meta.authors) {
-                if (author.avatarImage != null) {
-                    avatars.add(author.avatarImage);
-                }
-            }
-            avatars.addAll(meta.extraAvatars);
-            buf.writeVarInt(avatars.size());
-            for (RawYsmModel.RawImage img : avatars) {
-                buf.writeString(img.name != null ? img.name : "");
-                byte[] imgData = img.data;
-                int imgFormat = img.format;
-                if (imgFormat == -1 && portableImages) {
-                    imgData = convertRgbaToPng(imgData, img.width, img.height);
-                    imgFormat = 2;
-                }
-                buf.writeByteArray(imgData);
-                buf.writeVarInt(img.width);
-                buf.writeVarInt(img.height);
-                buf.writeVarInt(imgFormat);
-                buf.writeVarInt(img.unknownFlag);
-            }
+            writeAvatars(buf, meta, output);
         }
 
         // 背景图
@@ -550,18 +551,43 @@ public class YSMBinarySerializer {
             buf.writeVarInt(props.backgroundImages.size());
             for (RawYsmModel.RawImage bg : props.backgroundImages) {
                 buf.writeString(bg.name != null ? bg.name : "");
-                byte[] bgData = bg.data;
-                int bgFormat = bg.format;
-                if (bgFormat == -1 && portableImages) {
-                    bgData = convertRgbaToPng(bgData, bg.width, bg.height);
-                    bgFormat = 2;
-                }
-                buf.writeByteArray(bgData);
-                buf.writeVarInt(bg.width);
-                buf.writeVarInt(bg.height);
-                buf.writeVarInt(bgFormat);
-                buf.writeVarInt(bg.unknownFlag);
+                writeImage(buf, bg.data, bg.width, bg.height, bg.format, bg.unknownFlag, output);
             }
+        }
+    }
+
+    private static void writeAvatars(YSMByteBuf buf, RawYsmModel.RawMetadata metadata, Output output) {
+        if (output == Output.STANDALONE) {
+            var avatars = new LinkedHashMap<String, RawYsmModel.RawImage>();
+            for (var author : metadata.authors) {
+                if (author.avatarImage != null) avatars.putIfAbsent(author.name, author.avatarImage);
+            }
+            buf.writeVarInt(avatars.size());
+            for (var entry : avatars.entrySet()) writeNamedImage(buf, entry.getKey(), entry.getValue(), output);
+            return;
+        }
+        var avatars = new ArrayList<RawYsmModel.RawImage>();
+        for (var author : metadata.authors) {
+            if (author.avatarImage != null) avatars.add(author.avatarImage);
+        }
+        avatars.addAll(metadata.extraAvatars);
+        buf.writeVarInt(avatars.size());
+        for (var avatar : avatars) writeNamedImage(buf, avatar.name, avatar, output);
+    }
+
+    private static void writeNamedImage(YSMByteBuf buf, String name, RawYsmModel.RawImage image, Output output) {
+        buf.writeString(name == null ? "" : name);
+        writeImage(buf, image.data, image.width, image.height, image.format, image.unknownFlag, output);
+    }
+
+    private static byte[] transcodeBmpToPng(byte[] data) {
+        try (var stream = new ByteArrayInputStream(data); var output = new ByteArrayOutputStream()) {
+            BufferedImage image = ImageIO.read(stream);
+            if (image == null) throw new IOException("Invalid BMP image");
+            ImageIO.write(image, "PNG", output);
+            return output.toByteArray();
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
         }
     }
 

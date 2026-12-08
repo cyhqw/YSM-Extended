@@ -107,7 +107,7 @@ final class ModelSelectionCards {
             if (previous.runtime() != runtime) preview.resetModel();
         } else {
             preview = availablePreviews.pollFirst();
-            if (preview == null) preview = new PlayerPreviewEntity();
+            if (preview == null) preview = PlayerPreviewEntity.forCard();
         }
         if (runtime != null && !model.id().equals(preview.getModelId())) {
             preview.initModelWithTexture(model.id(), runtime.getAnimationBundle().getDefaultTextureName());

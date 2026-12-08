@@ -121,8 +121,11 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         if (preview != null) applyPreview(state, preview);
         if (normalizeScale) normalizePreviewScale(state);
         var heldLook = state.fireRenderEvents && !state.disableCulling ? WheelCamera.heldLook(entity, partialTick) : null;
-        AnimationEvent<?> event = animatable.processAnimationImpl(partialTick,
-                ModelPreviewRenderer.isFirstPersonOnRenderThread(), livePose ? heldLook : data -> {
+        boolean firstPerson = ModelPreviewRenderer.isFirstPersonOnRenderThread();
+        boolean worldPose = state.fireRenderEvents && !state.disableCulling && !firstPerson
+                && heldLook == null && textureOverride == null;
+        AnimationEvent<?> event = worldPose ? animatable.processWorldAnimation(partialTick)
+                : animatable.processAnimationImpl(partialTick, firstPerson, livePose ? heldLook : data -> {
                     data.lerpBodyRot = preview.bodyYaw();
                     data.rawNetHeadYaw = preview.headYaw() - preview.bodyYaw();
                     data.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(data.rawNetHeadYaw), -85.0f, 85.0f);
@@ -168,14 +171,16 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         AnimatedGeoModel model = animatable.getCurrentModel();
         state.texture = textureOverride == null ? animatable.getTextureLocation() : textureOverride;
         int textureIndex = textureOverride == null ? animatable.getTextureIndex() : 0;
+        boolean translucent = model.getGeoModel().isTranslucentTexture(textureIndex);
         state.renderType = getRenderType(state.texture, !state.isInvisible && !state.isInvisibleToPlayer,
-                state.appearsGlowing(), model.getGeoModel().isTranslucentTexture(textureIndex));
+                state.appearsGlowing(), translucent);
         state.layersFirst = animatable.isRenderLayersFirst();
         Color color = getRenderColor(animatable, partialTick);
         try (FirstPersonHeadVisibility ignored = FirstPersonHeadVisibility.hide(animatable, model, preview != null)) {
             if (state.renderType != null) state.mesh = extractMesh(model, animatable, local, 0,
                     state.lightCoords, getOverlayCoords(state, getWhiteOverlayProgress(state)),
-                    color.getRed() / 255f, color.getGreen() / 255f, color.getBlue() / 255f, color.getAlpha() / 255f);
+                    color.getRed() / 255f, color.getGreen() / 255f, color.getBlue() / 255f, color.getAlpha() / 255f,
+                    textureOverride == null && translucent && animatable.isModelReady() ? textureIndex : -1);
             if (!entity.isSpectator() && (preview == null || !preview.hideEquipment())) {
                 List<LayerSnapshot> layers = new ArrayList<>();
                 extractLayers(animatable, state, local, partialTick, layers);

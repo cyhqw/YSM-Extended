@@ -110,7 +110,7 @@ public final class ParsedModelHandoff {
         var footer = raw.footer;
         view.footer.unkInt1 = 0;
         if (footer != null && footer.version != 65535) {
-            view.footer.version = footer.version == 0 ? 65535 : footer.version;
+            view.footer.version = footer.version;
             view.footer.unkInt1 = footer.unkInt1;
             view.footer.time = footer.time;
             if (footer.unkInt1 != 0) {

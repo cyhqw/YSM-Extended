@@ -37,10 +37,14 @@ public class CRCUtils {
         return getCRC(data, 0);
     }
     public static int getCRC(byte[] data, int previous) {
+        return getCRC(data, 0, data.length, previous);
+    }
+
+    public static int getCRC(byte[] data, int from, int to, int previous) {
         int crc = previous;
         int a,b;
 
-        for(int i=0; i<data.length; i++) {
+        for(int i=from; i<to; i++) {
             a = crc << 8;
             b = CRC_TABLE[ ((crc>>>24) & 0xff) ^ (data[i] & 0xff) ];
             crc = a ^ b;

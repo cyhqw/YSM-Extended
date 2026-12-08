@@ -15,8 +15,9 @@ import java.util.Map;
 /** Optional derived data: source payloads remain the authority and the public format is unchanged. */
 public final class ModelBakeCache {
     private static final int MAGIC = 0x59534d42;
-    private static final int VERSION = 3; // Rebuild visibility derived from the former VP8L palette-padding bug.
+    private static final int VERSION = 4;
     private static final int MAX_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_ALPHA_PASS_BYTES = 4 * 1024 * 1024;
 
     private ModelBakeCache() {}
 
@@ -32,10 +33,11 @@ public final class ModelBakeCache {
         public final int[] parents;
         public final int[] partMasks;
         public final byte[] faces;
+        public final byte[] alphaPasses;
         public final byte[] culled;
         public final boolean[] translucent;
 
-        public Geometry(RawYsmModel.RawGeometry raw, int textureCount) {
+        public Geometry(RawYsmModel.RawGeometry raw, int textureCount, boolean classifyAlphaPasses) {
             boneCubes = new int[raw.bones.size()];
             parents = new int[boneCubes.length];
             partMasks = new int[boneCubes.length];
@@ -53,6 +55,8 @@ public final class ModelBakeCache {
                 }
             }
             faces = new byte[faceCount];
+            long alphaPassBytes = (long) faceCount * textureCount;
+            alphaPasses = new byte[classifyAlphaPasses && alphaPassBytes <= MAX_ALPHA_PASS_BYTES ? (int) alphaPassBytes : 0];
             culled = new byte[cubes];
             translucent = new boolean[Math.max(1, textureCount)];
         }
@@ -63,6 +67,7 @@ public final class ModelBakeCache {
             parents = readInts(input);
             partMasks = readInts(input);
             faces = readBytes(input);
+            alphaPasses = readBytes(input);
             culled = readBytes(input);
             byte[] flags = readBytes(input);
             translucent = new boolean[flags.length];
@@ -83,7 +88,9 @@ public final class ModelBakeCache {
                     faceCount += cube.faces.size();
                 }
             }
-            return cubeIndex == cubeFaces.length && faceCount == faces.length;
+            return cubeIndex == cubeFaces.length && faceCount == faces.length
+                    && (alphaPasses.length == 0 || alphaPasses.length <= MAX_ALPHA_PASS_BYTES
+                    && alphaPasses.length == (long) faceCount * textures);
         }
 
         private void write(DataOutputStream output) throws IOException {
@@ -92,6 +99,7 @@ public final class ModelBakeCache {
             writeInts(output, parents);
             writeInts(output, partMasks);
             writeBytes(output, faces);
+            writeBytes(output, alphaPasses);
             writeBytes(output, culled);
             output.writeInt(translucent.length);
             for (boolean flag : translucent) output.writeBoolean(flag);

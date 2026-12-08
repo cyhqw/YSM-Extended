@@ -572,7 +572,7 @@ final class ModelDisableView implements AutoCloseable {
             boolean hasThumbnail = thumbnail != null && thumbnail.getResourceLocation().isPresent();
             if (assembly != null) {
                 PlayerPreviewEntity preview = previews.computeIfAbsent(model.id(), id -> {
-                    PlayerPreviewEntity entity = new PlayerPreviewEntity();
+                    PlayerPreviewEntity entity = PlayerPreviewEntity.forCard();
                     entity.initModelWithTexture(id, assembly.getAnimationBundle().getDefaultTextureName());
                     entity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
                     return entity;

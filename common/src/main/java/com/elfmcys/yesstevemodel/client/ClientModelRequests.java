@@ -14,6 +14,7 @@ import com.elfmcys.yesstevemodel.model.PriorityModelLoader;
 import com.elfmcys.yesstevemodel.model.cache.CachedModelReader;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
+import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressions;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.security.YsmCrypt.CachePayload;
@@ -50,11 +51,16 @@ final class ClientModelRequests {
         PendingModel(ModelAssembly assembly, String modelId, int generation, Source source) {
             this(assembly, modelId, generation, source, null);
         }
+
+        boolean preparesResidentModel() {
+            return request != null && request.residentModel != null;
+        }
     }
 
     final class Request {
         final String id;
         final Source source;
+        @Nullable final ModelAssembly residentModel;
         final int generation = ClientModelRequests.this.generation.get();
         final long session = clientSession.get();
         final long started = System.nanoTime();
@@ -64,11 +70,13 @@ final class ClientModelRequests {
         volatile CachedModelSource resolved;
         volatile boolean loading;
 
-        Request(String id, Source source, ModelLoadPriority priority, @Nullable String texture) {
+        Request(String id, Source source, ModelLoadPriority priority, @Nullable String texture,
+                @Nullable ModelAssembly residentModel) {
             this.id = id;
             this.source = source;
             this.priority = priority;
             this.texture = texture;
+            this.residentModel = residentModel;
         }
 
         boolean validSource() {
@@ -158,11 +166,15 @@ final class ClientModelRequests {
         return ModelCatalogEntry.State.DISCOVERED;
     }
 
-    Request request(String id, ModelLoadPriority priority, @Nullable String texture) {
+    Request request(String id, ModelLoadPriority priority, @Nullable String texture, @Nullable ModelAssembly residentModel) {
         if (ClientModelBlacklist.isDisabled(id)) return null;
         Source source = sources.get(id);
         if (source == null || failed(id, source)) return null;
         Request existing = requests.get(id);
+        if (existing != null && existing.residentModel != null && existing.residentModel != residentModel) {
+            cancel(id);
+            existing = null;
+        }
         if (existing != null) {
             existing.texture = texture;
             if (priority.ordinal() < existing.priority.ordinal()) {
@@ -171,7 +183,7 @@ final class ClientModelRequests {
             }
             return existing;
         }
-        Request request = new Request(id, source, priority, texture);
+        Request request = new Request(id, source, priority, texture, residentModel);
         requests.put(id, request);
         request.job = loader.submit(priority, () -> load(request));
         return request;
@@ -183,7 +195,7 @@ final class ClientModelRequests {
         if (request.job != null) request.job.cancel();
         pending.removeIf(model -> {
             if (model.request() != request) return false;
-            residency.release(model.assembly());
+            if (!model.preparesResidentModel()) residency.release(model.assembly());
             return true;
         });
     }
@@ -196,7 +208,7 @@ final class ClientModelRequests {
         failures.clear();
         PendingModel discarded;
         while ((discarded = pending.poll()) != null) {
-            if (discarded.assembly() != persistentDefault) residency.release(discarded.assembly());
+            if (!discarded.preparesResidentModel() && discarded.assembly() != persistentDefault) residency.release(discarded.assembly());
         }
     }
 
@@ -262,10 +274,20 @@ final class ClientModelRequests {
             requests.remove(id, request);
             return;
         }
-        var trace = LOAD_PROFILER.begin(id, "client-cpu", request.source.revision());
+        var trace = LOAD_PROFILER.begin(id, request.residentModel == null ? "client-cpu" : "client-molang", request.source.revision());
         request.loading = true;
         try (var binding = trace.attach()) {
             ModelLoadCheckpoint.check();
+            if (request.residentModel != null) {
+                request.residentModel.prepareMolang();
+                ModelLoadCheckpoint.check();
+                if (request.current()) {
+                    enqueue(new PendingModel(request.residentModel, id, request.generation, request.source, request));
+                    YesSteveModel.LOGGER.info("[YSM Load] {}: remaining Molang prepared after {}ms", id, elapsedMillis(request.started));
+                }
+                trace.success();
+                return;
+            }
             long reading = System.nanoTime();
             if (request.resolved == null && request.source.local() != null) {
                 var resolved = LocalModelRepository.resolveSource(request.source.local());
@@ -311,12 +333,13 @@ final class ClientModelRequests {
                 ModelLoadProfiler.duration("default model wait", parsedAt, defaultReady);
                 ModelLoadCheckpoint.check();
                 String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
-                ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture);
+                var deferred = request.priority == ModelLoadPriority.PREVIEW ? new DeferredExpressions() : null;
+                ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture, deferred);
                 long assembling = System.nanoTime();
                 ModelAssembly assembly;
                 try {
                     ModelLoadCheckpoint.check();
-                    assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth());
+                    assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth(), deferred);
                 } catch (Exception | Error error) { parsed.discardPreparedImages(); throw error; }
                 long assemblyReady = System.nanoTime();
                 // Reuse skips reading and building this model. Source validation, queue time
@@ -356,7 +379,7 @@ final class ClientModelRequests {
         if (Thread.currentThread().isInterrupted() || !request.current()) return;
         String id = request.id;
         if (request.source.revision().equals(failures.put(id, request.source.revision()))) return;
-        if (request.source.alwaysLazy()) RemoteModelSync.invalidateModel(request.session, id);
+        if (request.residentModel == null && request.source.alwaysLazy()) RemoteModelSync.invalidateModel(request.session, id);
         Minecraft.getInstance().execute(() -> {
             if (!request.current()) return;
             requests.remove(id, request);

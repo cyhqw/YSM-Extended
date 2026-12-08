@@ -7,6 +7,8 @@ import com.elfmcys.yesstevemodel.algorithms.XChaCha20;
 import com.elfmcys.yesstevemodel.algorithms.YsmZstd;
 import io.netty.buffer.Unpooled;
 
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -14,6 +16,7 @@ import java.security.SecureRandom;
 import java.util.Arrays;
 
 public class YsmCrypt {
+    private static final VarHandle LITTLE_ENDIAN_LONG = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
     public static final long SEED_PACKET_VERIFICATION = 0xEE6FA63D570BD77BL;
     public static final long SEED_KEY_DERIVATION = 0xD017CBBA7B5D3581L;
     public static final long SEED_FILE_VERIFICATION = 0x9E5599DB80C67C29L;
@@ -110,7 +113,7 @@ public class YsmCrypt {
         System.arraycopy(key, 0, keyIv, 0, 32);
         System.arraycopy(iv, 0, keyIv, 32, 24);
 
-        byte[] zstdData = YsmZstd.compress(rawClearText);
+        byte[] zstdData = YsmZstd.compressV3(rawClearText);
         int paddingLength = 16 + theRandom.nextInt(112);
         int randomTop6Bits = theRandom.nextInt(64) << 10;
         int headerWord = (paddingLength & 0x3FF) | randomTop6Bits;
@@ -121,8 +124,8 @@ public class YsmCrypt {
         theRandom.nextBytes(padding);
         System.arraycopy(padding, 0, payloadToEncrypt, 2, paddingLength);
         System.arraycopy(zstdData, 0, payloadToEncrypt, 2 + paddingLength, zstdData.length);
-        byte[] xoredData = mt19937Xor(payloadToEncrypt, keyIv, SEED_KEY_DERIVATION);
-        byte[] encryptedBinaryData = modifiedChaChaEncrypt(xoredData, key, iv, SEED_RES_VERIFICATION);
+        mt19937XorInPlace(payloadToEncrypt, keyIv, SEED_KEY_DERIVATION);
+        byte[] encryptedBinaryData = modifiedChaChaEncrypt(payloadToEncrypt, key, iv, SEED_RES_VERIFICATION);
         byte[] prefix = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF, 0x59, 0x53, 0x47, 0x50};
         byte[] data = (""
 //                "\r\n" +
@@ -299,17 +302,30 @@ public class YsmCrypt {
     }
 
     public static ModelPayload decryptYsmFileLeased(byte[] fileData) throws Exception {
-        if (fileData.length < 8 + 24 + 32 + 8) {
+        return decryptYsmFileLeased(fileData, false).payload();
+    }
+
+    /** The caller owns the source bytes and can release them after this call. */
+    public static YsmZstd.V3Payload decryptYsmFileInPlace(byte[] fileData) throws Exception {
+        return decryptYsmFileLeased(fileData, true);
+    }
+
+    private static YsmZstd.V3Payload decryptYsmFileLeased(byte[] fileData, boolean inPlace) throws Exception {
+        int tailOffset = fileData.length - 64;
+        if (tailOffset <= 12) {
             throw new RuntimeException("Invalid YSM file: File too short.");
         }
-
-        int headerLength = 0;
-        while (headerLength < fileData.length && fileData[headerLength] != 0x00) {
-            headerLength++;
+        if (fileData[0] != (byte) 0xEF || fileData[1] != (byte) 0xBB || fileData[2] != (byte) 0xBF
+                || fileData[3] != 'Y' || fileData[4] != 'S' || fileData[5] != 'G' || fileData[6] != 'P') {
+            throw new IllegalArgumentException("Invalid YSM V3 magic");
         }
 
-        int tailOffset = fileData.length - 64;
-        if (headerLength > tailOffset - 5) {
+        int headerLength = 7;
+        int summaryLimit = Math.min(tailOffset - 5, 7 + 16 * 1024 * 1024);
+        while (headerLength <= summaryLimit && fileData[headerLength] != 0x00) {
+            headerLength++;
+        }
+        if (headerLength > summaryLimit) {
             throw new IllegalArgumentException("Invalid YSM file header length");
         }
         byte[] key = Arrays.copyOfRange(fileData, tailOffset, tailOffset + 32);
@@ -329,25 +345,20 @@ public class YsmCrypt {
         }
         ptrBinaryData += 4;
 
-        byte[] chachaDecrypted = modifiedChaChaDecrypt(fileData, ptrBinaryData, tailOffset - ptrBinaryData, key, iv, SEED_RES_VERIFICATION);
+        int length = tailOffset - ptrBinaryData;
+        byte[] decrypted = fileData;
+        int offset = ptrBinaryData;
+        if (!inPlace) {
+            decrypted = Arrays.copyOfRange(fileData, ptrBinaryData, tailOffset);
+            offset = 0;
+        }
+        modifiedChaChaDecryptInPlace(decrypted, offset, length, key, iv, SEED_RES_VERIFICATION, true);
+        if (length < 2) throw new IllegalArgumentException("Invalid YSM payload length");
+        int padding = ((decrypted[offset] & 0xFF) | ((decrypted[offset + 1] & 0xFF) << 8)) & 0x3FF;
 
-        byte[] keyIv = new byte[56];
-        System.arraycopy(key, 0, keyIv, 0, 32);
-        System.arraycopy(iv, 0, keyIv, 32, 24);
-        mt19937XorInPlace(chachaDecrypted, keyIv, SEED_KEY_DERIVATION);
-        byte[] xorredData = chachaDecrypted;
-
-        //uint16_t n = xorred_data[0] | (xorred_data[1] << 8); n &= 0x3ff;
-        if (xorredData.length < 2) throw new IllegalArgumentException("Invalid YSM payload length");
-        int n = ((xorredData[0] & 0xFF) | ((xorredData[1] & 0xFF) << 8)) & 0x3FF;
-
-        int zstdOffset = 2 + n;
-        if (zstdOffset > xorredData.length) throw new IllegalArgumentException("Invalid YSM payload padding");
-        return YsmZstd.decompressLeased(xorredData, zstdOffset, xorredData.length - zstdOffset);
-    }
-
-    private static byte[] modifiedChaChaDecrypt(byte[] data, byte[] key, byte[] iv, long seed) throws Exception {
-        return modifiedChaChaDecrypt(data, 0, data.length, key, iv, seed);
+        int zstdOffset = 2 + padding;
+        if (zstdOffset > length) throw new IllegalArgumentException("Invalid YSM payload padding");
+        return YsmZstd.decompressV3Leased(decrypted, offset + zstdOffset, length - zstdOffset, headerLength == 7);
     }
 
     private static byte[] modifiedChaChaDecrypt(byte[] data, int dataOff, int dataLen, byte[] key, byte[] iv, long seed) throws Exception {
@@ -383,12 +394,14 @@ public class YsmCrypt {
         return result;
     }
 
-    private static void modifiedChaChaDecryptInPlace(byte[] data, int dataOff, int dataLen, byte[] key, byte[] iv, long seed) throws Exception {
+    private static void modifiedChaChaDecryptInPlace(byte[] data, int dataOff, int dataLen, byte[] key, byte[] iv, long seed,
+                                                    boolean deobfuscateFile) throws Exception {
         byte[] keyIv = new byte[56];
         System.arraycopy(key, 0, keyIv, 0, 32);
         System.arraycopy(iv, 0, keyIv, 32, 24);
 
         CityHash ch = new CityHash();
+        MT19937 xor = deobfuscateFile ? new MT19937(ch.hash64WithSeed(keyIv, SEED_KEY_DERIVATION)) : null;
         long hash2 = ch.hash64WithSeed(keyIv, seed);
         int nextRoundSize = (int) (((hash2 & 0x3FL) | 0x40L) << 6);
         int rounds = (int) (10 * Long.remainderUnsigned(hash2, 3) + 10);
@@ -396,17 +409,18 @@ public class YsmCrypt {
         int blockPointer = 0;
 
         while (blockPointer < dataLen) {
-            if (blockPointer + nextRoundSize > dataLen) {
-                nextRoundSize = dataLen - blockPointer;
-            }
+            int chunkSize = Math.min(nextRoundSize, dataLen - blockPointer);
             int blockOffset = dataOff + blockPointer;
-            ctx.processBytes(data, blockOffset, data, blockOffset, nextRoundSize);
-            blockPointer += nextRoundSize;
+            ctx.processBytes(data, blockOffset, data, blockOffset, chunkSize);
+            blockPointer += chunkSize;
 
             if (blockPointer < dataLen) {
-                long resHash = ch.hash64WithSeed(data, blockOffset, nextRoundSize, seed);
+                long resHash = ch.hash64WithSeed(data, blockOffset, chunkSize, seed);
                 nextRoundSize = ctx.updateStateYSM(resHash);
             }
+            // The state update hashes the decrypted chunk before the MT19937 pass.
+            // Nonfinal chunks are multiples of 64 bytes, so each starts on a keystream word boundary.
+            if (xor != null) mt19937XorInPlace(data, blockOffset, chunkSize, xor);
         }
     }
 
@@ -487,16 +501,19 @@ public class YsmCrypt {
 
     private static void mt19937XorInPlace(byte[] data, int offset, int length, byte[] currentKeyIv, long seedDerivation) {
         long mtSeed = new CityHash().hash64WithSeed(currentKeyIv, seedDerivation);
-        MT19937 mt = new MT19937(mtSeed);
+        mt19937XorInPlace(data, offset, length, new MT19937(mtSeed));
+    }
 
-        int i = 0;
-        while (i < length) {
-            long rnd = mt.extract_number();
-            for (int j = 0; j < 8 && i < length; ++j) {
-                byte keystreamByte = (byte) ((rnd >>> (j * 8)) & 0xFF);
-                data[offset + i] = (byte) (data[offset + i] ^ keystreamByte);
-                i++;
-            }
+    private static void mt19937XorInPlace(byte[] data, int offset, int length, MT19937 mt) {
+        int end = offset + length;
+        while (offset <= end - Long.BYTES) {
+            long value = (long) LITTLE_ENDIAN_LONG.get(data, offset);
+            LITTLE_ENDIAN_LONG.set(data, offset, value ^ mt.extract_number());
+            offset += Long.BYTES;
+        }
+        if (offset < end) {
+            long last = mt.extract_number();
+            for (; offset < end; offset++, last >>>= Byte.SIZE) data[offset] ^= (byte) last;
         }
     }
 
@@ -566,7 +583,7 @@ public class YsmCrypt {
 
             int payloadLength = payloadEnd - headerEnd;
             if (payloadLength < 2) throw new IllegalArgumentException("Invalid cache payload length");
-            modifiedChaChaDecryptInPlace(cacheFileData, headerEnd, payloadLength, chachaKeyC, chachaIvC, SEED_CACHE_DECRYPTION);
+            modifiedChaChaDecryptInPlace(cacheFileData, headerEnd, payloadLength, chachaKeyC, chachaIvC, SEED_CACHE_DECRYPTION, false);
             mt19937XorInPlace(cacheFileData, headerEnd, payloadLength, clientKey, SEED_KEY_DERIVATION);
 
             int n = ((cacheFileData[headerEnd] & 0xFF) | ((cacheFileData[headerEnd + 1] & 0xFF) << 8)) & 0x3FF;

@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 
@@ -14,9 +15,11 @@ public class TranslucencyScanner {
     private final AlphaIndex[] indexes;
     private final boolean[] results;
 
-    public static final int FLAG_VISIBLE = 1;
-    public static final int FLAG_HAS_HOLE = 2;
-    public static final int FLAG_TRANSLUCENT = 4;
+    public static final int FLAG_VISIBLE = TextureAlpha.VISIBLE;
+    public static final int FLAG_HAS_HOLE = TextureAlpha.HAS_HOLE;
+    public static final int FLAG_TRANSLUCENT = TextureAlpha.TRANSLUCENT;
+    private static final int GEOMETRY_FLAGS = FLAG_VISIBLE | FLAG_HAS_HOLE | FLAG_TRANSLUCENT;
+    private static final int ALL_FLAGS = GEOMETRY_FLAGS | TextureAlpha.BOTH_PASSES;
 
     public TranslucencyScanner(BufferedImage[] images, int expectedCount) {
         this.indexes = new AlphaIndex[images.length];
@@ -54,6 +57,10 @@ public class TranslucencyScanner {
     }
 
     public int scan(RawYsmModel.RawFace face) {
+        return scan(face, null, 0);
+    }
+
+    int scan(RawYsmModel.RawFace face, byte[] alphaPasses, int passOffset) {
         float minU = face.u[0], maxU = face.u[0];
         float minV = face.v[0], maxV = face.v[0];
         for (int i = 1; i < 4; i++) {
@@ -62,24 +69,28 @@ public class TranslucencyScanner {
             minV = Math.min(minV, face.v[i]);
             maxV = Math.max(maxV, face.v[i]);
         }
-        return scanBounds(minU, maxU, minV, maxV);
-    }
-
-    private int scanBounds(float minU, float maxU, float minV, float maxV) {
-
+        boolean finiteBounds = Float.isFinite(minU) && Float.isFinite(maxU)
+                && Float.isFinite(minV) && Float.isFinite(maxV);
         boolean hasValidImage = false;
         int mask = 0;
 
-        for (int i = 0; i < indexes.length; i++) {
-            AlphaIndex index = indexes[i];
-            if (index == null) continue;
+        for (int i = 0; i < results.length; i++) {
+            AlphaIndex index = i < indexes.length ? indexes[i] : null;
+            if (index == null) {
+                if (alphaPasses != null) alphaPasses[passOffset + i] = TextureAlpha.BOTH_PASSES;
+                continue;
+            }
             hasValidImage = true;
 
             int flags = index.uniformFlags != 0 ? index.uniformFlags : index.queryUV(minU, maxU, minV, maxV);
             mask |= flags;
             if ((flags & FLAG_TRANSLUCENT) != 0) results[i] = true;
+            if (alphaPasses != null) {
+                alphaPasses[passOffset + i] = (byte) (finiteBounds
+                        ? index.queryPasses(minU, maxU, minV, maxV) : TextureAlpha.BOTH_PASSES);
+            }
         }
-        return hasValidImage ? mask : FLAG_VISIBLE;
+        return hasValidImage ? mask & GEOMETRY_FLAGS : FLAG_VISIBLE;
     }
 
     static final class AlphaIndex {
@@ -95,6 +106,18 @@ public class TranslucencyScanner {
             return query(Math.clamp(startX, 0, width - 1), Math.clamp(endX, 0, width - 1),
                     Math.clamp(startY, 0, height - 1), Math.clamp(endY, 0, height - 1));
         }
+
+        private int queryPasses(float minU, float maxU, float minV, float maxV) {
+            if (uniformFlags != 0) return uniformFlags & TextureAlpha.BOTH_PASSES;
+            // Model textures have one mip level and use nearest/clamp sampling. Include both
+            // texels at an exact UV boundary so interpolation rounding cannot drop a pass.
+            int startX = (int) Math.floor(Math.nextDown(minU * width));
+            int endX = (int) Math.floor(Math.nextUp(maxU * width));
+            int startY = (int) Math.floor(Math.nextDown(minV * height));
+            int endY = (int) Math.floor(Math.nextUp(maxV * height));
+            return query(Math.clamp(startX, 0, width - 1), Math.clamp(endX, 0, width - 1),
+                    Math.clamp(startY, 0, height - 1), Math.clamp(endY, 0, height - 1)) & TextureAlpha.BOTH_PASSES;
+        }
         private final int width;
         private final int height;
         private final byte[] pixelFlags;
@@ -103,6 +126,8 @@ public class TranslucencyScanner {
         private final int[] visiblePrefix;
         private final int[] holePrefix;
         private final int[] translucentPrefix;
+        private final int[] opaquePassPrefix;
+        private final int[] transparentPassPrefix;
         private final int uniformFlags;
         private final Long2ByteOpenHashMap regions;
 
@@ -139,12 +164,12 @@ public class TranslucencyScanner {
             } else {
                 tileFlags = new byte[tileColumns * tileRows];
                 tileOffset = 0;
-                uniform = flagsForAlpha(pixels[0] & 0xFF);
+                uniform = TextureAlpha.flagsForAlpha(pixels[0] & 0xFF);
                 for (int y = 0; y < height; y++) {
                     int tileRowOffset = (y / TILE_SIZE) * tileColumns;
                     int pixelRowOffset = y * width;
                     for (int x = 0; x < width; x++) {
-                        byte flags = (byte) flagsForAlpha(pixels[pixelRowOffset + x] & 0xFF);
+                        byte flags = (byte) TextureAlpha.flagsForAlpha(pixels[pixelRowOffset + x] & 0xFF);
                         if (flags != uniform) uniform = 0;
                         pixels[pixelRowOffset + x] = flags;
                         tileFlags[tileRowOffset + x / TILE_SIZE] |= flags;
@@ -157,6 +182,7 @@ public class TranslucencyScanner {
                 this.pixelFlags = null;
                 this.regions = null;
                 this.visiblePrefix = this.holePrefix = this.translucentPrefix = null;
+                this.opaquePassPrefix = this.transparentPassPrefix = null;
                 return;
             }
             this.pixelFlags = pixels;
@@ -166,11 +192,15 @@ public class TranslucencyScanner {
             this.visiblePrefix = new int[prefixSize];
             this.holePrefix = new int[prefixSize];
             this.translucentPrefix = new int[prefixSize];
+            this.opaquePassPrefix = new int[prefixSize];
+            this.transparentPassPrefix = new int[prefixSize];
 
             for (int tileY = 0; tileY < tileRows; tileY++) {
                 int visibleCount = 0;
                 int holeCount = 0;
                 int translucentCount = 0;
+                int opaquePassCount = 0;
+                int transparentPassCount = 0;
                 int tileRowOffset = tileY * tileColumns;
                 int prefixRowOffset = (tileY + 1) * prefixStride;
                 int previousPrefixRowOffset = tileY * prefixStride;
@@ -180,11 +210,15 @@ public class TranslucencyScanner {
                     if ((flags & FLAG_VISIBLE) != 0) visibleCount++;
                     if ((flags & FLAG_HAS_HOLE) != 0) holeCount++;
                     if ((flags & FLAG_TRANSLUCENT) != 0) translucentCount++;
+                    if ((flags & TextureAlpha.OPAQUE_PASS) != 0) opaquePassCount++;
+                    if ((flags & TextureAlpha.TRANSPARENT_PASS) != 0) transparentPassCount++;
 
                     int prefixIndex = prefixRowOffset + tileX + 1;
                     visiblePrefix[prefixIndex] = visiblePrefix[previousPrefixRowOffset + tileX + 1] + visibleCount;
                     holePrefix[prefixIndex] = holePrefix[previousPrefixRowOffset + tileX + 1] + holeCount;
                     translucentPrefix[prefixIndex] = translucentPrefix[previousPrefixRowOffset + tileX + 1] + translucentCount;
+                    opaquePassPrefix[prefixIndex] = opaquePassPrefix[previousPrefixRowOffset + tileX + 1] + opaquePassCount;
+                    transparentPassPrefix[prefixIndex] = transparentPassPrefix[previousPrefixRowOffset + tileX + 1] + transparentPassCount;
                 }
             }
         }
@@ -215,16 +249,16 @@ public class TranslucencyScanner {
                     fullStartY / TILE_SIZE,
                     fullEndY / TILE_SIZE
             );
-            if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
+            if (flags == ALL_FLAGS) return flags;
 
             flags = scanPixels(startX, endX, startY, fullStartY - 1, flags);
-            if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
+            if (flags == ALL_FLAGS) return flags;
 
             flags = scanPixels(startX, endX, fullEndY, endY, flags);
-            if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
+            if (flags == ALL_FLAGS) return flags;
 
             flags = scanPixels(startX, fullStartX - 1, fullStartY, fullEndY - 1, flags);
-            if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
+            if (flags == ALL_FLAGS) return flags;
 
             return scanPixels(fullEndX, endX, fullStartY, fullEndY - 1, flags);
         }
@@ -239,6 +273,12 @@ public class TranslucencyScanner {
             }
             if (prefixCount(translucentPrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
                 flags |= FLAG_TRANSLUCENT;
+            }
+            if (prefixCount(opaquePassPrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
+                flags |= TextureAlpha.OPAQUE_PASS;
+            }
+            if (prefixCount(transparentPassPrefix, startTileX, endTileX, startTileY, endTileY) > 0) {
+                flags |= TextureAlpha.TRANSPARENT_PASS;
             }
             return flags;
         }
@@ -258,16 +298,11 @@ public class TranslucencyScanner {
                 int rowOffset = y * width;
                 for (int x = startX; x <= endX; x++) {
                     flags |= pixelFlags[rowOffset + x];
-                    if (flags == FLAG_VISIBLE + FLAG_HAS_HOLE + FLAG_TRANSLUCENT) return flags;
+                    if (flags == ALL_FLAGS) return flags;
                 }
             }
             return flags;
         }
 
-        private static int flagsForAlpha(int alpha) {
-            if (alpha == 0) return FLAG_HAS_HOLE;
-            if (alpha == 255) return FLAG_VISIBLE;
-            return FLAG_VISIBLE | FLAG_HAS_HOLE | FLAG_TRANSLUCENT;
-        }
     }
 }

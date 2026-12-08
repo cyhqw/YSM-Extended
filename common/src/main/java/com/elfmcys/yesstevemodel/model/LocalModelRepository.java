@@ -10,7 +10,7 @@ import com.elfmcys.yesstevemodel.model.cache.ModelSourceTraversal.ModelSource;
 import com.elfmcys.yesstevemodel.model.format.ServerAnimationInfo;
 import com.elfmcys.yesstevemodel.model.format.ServerModelData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
-import com.elfmcys.yesstevemodel.resource.YSMBinaryDeserializer;
+import com.elfmcys.yesstevemodel.resource.YSMV3Deserializer;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelMetadataSnapshot;
 import com.elfmcys.yesstevemodel.model.cache.ParsedModelHandoff;
@@ -75,7 +75,7 @@ public final class LocalModelRepository {
     private static volatile boolean initialized = false;
     private static volatile String loadedSourceState;
     private static final Gson GSON = new Gson();
-    private static final int CATALOG_VERSION = 3;
+    private static final int CATALOG_VERSION = 4;
     private static final ModelCatalogStore<CatalogFile> catalogStore =
             new ModelCatalogStore<>(CACHE_CATALOG_FILE, CATALOG_VERSION, CatalogFile.class);
     private static final Map<String, ResolvedSource> pendingResolved = new LinkedHashMap<>();
@@ -287,16 +287,13 @@ public final class LocalModelRepository {
             try (YSMFolderDeserializer reader = new YSMFolderDeserializer(YesModelUtils.input(bytes))) { return reader.deserialize(); }
         }
         long decryptStarted = System.nanoTime();
-        try (var decrypted = YsmCrypt.decryptYsmFileLeased(bytes)) {
+        try (var decrypted = YsmCrypt.decryptYsmFileInPlace(bytes)) {
             long decompressed = System.nanoTime();
             ModelLoadProfiler.duration("source decryption/decompression", decryptStarted, decompressed);
             ModelLoadProfiler.detail("decompressedSource=" + decrypted.data().length + " bytes");
-            try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
-                RawYsmModel raw = reader.deserializeKeepOpen();
-                reader.parseYSMFooter(raw);
-                ModelLoadProfiler.duration("source binary/footer parsing (Java)", decompressed, System.nanoTime());
-                return raw;
-            }
+            RawYsmModel raw = YSMV3Deserializer.deserialize(decrypted.data(), decrypted.legacyLocalWriter());
+            ModelLoadProfiler.duration("source binary parsing (Java)", decompressed, System.nanoTime());
+            return raw;
         }
     }
 

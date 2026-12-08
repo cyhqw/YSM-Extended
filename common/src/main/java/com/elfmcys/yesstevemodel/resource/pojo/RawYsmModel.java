@@ -336,6 +336,11 @@ public class RawYsmModel {
 
         public RawTextFile() {}
 
+        public RawTextFile(String hash, String text) {
+            this.hash = hash;
+            this.text = text;
+        }
+
         public RawTextFile(String hash, byte[] data) {
             this.hash = hash;
             try {

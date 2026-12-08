@@ -14,6 +14,7 @@ import com.elfmcys.yesstevemodel.geckolib3.file.AnimationFile;
 import com.elfmcys.yesstevemodel.geckolib3.file.ProjectileModelFiles;
 import com.elfmcys.yesstevemodel.geckolib3.file.VehicleModelFiles;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
+import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressions;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import it.unimi.dsi.fastutil.objects.*;
@@ -30,6 +31,11 @@ public class ModelAssemblyFactory {
     private static volatile ModelAssembly primaryAssembly;
 
     public static ModelAssembly buildAssembly(ClientModelInfo clientModelInfo, boolean isPrimary, boolean isAuth) {
+        return buildAssembly(clientModelInfo, isPrimary, isAuth, null);
+    }
+
+    public static ModelAssembly buildAssembly(ClientModelInfo clientModelInfo, boolean isPrimary, boolean isAuth,
+                                              DeferredExpressions deferredExpressions) {
         ArrayList<AbstractTexture> textureList = new ArrayList();
         ModelResourceBundle resourceBundle = buildResourceBundle(clientModelInfo);
         ModelAssembly assembly = new ModelAssembly(
@@ -37,7 +43,7 @@ public class ModelAssemblyFactory {
                 buildProjectileModels(clientModelInfo, resourceBundle, isPrimary, textureList),
                 buildVehicleModels(clientModelInfo, resourceBundle, isPrimary, textureList),
                 resourceBundle, clientModelInfo.getInfo(),
-                buildTextureRegistry(clientModelInfo, isAuth, textureList), textureList
+                buildTextureRegistry(clientModelInfo, isAuth, textureList), textureList, deferredExpressions
         );
         Set<AbstractTexture> ownedTextures = Collections.newSetFromMap(new IdentityHashMap<>());
         textureList.removeIf(texture -> !ownedTextures.add(texture));

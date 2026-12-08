@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.audio;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 
 public class AudioTrackData {
@@ -43,6 +44,10 @@ public class AudioTrackData {
     @Nullable
     public static AudioTrackData fromOwnedOgg(@Nullable byte[] data) {
         return data != null && OggAudioMetadata.hasCapture(data, 0) ? new AudioTrackData(data) : null;
+    }
+
+    public static boolean validateLegacySound(byte[] data) throws IOException {
+        return OggAudioMetadata.validateLegacySound(data);
     }
 
     private OggAudioMetadata metadata() {

@@ -29,6 +29,25 @@ public class YsmZstd {
         return ZstdUtil.decompressLeased(rawData, offset, length);
     }
 
+    public static V3Payload decompressV3Leased(byte[] rawData, int offset, int length, boolean emptySummary) throws IOException {
+        Objects.checkFromIndexSize(offset, length, rawData.length);
+        int frameEnd = washInPlace(rawData, offset, length, true);
+        // Older local exports have an empty summary and advertise a checksum without writing it.
+        boolean legacyLocalWriter = emptySummary && frameEnd == offset + length && (rawData[offset + 4] & 4) != 0;
+        if (legacyLocalWriter) rawData[offset + 4] &= (byte) 0xFB;
+        return new V3Payload(ZstdUtil.decompressLeased(rawData, offset, length), legacyLocalWriter);
+    }
+
+    public record V3Payload(ModelPayload payload, boolean legacyLocalWriter) implements AutoCloseable {
+        public byte[] data() { return payload.data(); }
+
+        @Override public void close() { payload.close(); }
+    }
+
+    public static byte[] compressV3(byte[] rawData) {
+        return obfuscate(ZstdUtil.compressStandard(rawData, 0, rawData.length, 3));
+    }
+
     public static byte[] compress(byte[] rawData) {
         return compress(rawData, 0, rawData.length);
     }
@@ -44,6 +63,10 @@ public class YsmZstd {
     }
 
     private static void washInPlace(byte[] data, int base, int length) {
+        washInPlace(data, base, length, false);
+    }
+
+    private static int washInPlace(byte[] data, int base, int length, boolean preserveChecksum) {
         if (data == null || length < 5) {
             throw new IllegalArgumentException("Invalid data length");
         }
@@ -57,7 +80,7 @@ public class YsmZstd {
         }
 
         byte fhd = data[base + 4];
-        data[base + 4] = (byte) (fhd & 0xFB);
+        if (!preserveChecksum) data[base + 4] = (byte) (fhd & 0xFB);
 
         int frameHeaderSize = calculateFrameHeaderSize(fhd);
         int offset = base + 4 + frameHeaderSize;
@@ -90,9 +113,10 @@ public class YsmZstd {
             offset += 3 + blockDataSize;
 
             if (lastBlock == 1) {
-                break;
+                return offset;
             }
         }
+        return -1;
     }
 
     private static byte[] obfuscate(byte[] data) {

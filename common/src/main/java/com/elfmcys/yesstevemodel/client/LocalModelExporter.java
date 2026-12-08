@@ -2,13 +2,12 @@ package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
+import com.elfmcys.yesstevemodel.model.cache.CachedModelReader;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
-import com.elfmcys.yesstevemodel.resource.YSMBinaryDeserializer;
-import io.netty.buffer.Unpooled;
+import com.elfmcys.yesstevemodel.resource.YSMBinarySerializer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.security.YSMByteBuf;
 import com.elfmcys.yesstevemodel.security.YsmCrypt;
 
 import java.nio.file.Files;
@@ -70,25 +69,8 @@ final class LocalModelExporter {
     }
 
     static byte[] encodeFile(YsmCrypt.CachePayload payload, @Nullable String extra) throws Exception {
-        int coreLength;
-        try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(payload.data(), payload.formatVersion())) {
-            reader.deserializeKeepOpen();
-            coreLength = reader.getReader().getRawBuf().readerIndex();
-        }
-        try (YSMByteBuf buffer = new YSMByteBuf(Unpooled.buffer())) {
-            buffer.writeDword(payload.formatVersion());
-            buffer.getRawBuf().writeBytes(payload.data(), 0, coreLength);
-            // Standalone .ysm has format-dependent footer fields, unlike the cache footer.
-            if (payload.formatVersion() >= 9) {
-                if (payload.formatVersion() > 26) buffer.writeVarInt(32);
-                buffer.writeVarInt(1);
-                buffer.writeString(UUID.randomUUID().toString().replace("-", "").substring(0, 16));
-                buffer.writeVarLong(Instant.now().getEpochSecond());
-                buffer.writeString(extra == null ? "" : extra);
-                if (payload.formatVersion() >= 24) buffer.writeVarInt(0);
-            }
-            return YsmCrypt.encryptYsmFile(buffer.toArray());
-        }
+        String random = UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        return YSMBinarySerializer.encodeV3(CachedModelReader.read(payload), random, Instant.now().getEpochSecond(), extra);
     }
 
     private static void complete(long session, @Nullable Consumer<ExportResult> completion, ExportResult result) {

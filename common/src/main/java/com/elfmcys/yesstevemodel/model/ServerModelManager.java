@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.model.cache.BuiltinModelSource;
+import com.elfmcys.yesstevemodel.model.cache.CachedModelReader;
 import com.elfmcys.yesstevemodel.model.cache.ModelCatalogStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelPackMetadata;
@@ -21,8 +22,8 @@ import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.model.format.UUIDComponentData;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.S2CSyncAuthModelsPacket;
-import com.elfmcys.yesstevemodel.resource.YSMBinaryDeserializer;
 import com.elfmcys.yesstevemodel.resource.YSMBinarySerializer;
+import com.elfmcys.yesstevemodel.resource.YSMV3Deserializer;
 import com.elfmcys.yesstevemodel.resource.YSMServerMapper;
 import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
 import com.elfmcys.yesstevemodel.resource.models.MainModelInfo;
@@ -33,7 +34,6 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.architectury.platform.Platform;
 import dev.architectury.utils.GameInstance;
-import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -93,7 +93,7 @@ public final class ServerModelManager {
     private static final List<Consumer<ModelLoadResult>> queuedReloadCallbacks = new ArrayList<>();
     private static final SecureRandom theRandom = new SecureRandom();
     public static volatile byte[] serverKey;
-    private static final int CATALOG_VERSION = 2;
+    private static final int CATALOG_VERSION = 3;
     private static final ModelCatalogStore<CatalogFile> catalogStore =
             new ModelCatalogStore<>(CACHE_SERVER_CATALOG_FILE, CATALOG_VERSION, CatalogFile.class);
 
@@ -431,17 +431,14 @@ public final class ServerModelManager {
 
     private static RawYsmModel parseSource(Path path, boolean binary) throws Exception {
         if (!binary) try (YSMFolderDeserializer reader = new YSMFolderDeserializer(path)) { return reader.deserialize(); }
-        byte[] bytes = Files.readAllBytes(path);
+        byte[] bytes = ModelCacheStore.readBounded(path);
         int version = YesModelUtils.getYsmCryptoVersion(bytes);
         if (version == -1) throw new IOException("Unknown YSM crypto version: " + path);
         if (version == 1 || version == 2) {
             try (YSMFolderDeserializer reader = new YSMFolderDeserializer(YesModelUtils.input(bytes))) { return reader.deserialize(); }
         }
-        try (var decrypted = YsmCrypt.decryptYsmFileLeased(bytes);
-             YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
-            RawYsmModel raw = reader.deserializeKeepOpen();
-            reader.parseYSMFooter(raw);
-            return raw;
+        try (var decrypted = YsmCrypt.decryptYsmFileInPlace(bytes)) {
+            return YSMV3Deserializer.deserialize(decrypted.data(), decrypted.legacyLocalWriter());
         }
     }
 
@@ -597,8 +594,8 @@ public final class ServerModelManager {
             if (!serverCacheDir.toFile().isDirectory()) {
                 Files.createDirectories(serverCacheDir);
             }
-            boolean needsUpdate = true;
-            if (Files.exists(cacheFile)) {
+            boolean needsUpdate = !validCacheFiles.contains(cacheFileName);
+            if (needsUpdate && model.formatVersion == 65535 && Files.exists(cacheFile)) {
                 byte[] existingData = Files.readAllBytes(cacheFile);
                 if (YsmCrypt.verifyServerCache(existingData, hashes[0], hashes[1])) {
                     needsUpdate = false;
@@ -662,27 +659,10 @@ public final class ServerModelManager {
 
                 byte[] cacheData = Files.readAllBytes(cacheFile);
                 try (CachePayload cachePayload = YsmCrypt.readInPlace(cacheData, serverKey)) {
-
-                int coreDataLength;
-                try (YSMBinaryDeserializer deserializer = new YSMBinaryDeserializer(cachePayload.data(), cachePayload.formatVersion())) {
-                    deserializer.deserializeKeepOpen();
-                    coreDataLength = deserializer.getReader().getOffset();
-                }
-
-                try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
-                    outBuf.writeDword(cachePayload.formatVersion());
-                    outBuf.getRawBuf().writeBytes(cachePayload.data(), 0, coreDataLength);
-                    outBuf.writeVarInt(cachePayload.formatVersion()); // version
-                    outBuf.writeVarInt(1);
                     byte[] randBytes = new byte[8];
                     theRandom.nextBytes(randBytes);
-                    outBuf.writeString(HexFormat.of().formatHex(randBytes));
-                    outBuf.writeVarLong(java.time.Instant.now().getEpochSecond());
-                    outBuf.writeString(extra != null ? extra : "");
-                    outBuf.writeVarInt(0);
-                    byte[] rawBytes = new byte[outBuf.getRawBuf().readableBytes()];
-                    outBuf.getRawBuf().readBytes(rawBytes);
-                    byte[] finalEncrypted = YsmCrypt.encryptYsmFile(rawBytes);
+                    byte[] finalEncrypted = YSMBinarySerializer.encodeV3(CachedModelReader.read(cachePayload),
+                            HexFormat.of().formatHex(randBytes), java.time.Instant.now().getEpochSecond(), extra);
                     Path exportPath = EXPORT.resolve(modelID + ".ysm");
                     Files.createDirectories(exportPath.getParent());
                     Files.write(exportPath, finalEncrypted);
@@ -690,7 +670,6 @@ public final class ServerModelManager {
                         String displayPath = Paths.get("export", modelID + ".ysm").toString();
                         callback.accept(new ExportResult(true, null, displayPath, "", 0));
                     }
-                }
                 }
             } catch (Exception e) {
                 if (callback != null) {

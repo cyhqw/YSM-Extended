@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.audio;
 
+import org.gagravarr.ogg.CRCUtils;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
@@ -8,6 +10,7 @@ record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
     static final OggAudioMetadata UNAVAILABLE = new OggAudioMetadata(AudioCodec.UNDEFINED, 1, 0);
     private static final byte[] OPUS = "OpusHead".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] VORBIS = "vorbis".getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] ZERO_CHECKSUM = new byte[4];
 
     static boolean hasCapture(byte[] data, int offset) {
         return offset >= 0 && data.length - offset >= 4
@@ -16,6 +19,23 @@ record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
     }
 
     static OggAudioMetadata read(byte[] data) throws IOException {
+        return read(data, false);
+    }
+
+    static boolean validateLegacySound(byte[] data) throws IOException {
+        if (!hasCapture(data, 0) || data.length < 27) return false;
+        int segments = data[26] & 255;
+        int body = 27 + segments;
+        if (segments == 0 || body >= data.length) return false;
+        int length = Math.min(data[27] & 255, data.length - body);
+        boolean opus = length >= OPUS.length && matches(data, body, OPUS);
+        boolean vorbis = length >= VORBIS.length + 1 && data[body] == 1 && matches(data, body + 1, VORBIS);
+        if (!opus && !vorbis) return false;
+        read(data, true);
+        return true;
+    }
+
+    private static OggAudioMetadata read(byte[] data, boolean checkChecksum) throws IOException {
         // Both supported codecs store their sample rate within the first 30 bytes.
         byte[] identification = new byte[30];
         int identificationLength = 0;
@@ -41,6 +61,13 @@ record OggAudioMetadata(AudioCodec codec, int sampleRate, long duration) {
                 }
             }
             if (bodyLength > data.length - offset - headerLength) throw new IOException("Truncated Ogg page");
+            if (checkChecksum) {
+                int checksumOffset = offset + 22;
+                int crc = CRCUtils.getCRC(data, offset, checksumOffset, 0);
+                crc = CRCUtils.getCRC(ZERO_CHECKSUM, crc);
+                crc = CRCUtils.getCRC(data, checksumOffset + 4, offset + headerLength + bodyLength, crc);
+                if (crc != readInt(data, checksumOffset)) throw new IOException("Invalid Ogg page checksum");
+            }
             if (readingIdentification) {
                 int length = Math.min(identificationBodyLength, identification.length - identificationLength);
                 System.arraycopy(data, offset + headerLength, identification, identificationLength, length);

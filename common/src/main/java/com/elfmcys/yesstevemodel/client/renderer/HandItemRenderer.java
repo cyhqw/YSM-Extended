@@ -108,11 +108,13 @@ public class HandItemRenderer {
         if (model == null) return null;
         SpecialPlayerRenderEvent event = new SpecialPlayerRenderEvent(player, capability, capability.getModelId());
         if (SpecialPlayerRenderEvent.post(event).isFalse()) return null;
-        Identifier texture = event.getTextureLocation() == null ? capability.getTextureLocation() : event.getTextureLocation();
+        Identifier override = event.getTextureLocation();
+        Identifier texture = override == null ? capability.getTextureLocation() : override;
         if (texture == null) return null;
 
         var hands = JavaModelRenderer.prepareHands(new PoseStack().last(), model.getGeoModel(), model.getMatrixData(),
-                model.getAbsPivotData(), packedLight, OverlayTexture.NO_OVERLAY);
+                model.getAbsPivotData(), packedLight, OverlayTexture.NO_OVERLAY,
+                override == null && capability.isModelReady() ? capability.getTextureIndex() : -1);
         frameSnapshot = new FrameSnapshot(texture, hands.left(), hands.right(), hands.background());
         return frameSnapshot;
     }

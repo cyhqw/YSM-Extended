@@ -1,7 +1,10 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo;
 
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import org.joml.Matrix3f;
+import org.joml.Matrix3fc;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 import org.joml.Vector3f;
@@ -12,6 +15,7 @@ import java.util.List;
 
 /** Owned geometry: safe after an animation advances or its scratch lease is returned. */
 public final class PreparedModelMesh {
+    private static final int CULLABLE = 1;
     private static final int CHUNK_VERTICES = 4096;
     private static final int VERTEX_FLOATS = 5;
     private static final int NORMAL_OFFSET = 4 * VERTEX_FLOATS;
@@ -21,14 +25,17 @@ public final class PreparedModelMesh {
     private final int overlay;
     private final float red, green, blue, alpha;
     private final int vertexCount;
+    private final int alphaPasses;
 
-    private PreparedModelMesh(List<Chunk> chunks, int overlay, float red, float green, float blue, float alpha) {
+    private PreparedModelMesh(List<Chunk> chunks, int overlay, float red, float green, float blue, float alpha,
+            int alphaPasses) {
         this.chunks = List.copyOf(chunks);
         this.overlay = overlay;
         this.red = red;
         this.green = green;
         this.blue = blue;
         this.alpha = alpha;
+        this.alphaPasses = alphaPasses;
         int count = 0;
         for (Chunk chunk : chunks) count = Math.addExact(count, chunk.count);
         this.vertexCount = count;
@@ -42,15 +49,39 @@ public final class PreparedModelMesh {
         return vertexCount;
     }
 
-    /** Applies the submission pose once, not once per alpha pass or deferred callback. */
-    PreparedModelMesh transformed(PoseStack.Pose pose, Matrix4fc projection, boolean disableCulling) {
+    int alphaPasses() {
+        return alphaPasses;
+    }
+
+    /** Captures the matrices that belong to this submission before the host reuses its pose stack. */
+    record SubmissionPose(Matrix4fc position, Matrix3fc normal, Matrix4fc projected) {
+        static SubmissionPose capture(PoseStack.Pose pose, Matrix4fc projection, boolean disableCulling) {
+            Matrix4f position = new Matrix4f(pose.pose());
+            Matrix4f projected = disableCulling || projection == null ? null : new Matrix4f(projection).mul(position);
+            return new SubmissionPose(position, new Matrix3f(pose.normal()), projected);
+        }
+    }
+
+    PreparedModelMesh transformed(SubmissionPose pose) {
         Builder result = new Builder(vertexCount, overlay, red, green, blue, alpha);
-        Matrix4f projectedPose = disableCulling || projection == null ? null : new Matrix4f(projection).mul(pose.pose());
+        transform(pose, 0, result);
+        return result.build();
+    }
+
+    void emitTransformed(VertexConsumer consumer, SubmissionPose pose, int pass) {
+        transform(pose, pass, (x, y, z, u, v, light, nx, ny, nz, flags) -> consumer.addVertex(x, y, z)
+                .setColor(red, green, blue, alpha).setUv(u, v).setOverlay(overlay).setLight(light).setNormal(nx, ny, nz));
+    }
+
+    private void transform(SubmissionPose pose, int pass, JavaModelRenderer.VertexSink sink) {
+        Matrix4fc projectedPose = pose.projected();
         Vector4f p1 = new Vector4f(), p2 = new Vector4f(), p3 = new Vector4f(), position = new Vector4f();
         Vector3f normal = new Vector3f();
         for (Chunk chunk : chunks) {
             for (int quad = 0, base = 0; quad < chunk.count / 4; quad++, base += QUAD_FLOATS) {
-                if (chunk.cullable[quad] && projectedPose != null) {
+                int flags = chunk.flags[quad];
+                if (pass != 0 && (flags & pass) == 0) continue;
+                if ((flags & CULLABLE) != 0 && projectedPose != null) {
                     project(p1, chunk.vertices, base, projectedPose);
                     project(p2, chunk.vertices, base + VERTEX_FLOATS, projectedPose);
                     project(p3, chunk.vertices, base + 2 * VERTEX_FLOATS, projectedPose);
@@ -63,14 +94,13 @@ public final class PreparedModelMesh {
                 normal.set(chunk.vertices[normalOffset], chunk.vertices[normalOffset + 1], chunk.vertices[normalOffset + 2])
                         .mul(pose.normal()).normalize();
                 for (int offset = base; offset < normalOffset; offset += VERTEX_FLOATS) {
-                    project(position, chunk.vertices, offset, pose.pose());
-                    result.vertex(position.x, position.y, position.z,
+                    project(position, chunk.vertices, offset, pose.position());
+                    sink.vertex(position.x, position.y, position.z,
                             chunk.vertices[offset + 3], chunk.vertices[offset + 4], chunk.lights[quad],
-                            normal.x, normal.y, normal.z, false);
+                            normal.x, normal.y, normal.z, flags & TextureAlpha.BOTH_PASSES);
                 }
             }
         }
-        return result.build();
     }
 
     private static void project(Vector4f result, float[] vertices, int offset, Matrix4fc transform) {
@@ -78,17 +108,22 @@ public final class PreparedModelMesh {
     }
 
     public void emit(VertexConsumer consumer) {
-        emit(consumer, red, green, blue, alpha);
+        emitPass(consumer, 0);
+    }
+
+    void emitPass(VertexConsumer consumer, int pass) {
+        emit(consumer, red, green, blue, alpha, pass);
     }
 
     void emitOutline(VertexConsumer consumer, int argb) {
         emit(consumer, ((argb >>> 16) & 255) / 255.0f, ((argb >>> 8) & 255) / 255.0f,
-                (argb & 255) / 255.0f, ((argb >>> 24) & 255) / 255.0f);
+                (argb & 255) / 255.0f, ((argb >>> 24) & 255) / 255.0f, 0);
     }
 
-    private void emit(VertexConsumer consumer, float r, float g, float b, float a) {
+    private void emit(VertexConsumer consumer, float r, float g, float b, float a, int pass) {
         for (Chunk chunk : chunks) {
             for (int quad = 0, base = 0; quad < chunk.count / 4; quad++, base += QUAD_FLOATS) {
+                if (pass != 0 && (chunk.flags[quad] & pass) == 0) continue;
                 int normal = base + NORMAL_OFFSET;
                 for (int offset = base; offset < normal; offset += VERTEX_FLOATS) {
                     consumer.addVertex(chunk.vertices[offset], chunk.vertices[offset + 1], chunk.vertices[offset + 2])
@@ -100,7 +135,11 @@ public final class PreparedModelMesh {
         }
     }
 
-    private record Chunk(float[] vertices, int[] lights, boolean[] cullable, int count) {}
+    static int quadFlags(boolean cullable, int passes) {
+        return cullable ? passes | CULLABLE : passes;
+    }
+
+    private record Chunk(float[] vertices, int[] lights, byte[] flags, int count) {}
 
     static final class Builder implements JavaModelRenderer.VertexSink {
         private final List<Chunk> chunks = new ArrayList<>();
@@ -108,7 +147,8 @@ public final class PreparedModelMesh {
         private final float red, green, blue, alpha;
         private float[] vertices;
         private int[] lights;
-        private boolean[] cullable;
+        private byte[] flags;
+        private int alphaPasses;
         private int count;
         private long remainingCapacity;
         private int chunkCapacity = CHUNK_VERTICES;
@@ -131,7 +171,7 @@ public final class PreparedModelMesh {
 
         @Override
         public void vertex(float x, float y, float z, float u, float v, int light,
-                float nx, float ny, float nz, boolean cull) {
+                float nx, float ny, float nz, int quadFlags) {
             if (vertices == null) {
                 if (built) throw new IllegalStateException("Mesh builder already frozen");
                 if (remainingCapacity == 0) throw new IllegalStateException("Vertex capacity exceeded");
@@ -140,7 +180,7 @@ public final class PreparedModelMesh {
                 int quads = capacity / 4;
                 vertices = new float[quads * QUAD_FLOATS];
                 lights = new int[quads];
-                cullable = new boolean[quads];
+                flags = new byte[quads];
                 remainingCapacity -= capacity;
             }
             int quad = count / 4, corner = count % 4;
@@ -155,14 +195,15 @@ public final class PreparedModelMesh {
                 vertices[base + NORMAL_OFFSET] = nx;
                 vertices[base + NORMAL_OFFSET + 1] = ny;
                 vertices[base + NORMAL_OFFSET + 2] = nz;
-                cullable[quad] = cull;
+                flags[quad] = (byte) quadFlags;
+                alphaPasses |= quadFlags & TextureAlpha.BOTH_PASSES;
                 lights[quad] = light;
             }
             if (++count == lights.length * 4) {
-                chunks.add(new Chunk(vertices, lights, cullable, count));
+                chunks.add(new Chunk(vertices, lights, flags, count));
                 vertices = null;
                 lights = null;
-                cullable = null;
+                flags = null;
                 count = 0;
             }
         }
@@ -173,13 +214,13 @@ public final class PreparedModelMesh {
             built = true;
             if (count > 0) {
                 // Transfer the owned arrays and their valid length; deferred draws never see a reused buffer.
-                chunks.add(new Chunk(vertices, lights, cullable, count));
+                chunks.add(new Chunk(vertices, lights, flags, count));
                 vertices = null;
                 lights = null;
-                cullable = null;
+                flags = null;
                 count = 0;
             }
-            return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha);
+            return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha, alphaPasses);
         }
     }
 }
