@@ -7,13 +7,14 @@ import com.google.common.cache.Cache;
 import com.google.common.cache.CacheBuilder;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.commands.ParseContext;
 import net.minecraft.commands.arguments.ParticleArgument;
+import net.minecraft.commands.arguments.ValidationWrapper;
 import net.minecraft.core.particles.ParticleOptions;
+import net.minecraft.server.permissions.PermissionSet;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -25,7 +26,6 @@ import org.joml.Vector3d;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
-@Environment(EnvType.CLIENT)
 public class ParticleEffectUtil {
     private static final Cache<String, ParticleOptions> particleCache = CacheBuilder.newBuilder().expireAfterAccess(60, TimeUnit.SECONDS).build();
 
@@ -76,7 +76,9 @@ public class ParticleEffectUtil {
 
     private static void spawnParticles(Entity entity, String particleId, Vector3d offset, Vector3d delta, double speed, int count, int lifetime, boolean isAbsolute, RandomSource random) throws ExecutionException, CommandSyntaxException {
         ParticleOptions particleOptions = particleCache.get(particleId, () -> {
-            return ParticleArgument.readParticle(new StringReader(particleId), entity.level().registryAccess());
+            ParseContext parseContext = new ParseContext.Simple(PermissionSet.NO_PERMISSIONS,
+                    entity.level().registryAccess(), entity.level().enabledFeatures(), ValidationWrapper.Provider.IMMEDIATE);
+            return ParticleArgument.INSTANCE.parse(new StringReader(particleId), parseContext);
         });
 
         if (particleOptions == null) {

@@ -29,7 +29,11 @@ public class OpenModelFolderScreen extends ModelMenuScreen {
         }).bounds(x + 160, y, 150, 20).build());
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {        guiGraphics.textWithWordWrap(this.font, Component.translatable("gui.yes_steve_model.open_model_folder.tips"), (this.width - 400) / 2, (this.height / 2) - 80, 400, 0xFFFFFFFF);
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
+        guiGraphics.textWithWordWrap(this.font, Component.translatable("gui.yes_steve_model.open_model_folder.tips"), (this.width - 400) / 2, (this.height / 2) - 80, 400, 0xFFFFFFFF);
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
     }
 }

@@ -36,7 +36,10 @@ public final class TipsRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         recomputeLines();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
         Font font = Minecraft.getInstance().font;

@@ -128,7 +128,7 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 : animatable.processAnimationImpl(partialTick, firstPerson, livePose ? heldLook : data -> {
                     data.lerpBodyRot = preview.bodyYaw();
                     data.rawNetHeadYaw = preview.headYaw() - preview.bodyYaw();
-                    data.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(data.rawNetHeadYaw), -85.0f, 85.0f);
+                    data.netHeadYaw = -Math.clamp(Mth.wrapDegrees(data.rawNetHeadYaw), -85.0f, 85.0f);
                     data.rawHeadPitch = preview.pitch();
                     data.headPitch = -preview.pitch();
                 });

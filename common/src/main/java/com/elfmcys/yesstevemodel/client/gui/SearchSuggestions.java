@@ -249,7 +249,7 @@ public class SearchSuggestions {
             return false;
         }
         int max = Math.max(0, entries.size() - maxVisible());
-        scrollOffset = Mth.clamp(scrollOffset - (int) Math.signum(delta), 0, max);
+        scrollOffset = Math.clamp(scrollOffset - (int) Math.signum(delta), 0, max);
         return true;
     }
 

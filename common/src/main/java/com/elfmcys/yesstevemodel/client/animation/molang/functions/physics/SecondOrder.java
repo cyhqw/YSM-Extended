@@ -19,16 +19,16 @@ public class SecondOrder implements IPhysics {
 
     public SecondOrder(float input, float frequency, float coefficient, float response) {
         this.input = input;
-        this.frequency = Mth.clamp(frequency, 0, 5);
-        this.coefficient = Mth.clamp(coefficient, 0, 1);
+        this.frequency = Math.clamp(frequency, 0, 5);
+        this.coefficient = Math.clamp(coefficient, 0, 1);
         this.response = response;
     }
 
     @Override
     public void update(float timeStep) {
         float input = this.input;
-        float frequency = Mth.clamp(this.frequency, 0, 5);
-        float coefficient = Mth.clamp(this.coefficient, 0, 1);
+        float frequency = Math.clamp(this.frequency, 0, 5);
+        float coefficient = Math.clamp(this.coefficient, 0, 1);
         float response = this.response;
 
         float k1 = coefficient / Mth.PI / frequency;

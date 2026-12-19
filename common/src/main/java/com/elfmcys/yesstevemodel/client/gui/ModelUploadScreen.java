@@ -89,7 +89,10 @@ public class ModelUploadScreen extends ModelMenuScreen implements ModelUploadSes
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         g.fill(0, 0, this.width, this.height, 0xC0000000);
 
         long sinceFlash = Util.getMillis() - this.lastFlashTime;

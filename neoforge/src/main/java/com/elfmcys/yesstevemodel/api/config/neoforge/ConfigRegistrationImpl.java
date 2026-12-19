@@ -6,8 +6,8 @@ import com.elfmcys.yesstevemodel.neoforge.YesSteveModelNeoForge;
 
 public final class ConfigRegistrationImpl {
     private ConfigRegistrationImpl() {}
-    public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
-        YesSteveModelNeoForge.container().registerConfig(type, spec);
+    public static void registerClient(String modId, ModConfigSpec spec) {
+        YesSteveModelNeoForge.container().registerConfig(ModConfig.Type.CLIENT, spec);
     }
 
     public static void registerServer(String modId, ModConfigSpec spec) {

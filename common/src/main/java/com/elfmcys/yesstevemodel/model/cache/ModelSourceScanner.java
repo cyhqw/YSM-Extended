@@ -102,7 +102,8 @@ public final class ModelSourceScanner {
         }
         public List<Path> packDirectories() {
             return directories.stream().filter(dir -> root.equals(dir.getParent()))
-                    .filter(dir -> files.containsKey(relative(root, dir.resolve("ysm-pack.json")))).toList();
+                    .filter(dir -> files.containsKey(relative(root, dir.resolve("ysm-pack.json"))))
+                    .filter(dir -> !isModelFolder(dir)).toList();
         }
         public List<Path> modelFolders() {
             List<Path> candidates = directories.stream().filter(dir -> !dir.equals(root))

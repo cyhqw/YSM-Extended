@@ -13,13 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(AvatarRenderer.class)
 public abstract class AvatarRendererHandMixin {
-    @Inject(method = "renderRightHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitRightHand", at = @At("HEAD"), cancellable = true)
     private void ysm$renderRightHand(PoseStack poses, SubmitNodeCollector nodes, int packedLight,
             Identifier skin, boolean hasSleeve, CallbackInfo ci) {
         if (ReplacePlayerHandRenderEvent.onRenderArm(HumanoidArm.RIGHT, poses, nodes, packedLight)) ci.cancel();
     }
 
-    @Inject(method = "renderLeftHand", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "submitLeftHand", at = @At("HEAD"), cancellable = true)
     private void ysm$renderLeftHand(PoseStack poses, SubmitNodeCollector nodes, int packedLight,
             Identifier skin, boolean hasSleeve, CallbackInfo ci) {
         if (ReplacePlayerHandRenderEvent.onRenderArm(HumanoidArm.LEFT, poses, nodes, packedLight)) ci.cancel();

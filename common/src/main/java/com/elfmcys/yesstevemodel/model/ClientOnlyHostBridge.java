@@ -1,14 +1,11 @@
 package com.elfmcys.yesstevemodel.model;
 
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 
 import java.util.UUID;
 
-@Environment(EnvType.CLIENT)
 final class ClientOnlyHostBridge {
 
     private ClientOnlyHostBridge() {

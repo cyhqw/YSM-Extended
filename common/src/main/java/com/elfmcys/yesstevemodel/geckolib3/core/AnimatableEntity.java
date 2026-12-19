@@ -258,7 +258,7 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         if (shouldSit && (entity.getVehicle() instanceof LivingEntity vehicle)) {
             lerpBodyRot = Mth.rotLerp(partialTick, vehicle.yBodyRotO, vehicle.yBodyRot);
             netHeadYaw = lerpHeadRot - lerpBodyRot;
-            float clampedHeadYaw = Mth.clamp(Mth.wrapDegrees(lerpHeadRot - lerpBodyRot), -85.0f, 85.0f);
+            float clampedHeadYaw = Math.clamp(Mth.wrapDegrees(lerpHeadRot - lerpBodyRot), -85.0f, 85.0f);
 
             lerpBodyRot = lerpHeadRot - clampedHeadYaw;
             if (clampedHeadYaw * clampedHeadYaw > 2500f) {
@@ -270,7 +270,7 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         modelData.rawHeadPitch = Mth.lerp(partialTick, entity.xRotO, entity.getXRot());
         modelData.headPitch = -modelData.rawHeadPitch;
         modelData.rawNetHeadYaw = netHeadYaw;
-        modelData.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
+        modelData.netHeadYaw = -Math.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
         modelData.lerpBodyRot = lerpBodyRot;
         modelData.lerpedAge = tickCount + partialTick;
         if (overrides != null) overrides.accept(modelData);

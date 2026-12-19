@@ -6,7 +6,6 @@ import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.event.YsmEventBootstrap;
 import com.elfmcys.yesstevemodel.util.obfuscate.Keep;
 import dev.architectury.platform.Platform;
-import net.neoforged.fml.config.ModConfig;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
@@ -44,7 +43,7 @@ public class YesSteveModel {
             }
         }
         if (!PlatformAPI.isServer()) {
-            ConfigRegistration.register(MOD_ID, ModConfig.Type.CLIENT, GeneralConfig.buildSpec());
+            ConfigRegistration.registerClient(MOD_ID, GeneralConfig.buildSpec());
         }
         ConfigRegistration.registerServer(MOD_ID, ServerConfig.buildSpec());
     }

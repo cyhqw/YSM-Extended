@@ -18,8 +18,6 @@ import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressi
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.security.YsmCrypt.CachePayload;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import org.jetbrains.annotations.Nullable;
 
@@ -30,7 +28,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 /** Owns source identities, request jobs and their CPU results, never the visible catalog or selection. */
-@Environment(EnvType.CLIENT)
 final class ClientModelRequests {
     private static final ModelLoadProfiler LOAD_PROFILER = new ModelLoadProfiler(text -> YesSteveModel.LOGGER.info(text));
     private static final int METADATA_WRITE_DELAY_SECONDS = 2;

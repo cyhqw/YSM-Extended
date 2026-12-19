@@ -21,7 +21,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.InventoryScreen;
+import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -208,36 +208,47 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         double progress = modeMotion.value(Util.getMillis());
         boolean switching = progress != (disableMode ? 1 : 0);
         if (!switching) releaseInactiveMode();
         fillRegion(guiGraphics, "directory", "directory");
         fillRegion(guiGraphics, "browser", "browser");
         boolean occluded = disableMode ? disableView.hasTreeMenu() : selection.isOccluding(mouseX, mouseY);
-        int hoverX = switching || occluded ? -1000 : mouseX;
-        int hoverY = switching || occluded ? -1000 : mouseY;
+        boolean suppressHover = switching || occluded;
+        int hoverX = suppressHover ? -1000 : mouseX;
+        int hoverY = suppressHover ? -1000 : mouseY;
         if (progress < 1) {
-            renderModelPreview(guiGraphics, mouseX, mouseY, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+            renderModelPreview(guiGraphics, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
         }
         if (progress > 0 && disableView != null) {
             guiGraphics.nextStratum();
-            disableView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
+            ModelDisableView activeView = disableView;
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress));
+            else activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
         }
-        renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
+        if (suppressHover) guiGraphics.extractWithoutMouse(() -> renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress));
+        else renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
 
         guiGraphics.nextStratum();
         String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion();
         guiGraphics.text(this.font, version + " (Java)", uiX("version"), uiY("version"), galleryStyle.color("muted"));
         for (AbstractWidget widget : sharedWidgets) {
-            boolean toggle = widget == modeButton && !occluded;
-            widget.extractRenderState(guiGraphics, toggle ? mouseX : hoverX, toggle ? mouseY : hoverY, partialTick);
+            if (widget == modeButton && !occluded) widget.extractRenderState(guiGraphics);
+            else if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            else widget.extractRenderState(guiGraphics);
         }
         if (disableMode) {
-            disableView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
+            ModelDisableView activeView = disableView;
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderControls(guiGraphics, hoverX, hoverY, partialTick));
+            else activeView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
             disableView.renderTreeMenu(guiGraphics, mouseX, mouseY, partialTick);
         } else {
-            selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching);
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching));
+            else selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching);
         }
     }
 
@@ -267,13 +278,13 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         }
     }
 
-    public void renderModelPreview(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void renderModelPreview(GuiGraphicsExtractor guiGraphics, float partialTick) {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
             guiGraphics.nextStratum();
-            InventoryScreen.extractEntityInInventoryFollowsMouse(guiGraphics,
+            EntityPortraitWidget.extractEntityInInventoryFollowsMouse(guiGraphics,
                     uiX("playerPreview"), uiY("playerPreview"), uiX("playerPreview") + uiWidth("playerPreview"), uiY("playerPreview") + uiHeight("playerPreview"),
-                    70, 0.0625f, mouseX, mouseY, localPlayer);
+                    70, 0.0625f, localPlayer);
             guiGraphics.nextStratum();
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
                 List<FormattedCharSequence> listSplit = this.font.split(FormattedText.of(ClientModelManager.getModelContext(cap.getModelId()).map(it -> {
@@ -305,7 +316,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         if (selection.clickControls(event, doubleClick)) return true;
         if (!super.mouseClicked(event, doubleClick)) return selection.clickBackground(event);
         // A folder click can replace its own widget before Minecraft assigns focus.
-        if (getFocused() instanceof AbstractWidget widget && (!widget.visible || !children().contains(widget))) {
+        if (getFocused() instanceof AbstractWidget widget && (!widget.isVisible() || !children().contains(widget))) {
             setFocused(null);
         }
         return true;

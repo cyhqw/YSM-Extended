@@ -80,9 +80,14 @@ public final class GalleryThumbnails implements AutoCloseable {
                     () -> "YSM GUI thumbnail readback",
                     GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
                     bufferSize);
-            RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(target.getColorTexture(), buffer, 0L,
-                    () -> finishCapture(id, buffer, pixelWidth, pixelHeight), 0,
-                    left, target.height - bottom, pixelWidth, pixelHeight);
+            try {
+                RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(target.getColorTexture(), buffer, 0L,
+                        0, left, target.height - bottom, pixelWidth, pixelHeight);
+                RenderSystem.queueFencedTask(() -> finishCapture(id, buffer, pixelWidth, pixelHeight));
+            } catch (RuntimeException | Error error) {
+                buffer.close();
+                throw error;
+            }
         } catch (Exception error) {
             YesSteveModel.LOGGER.warn("[YSM] Failed to capture the last model preview frame for {}", id, error);
         }

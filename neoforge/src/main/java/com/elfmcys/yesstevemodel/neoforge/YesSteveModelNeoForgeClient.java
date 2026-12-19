@@ -12,8 +12,8 @@ import net.minecraft.resources.Identifier;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
-import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
-import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
+import net.neoforged.neoforge.client.event.RegisterHudLayersEvent;
+import net.neoforged.neoforge.client.gui.VanillaHudLayers;
 import net.neoforged.neoforge.common.NeoForge;
 import com.elfmcys.yesstevemodel.api.client.HudOverlay;
 
@@ -23,7 +23,7 @@ public final class YesSteveModelNeoForgeClient {
 
     public static void register(IEventBus modBus) {
         CustomEntityTranslucentRenderType.registerPipelines();
-        modBus.addListener(YesSteveModelNeoForgeClient::registerGuiLayers);
+        modBus.addListener(YesSteveModelNeoForgeClient::registerHudLayers);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::registerClientCommands);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::clientTick);
         com.elfmcys.yesstevemodel.compat.gun.swarfare.neoforge.SWarfareClientEvents.register();
@@ -41,18 +41,18 @@ public final class YesSteveModelNeoForgeClient {
         ClientStateStore.retainLevel(Minecraft.getInstance().level);
     }
 
-    private static void registerGuiLayers(RegisterGuiLayersEvent event) {
-        // The native debug overlay is extracted after all normal HUD layers in 26.2.
-        Identifier debugLayer = registerOverlay(event, VanillaGuiLayers.DEMO_OVERLAY, "ysm_debug_info", AnimationDebugOverlay.createOverlay());
+    private static void registerHudLayers(RegisterHudLayersEvent event) {
+        // Keep the model overlays below the native debug overlay.
+        Identifier debugLayer = registerOverlay(event, VanillaHudLayers.DEMO_OVERLAY, "ysm_debug_info", AnimationDebugOverlay.createOverlay());
         Identifier extraLayer = registerOverlay(event, debugLayer, "ysm_extra_player", new ExtraPlayerOverlay());
         registerOverlay(event, extraLayer, "ysm_loading_state", new ModelSyncStateOverlay());
     }
 
-    private static Identifier registerOverlay(RegisterGuiLayersEvent event, Identifier after, String name, HudOverlay overlay) {
+    private static Identifier registerOverlay(RegisterHudLayersEvent event, Identifier after, String name, HudOverlay overlay) {
         Identifier id = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, name);
-        event.registerAbove(after, id, (graphics, deltaTracker) -> {
+        event.registerAbove(after, id, graphics -> {
             Minecraft mc = Minecraft.getInstance();
-            overlay.render(graphics, mc.font, deltaTracker.getGameTimeDeltaPartialTick(false), mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+            overlay.render(graphics, mc.font, graphics.partialTicks(), mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         });
         return id;
     }

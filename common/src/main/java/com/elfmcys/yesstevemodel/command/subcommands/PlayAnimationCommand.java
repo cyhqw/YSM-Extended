@@ -2,14 +2,15 @@ package com.elfmcys.yesstevemodel.command.subcommands;
 
 import com.elfmcys.yesstevemodel.event.CommandRegistry;
 import com.elfmcys.yesstevemodel.capability.ModelInfoCapability;
-import com.elfmcys.yesstevemodel.util.YSMMessageFormatter;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -26,14 +27,15 @@ public class PlayAnimationCommand {
     private static final String STOP = "stop";
 
     public static LiteralArgumentBuilder<CommandSourceStack> register() {
-        LiteralArgumentBuilder<CommandSourceStack> play = Commands.literal(PLAY_NAME).requires(commandSourceStack -> YSMMessageFormatter.hasCommandPermission(commandSourceStack, 2));
-        play.then(Commands.argument(TARGETS_NAME, EntityArgument.players()).then(Commands.argument(ANIMATION_NAME, StringArgumentType.string()).suggests(CommandRegistry.ANIMATION_NAMES).executes(PlayAnimationCommand::playAnimation)));
+        LiteralArgumentBuilder<CommandSourceStack> play = Commands.literal(PLAY_NAME)
+                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)));
+        play.then(Commands.argument(TARGETS_NAME, EntityArgument.players()).then(Commands.argument(ANIMATION_NAME, StringArgument.string()).suggests(CommandRegistry.ANIMATION_NAMES).executes(PlayAnimationCommand::playAnimation)));
         return play;
     }
 
     private static int playAnimation(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         Collection<ServerPlayer> players = EntityArgument.getPlayers(context, TARGETS_NAME);
-        String animation = StringArgumentType.getString(context, ANIMATION_NAME);
+        String animation = StringArgument.getString(context, ANIMATION_NAME);
         players.forEach(player -> ModelInfoCapability.get(player).ifPresent(cap -> {
             if (STOP.equals(animation)) {
                 cap.stopAnimation(player);

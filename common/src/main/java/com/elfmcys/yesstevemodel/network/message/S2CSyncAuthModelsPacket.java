@@ -3,8 +3,6 @@ package com.elfmcys.yesstevemodel.network.message;
 import com.elfmcys.yesstevemodel.capability.AuthModelsCapability;
 import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
 import com.google.common.collect.Sets;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import com.elfmcys.yesstevemodel.api.network.PacketContext;
@@ -43,12 +41,10 @@ public class S2CSyncAuthModelsPacket {
     }
 
 
-    @Environment(EnvType.CLIENT)
     public static void handleCapability(S2CSyncAuthModelsPacket message) {
         ClientHandler.handle(message);
     }
 
-    @Environment(EnvType.CLIENT)
     private static final class ClientHandler {
         private static void handle(S2CSyncAuthModelsPacket message) {
             Minecraft minecraft = Minecraft.getInstance();

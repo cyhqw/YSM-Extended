@@ -98,6 +98,6 @@ final class WheelActionExecutor {
             else player.requestModelSwitch(action.key());
             if (GeneralConfig.PRINT_ANIMATION_ROULETTE_MSG.get()) client.player.sendSystemMessage(Component.translatable("message.yes_steve_model.model.animation_roulette.play", action.key()));
         }
-        client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f));
+        client.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
     }
 }

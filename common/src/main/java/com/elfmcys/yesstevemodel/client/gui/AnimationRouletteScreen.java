@@ -313,7 +313,7 @@ public class AnimationRouletteScreen extends Screen {
         int size = ((((orderedStringMap.size() - 1) / iMax2) + 1) * 14) + 14;
         FlatIconButton iconButton = new FlatIconButton(this.centerX + 125, this.centerY + iArr[0], size, mutableComponentLiteral);
         iconButton.setTooltip(tooltipCreate);
-        addRenderableOnly(iconButton);
+        addRenderableWidget(iconButton);
         int rowY = iArr[0] + 14;
         int idx = 0;
         while (idx < orderedStringMap.size()) {
@@ -360,9 +360,12 @@ public class AnimationRouletteScreen extends Screen {
             executeExpression(str2, null);
         }) {
             @Override
-            public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+            public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
                 guiGraphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), -280804798);
-                super.extractContents(guiGraphics, mouseX, mouseY, partialTick);
+                super.extractContents(guiGraphics);
             }
         };
         configCheckBox.setStateTriggered(parsedValue > 0.0f);
@@ -385,10 +388,16 @@ public class AnimationRouletteScreen extends Screen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         if (configParent == null) {
         guiGraphics.centeredText(this.font, Component.translatable("gui.yes_steve_model.roulette.path", StringUtils.joinWith(" > ", navigationStack.stream().map((v0) -> {
             return v0.getLeft();
@@ -401,7 +410,7 @@ public class AnimationRouletteScreen extends Screen {
         }
         for (Renderable renderable : ((ScreenAccessor) this).ysm$getRenderables()) {
             if (!(renderable instanceof ISpecialWidget)) {
-                renderable.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+                renderable.extractRenderState(guiGraphics);
             }
         }
         guiGraphics.enableScissor(0, this.centerY - 46, this.width, this.centerY + 110);
@@ -483,7 +492,7 @@ public class AnimationRouletteScreen extends Screen {
         double mouseY = event.y();
         int button = event.button();
         if (-1 < this.hoveredIndex && this.hoveredIndex < this.currentProperties.size()) {
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
             String str = this.currentProperties.getKeyAt(this.hoveredIndex);
             if (RETURN_KEY.equals(str)) {
                 navigateBack();
@@ -493,7 +502,7 @@ public class AnimationRouletteScreen extends Screen {
                 playAnimation(str);
             }
         } else if (-1 < this.hoveredConfigIndex && this.hoveredConfigIndex < this.currentProperties.size()) {
-            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+            Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
             String str2 = this.currentProperties.getValueAt(this.hoveredConfigIndex);
             if (str2.startsWith(SUBMENU_PREFIX)) {
                 String strSubstring = str2.substring(SUBMENU_PREFIX.length());

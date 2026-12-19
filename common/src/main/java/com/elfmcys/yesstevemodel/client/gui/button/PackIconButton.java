@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
@@ -38,12 +38,15 @@ public class PackIconButton extends Button {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -6598176, -6598176);
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, icon, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+        guiGraphics.blit(GuiPipeline.TEXTURED, icon, getX(), getY(), 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         List<FormattedCharSequence> listSplit = font.split(getMessage(), Math.max(1, this.width - 7));
         if (listSplit.size() > 1) {
             drawCenteredString(guiGraphics, font, listSplit.get(0), getX() + (this.width / 2), (getY() + this.height) - 19, 0xFF555555);
@@ -51,7 +54,7 @@ public class PackIconButton extends Button {
         } else {
             drawCenteredString(guiGraphics, font, getMessage(), getX() + (this.width / 2), (getY() + this.height) - 15, 0xFF555555);
         }
-        if (isHoveredOrFocused()) {
+        if (isHighlighted()) {
             guiGraphics.fillGradient(getX(), getY() + 1, getX() + 1, (getY() + this.height) - 1, -1982745, -1982745);
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + 1, -1982745, -1982745);
             guiGraphics.fillGradient((getX() + this.width) - 1, getY() + 1, getX() + this.width, (getY() + this.height) - 1, -1982745, -1982745);

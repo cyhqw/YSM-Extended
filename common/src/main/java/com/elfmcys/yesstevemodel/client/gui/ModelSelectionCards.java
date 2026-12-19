@@ -118,7 +118,7 @@ final class ModelSelectionCards {
 
     void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, int clipTop) {
         for (Card card : visible.values()) {
-            if (card.widget().getBottom() > clipTop) card.widget().extractRenderState(graphics, mouseX, mouseY, partialTick);
+            if (card.widget().getBottom() > clipTop) card.widget().extractRenderState(graphics);
         }
     }
 

@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -161,7 +161,10 @@ public class ModelButton extends Button {
                 this.modelIdHolder.isModelReady() ? this.modelIdHolder.getCurrentTextureName() : null);
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         AnimationTracker c0117x8455a741Mo1262xaffeef43 = this.modelIdHolder.getAnimationStateMachine();
         if (isHovered()) {
             this.lastHoverTime = Util.getMillis();
@@ -184,7 +187,7 @@ public class ModelButton extends Button {
         guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
 
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+            guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
             drawPending(guiGraphics, font, targetModelId, x, y, width, previewHeight, transferMotion);
@@ -199,10 +202,10 @@ public class ModelButton extends Button {
         guiGraphics.nextStratum();
         if (this.foregroundTexture != null && this.foregroundTexture.getResourceLocation().isPresent()) {
 
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.foregroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+            guiGraphics.blit(GuiPipeline.TEXTURED, this.foregroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, 0xFFF3EFE0);
-        if (!this.isStarred && isHoveredOrFocused()) {
+        if (!this.isStarred && isHighlighted()) {
             guiGraphics.fillGradient(x, y + 1, x + 1, (y + this.height) - 1, -790560, -790560);
             guiGraphics.fillGradient(x, y, x + this.width, y + 1, -790560, -790560);
             guiGraphics.fillGradient((x + this.width) - 1, y + 1, x + this.width, (y + this.height) - 1, -790560, -790560);
@@ -214,7 +217,7 @@ public class ModelButton extends Button {
         if (minecraft.player != null) {
             StarModelsCapability.get(minecraft.player).ifPresent(cap -> {
                 if (cap.containsModel(this.targetModelId)) {
-                    guiGraphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, (x + this.width) - 14, y, 16.0f, 0.0f, 16, 16, 256, 256);
+                    guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, (x + this.width) - 14, y, 16.0f, 0.0f, 16, 16, 256, 256);
                 }
             });
         }

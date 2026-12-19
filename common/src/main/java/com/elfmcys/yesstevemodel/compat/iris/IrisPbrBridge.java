@@ -5,7 +5,7 @@ import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.texture.ShadersTextureType;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.GpuTexture;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
 import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.lang.reflect.Method;
@@ -62,10 +62,10 @@ public final class IrisPbrBridge {
         return device != null && "OpenGL".equals(device.getDeviceInfo().backendName());
     }
 
-    public static void onTextureUploaded(AbstractTexture texture) {
+    public static void onTextureUploaded(OuterFileTexture texture) {
         if (!registered || !supportsBackend()) return;
-        // Iris tracks AbstractTexture.getTexture(), while native RenderSetup only asks for its view.
-        texture.getTexture();
+        // Iris tracks the native texture, while RenderSetup consumes the handle's view and sampler.
+        texture.texture();
     }
 
     /** The caller passes the owned GPU texture, never an ID from a different backend. */
@@ -84,9 +84,9 @@ public final class IrisPbrBridge {
     }
 
     static Object createLoader(Class<?> loader, Class<?> consumer) throws NoSuchMethodException {
-        loader.getMethod("load", AbstractTexture.class, ResourceManager.class, consumer);
-        Method normal = consumer.getMethod("acceptNormalTexture", AbstractTexture.class);
-        Method specular = consumer.getMethod("acceptSpecularTexture", AbstractTexture.class);
+        loader.getMethod("load", TextureHandle.class, ResourceManager.class, consumer);
+        Method normal = consumer.getMethod("acceptNormalTexture", TextureHandle.class);
+        Method specular = consumer.getMethod("acceptSpecularTexture", TextureHandle.class);
         return Proxy.newProxyInstance(loader.getClassLoader(), new Class<?>[]{loader}, (proxy, method, args) -> {
             if (method.getDeclaringClass() == Object.class) {
                 return switch (method.getName()) {
@@ -110,7 +110,7 @@ public final class IrisPbrBridge {
         // Iris closes its accepted textures on reload; the reusable model sources remain ours.
         OuterFileTexture normalCopy = null;
         OuterFileTexture specularCopy = null;
-        Map<ShadersTextureType, ? extends AbstractTexture> sources = base.getSuffixTextures();
+        Map<ShadersTextureType, OuterFileTexture> sources = base.getSuffixTextures();
         try {
             normalCopy = copy(sources, ShadersTextureType.NORMAL);
             specularCopy = copy(sources, ShadersTextureType.SPECULAR);
@@ -123,8 +123,8 @@ public final class IrisPbrBridge {
         }
     }
 
-    private static OuterFileTexture copy(Map<ShadersTextureType, ? extends AbstractTexture> sources, ShadersTextureType type) {
-        AbstractTexture suffix = sources.get(type);
-        return suffix instanceof OuterFileTexture source ? source.loadPbrCopy() : null;
+    private static OuterFileTexture copy(Map<ShadersTextureType, OuterFileTexture> sources, ShadersTextureType type) {
+        OuterFileTexture source = sources.get(type);
+        return source == null ? null : source.loadPbrCopy();
     }
 }

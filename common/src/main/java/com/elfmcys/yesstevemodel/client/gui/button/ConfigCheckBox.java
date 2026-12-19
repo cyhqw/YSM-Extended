@@ -1,13 +1,11 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import net.minecraft.client.input.InputWithModifiers;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.gui.ISpecialWidget;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
@@ -21,7 +19,6 @@ import net.minecraft.resources.Identifier;
 
 import java.util.function.Consumer;
 
-@Environment(EnvType.CLIENT)
 public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
 
     private static final Identifier location = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/roulette.png");
@@ -45,7 +42,10 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
         this(x, y, 115, component, consumer);
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         int tint = Math.round(alpha * 255) << 24 | (active ? 0xFFFFFF : disabledTextColor());
         drawIndicator(guiGraphics, isStateTriggered, tint);
         var font = Minecraft.getInstance().font;
@@ -63,7 +63,7 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
     protected int disabledTextColor() { return 0xA1ABAF; }
 
     protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, location, getX(), getY(), checked ? 128 : 0, isHoveredOrFocused() ? 12 : 0, 12, 12, 256, 256, tint);
+        graphics.blit(GuiPipeline.TEXTURED, location, getX(), getY(), checked ? 128 : 0, isHighlighted() ? 12 : 0, 12, 12, 256, 256, tint);
     }
 
     public void onPress(InputWithModifiers input) {

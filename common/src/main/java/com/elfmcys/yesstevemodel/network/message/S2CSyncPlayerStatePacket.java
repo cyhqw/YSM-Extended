@@ -9,8 +9,6 @@ import it.unimi.dsi.fastutil.ints.Int2FloatMap;
 import it.unimi.dsi.fastutil.ints.Int2FloatMaps;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.objects.*;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.effect.MobEffect;
@@ -308,26 +306,31 @@ public class S2CSyncPlayerStatePacket {
         }
     }
 
-    @Environment(EnvType.CLIENT)
     public static void handleCapability(Entity entity, S2CSyncPlayerStatePacket message) {
-        if (entity instanceof Player) {
-            PlayerCapability.get(entity).ifPresent(cap -> {
-                if ((message.flags & 2048) != 0) {
-                    if (!StringUtils.isEmpty(message.modelSwitchId)) {
-                        cap.requestModelSwitch(message.modelSwitchId);
-                    } else {
-                        cap.clearModelSwitch();
+        ClientHandler.handle(entity, message);
+    }
+
+    private static final class ClientHandler {
+        private static void handle(Entity entity, S2CSyncPlayerStatePacket message) {
+            if (entity instanceof Player) {
+                PlayerCapability.get(entity).ifPresent(cap -> {
+                    if ((message.flags & 2048) != 0) {
+                        if (!StringUtils.isEmpty(message.modelSwitchId)) {
+                            cap.requestModelSwitch(message.modelSwitchId);
+                        } else {
+                            cap.clearModelSwitch();
+                        }
                     }
-                }
-                if ((message.flags & 4096) != 0) {
-                    if (message.isFullSync()) {
-                        cap.updateMolangVars(message.molangHashId, (Int2FloatOpenHashMap) message.molangVarData);
-                    } else {
-                        cap.enqueueMolangDelta(message.molangHashId, message.molangVarData);
+                    if ((message.flags & 4096) != 0) {
+                        if (message.isFullSync()) {
+                            cap.updateMolangVars(message.molangHashId, (Int2FloatOpenHashMap) message.molangVarData);
+                        } else {
+                            cap.enqueueMolangDelta(message.molangHashId, message.molangVarData);
+                        }
                     }
-                }
-                cap.getPositionTracker().applySyncMessage(message);
-            });
+                    cap.getPositionTracker().applySyncMessage(message);
+                });
+            }
         }
     }
 }

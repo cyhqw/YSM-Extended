@@ -1,8 +1,6 @@
 package com.elfmcys.yesstevemodel.network.message;
 
 import com.elfmcys.yesstevemodel.client.upload.ModelUploadSession;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.network.FriendlyByteBuf;
 import com.elfmcys.yesstevemodel.api.network.PacketContext;
 
@@ -32,7 +30,6 @@ public record S2CModelUploadStartPacket(long uploadId, byte status, int chunkSiz
         }
     }
 
-    @Environment(EnvType.CLIENT)
     private static void handleOnClient(S2CModelUploadStartPacket packet) {
         ModelUploadSession.onStartAck(packet.uploadId, packet.status, packet.chunkSize, packet.maxTotalBytes, packet.chunksPerTick, packet.message);
     }

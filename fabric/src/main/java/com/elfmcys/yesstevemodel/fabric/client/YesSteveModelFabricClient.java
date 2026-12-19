@@ -25,7 +25,7 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
                 (source, message) -> source.sendFeedback(message),
                 (source, message) -> source.sendError(message)
         ));
-        // The native debug overlay is extracted after all normal HUD layers in 26.2.
+        // Keep the model overlays below the native debug overlay.
         Identifier debugLayer = registerOverlay(VanillaHudElements.DEMO_TIMER, "ysm_debug_info", AnimationDebugOverlay.createOverlay());
         Identifier extraLayer = registerOverlay(debugLayer, "ysm_extra_player", new ExtraPlayerOverlay());
         registerOverlay(extraLayer, "ysm_loading_state", new ModelSyncStateOverlay());
@@ -34,9 +34,9 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
 
     private static Identifier registerOverlay(Identifier after, String name, HudOverlay overlay) {
         Identifier id = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, name);
-        HudElementRegistry.attachElementAfter(after, id, (graphics, deltaTracker) -> {
+        HudElementRegistry.attachElementAfter(after, id, graphics -> {
             Minecraft mc = Minecraft.getInstance();
-            overlay.render(graphics, mc.font, deltaTracker.getGameTimeDeltaPartialTick(false), mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+            overlay.render(graphics, mc.font, graphics.partialTicks(), mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         });
         return id;
     }

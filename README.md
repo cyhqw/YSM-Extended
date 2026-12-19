@@ -13,14 +13,14 @@ YSM-Extended 的绝大多数行为与 YSM 保持一致，因此您可以像使�
 
 | 项目 | 版本 |
 | --- | --- |
-| Minecraft | `26.3` |
+| Minecraft | `26.4` |
 | Java 编译目标 | `25` |
 | Gradle Wrapper | `9.5.1` |
 | Architectury Loom | `loom-no-remap 1.17-SNAPSHOT` |
-| Fabric Loader / API | `0.19.5` / `0.160.6+26.3` |
-| NeoForge | `26.3.0.76` |
-| Architectury API | `22.1.7` |
-| Forge Config API Port | `26.3.1` |
+| Fabric Loader / API | `0.20.1` / `0.169.4+26.4` |
+| NeoForge | `26.4.0.34-beta` |
+| Architectury API | `23.2.3` |
+| Forge Config API Port | `26.4.2` |
 
 使用 JDK 25 或更高版本，在仓库根目录运行 Gradle Wrapper：
 
@@ -32,7 +32,7 @@ YSM-Extended 的绝大多数行为与 YSM 保持一致，因此您可以像使�
 ## 安装与配置
 
 与官方版 YSM 一致。
-部分模组联动未适配 Minecraft 26.3，详见[暂停的模组联动](docs/DEFERRED-COMPATIBILITY.md)。
+部分模组联动未适配 Minecraft 26.4，详见[暂停的模组联动](docs/DEFERRED-COMPATIBILITY.md)。
 ## 许可证与来源
 
 本项目是基于ModernYSM的独立移植和延续。

@@ -9,8 +9,6 @@ import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.network.message.C2SCompleteFeedbackPacket;
 import com.elfmcys.yesstevemodel.network.message.FeedbackData;
 import it.unimi.dsi.fastutil.objects.Object2FloatArrayMap;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import com.elfmcys.yesstevemodel.compat.firstperson.FirstPersonCompat;
 import com.elfmcys.yesstevemodel.client.entity.PlayerEntityFrameState;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
@@ -39,7 +37,6 @@ import java.util.Optional;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-@Environment(EnvType.CLIENT)
 public final class PlayerCapability extends CustomPlayerEntity {
 
     @ExpectPlatform

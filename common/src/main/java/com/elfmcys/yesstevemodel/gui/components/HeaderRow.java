@@ -15,7 +15,10 @@ public final class HeaderRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
         g.text(Minecraft.getInstance().font, Component.literal(text).withStyle(ChatFormatting.BOLD), getX() + 8, getY() + (height - 8) / 2, theme.ink(), false);
     }

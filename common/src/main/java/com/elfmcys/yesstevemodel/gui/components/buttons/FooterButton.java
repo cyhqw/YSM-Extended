@@ -24,8 +24,11 @@ public class FooterButton extends AbstractButton {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        boolean highlight = active && isHoveredOrFocused();
+    protected void extractContents(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
+        boolean highlight = active && isHighlighted();
         int fill = !active ? theme.cell() : primary ? (highlight ? theme.ink() : theme.primary())
                 : (highlight ? theme.selected() : theme.control());
         int edge = !active ? theme.control() : primary ? fill : highlight ? theme.muted() : theme.softEdge();

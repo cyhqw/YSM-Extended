@@ -2,10 +2,10 @@ package com.elfmcys.yesstevemodel.client.model;
 
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
+import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressions;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import org.jetbrains.annotations.Nullable;
 
@@ -41,18 +41,18 @@ public class ModelAssembly {
 
     private final ModelDisplayAssets textureRegistry;
 
-    private final List<AbstractTexture> textures;
+    private final List<OuterFileTexture> textures;
 
     @Nullable
     private final DeferredExpressions deferredExpressions;
 
-    public ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels, Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<AbstractTexture> list) {
+    public ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels, Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache, ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<OuterFileTexture> list) {
         this(animationBundle, projectileModels, vehicleModels, expressionCache, modelData, textureRegistry, list, null);
     }
 
     ModelAssembly(PlayerModelBundle animationBundle, Map<Identifier, ProjectileModelBundle> projectileModels,
                   Map<Identifier, VehicleModelBundle> vehicleModels, ModelResourceBundle expressionCache,
-                  ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<AbstractTexture> list,
+                  ServerModelInfo modelData, ModelDisplayAssets textureRegistry, List<OuterFileTexture> list,
                   @Nullable DeferredExpressions deferredExpressions) {
         this.animationBundle = animationBundle;
         this.projectileModels = Map.copyOf(projectileModels);
@@ -76,7 +76,7 @@ public class ModelAssembly {
         return this.animationBundle;
     }
 
-    public List<AbstractTexture> getTextures() {
+    public List<OuterFileTexture> getTextures() {
         return this.textures;
     }
 

@@ -21,27 +21,67 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.serialization.MapCodec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.commands.SharedSuggestionProvider;
+import net.minecraft.commands.suggestions.SuggestionContext;
+import net.minecraft.commands.suggestions.SerializableCustomSuggestion;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.PermissionSet;
+import net.minecraft.server.permissions.PermissionSetSupplier;
 import net.minecraft.world.entity.Entity;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 
 /** Commands are registered only through each loader's client command event. */
 public final class ClientCommands {
     private ClientCommands() {}
 
-    public static <S> void register(CommandDispatcher<S> dispatcher, BiConsumer<S, Component> feedback,
+    public static <S extends PermissionSetSupplier> void register(CommandDispatcher<S> dispatcher, BiConsumer<S, Component> feedback,
                                     BiConsumer<S, Component> error) {
         new Commands<>(feedback, error).register(dispatcher);
     }
 
-    private static final class Commands<S> {
+    private record LocalCommandPermission(String name) implements PermissionCheck {
+        @Override
+        public boolean check(PermissionSet permissions) {
+            return !"ysm".equals(name) || !NetworkHandler.isClientConnected() || ClientOnlyMode.isActive();
+        }
+
+        @Override
+        public MapCodec<LocalCommandPermission> codec() {
+            // These requirements belong exclusively to the local client command tree.
+            return MapCodec.unit(this);
+        }
+    }
+
+    private static final class Commands<S extends PermissionSetSupplier> {
+        private SuggestionProvider<S> localSuggestions(SuggestionProvider<S> suggestions) {
+            return new SerializableCustomSuggestion() {
+                private final SerializableCustomSuggestion.Type<SerializableCustomSuggestion> type =
+                        SerializableCustomSuggestion.singletonType(this);
+
+                @Override
+                public SerializableCustomSuggestion.Type<SerializableCustomSuggestion> type() {
+                    return type;
+                }
+
+                @Override
+                @SuppressWarnings("unchecked")
+                public CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> generate(
+                        CommandContext<? extends SuggestionContext> context,
+                        com.mojang.brigadier.suggestion.SuggestionsBuilder builder)
+                        throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+                    return suggestions.getSuggestions((CommandContext<S>) context, builder);
+                }
+            }.toBrigadier();
+        }
+
         private final BiConsumer<S, Component> feedback;
         private final BiConsumer<S, Component> error;
 
@@ -55,7 +95,7 @@ public final class ClientCommands {
             for (String name : List.of("ysm", "ysmclient")) {
                 // A connected YSM server owns /ysm, including its administrator subcommands.
                 LiteralArgumentBuilder<S> root = literal(name)
-                        .requires(source -> !"ysm".equals(name) || !NetworkHandler.isClientConnected() || ClientOnlyMode.isActive())
+                        .requires(net.minecraft.commands.Commands.hasPermission(new LocalCommandPermission(name)))
                         .executes(this::help);
                 root.then(literal("help").executes(this::help));
                 root.then(literal("reload").executes(this::reload));
@@ -66,8 +106,8 @@ public final class ClientCommands {
                 root.then(molangCommands());
                 root.then(watchCommands());
                 root.then(literal("debug").executes(context -> debug(context, "self"))
-                        .then(word("target").suggests((context, builder) ->
-                                SharedSuggestionProvider.suggest(List.of("self", "@s", "look", "off"), builder))
+                        .then(word("target").suggests(localSuggestions((context, builder) ->
+                                SuggestionContext.suggest(List.of("self", "@s", "look", "off"), builder)))
                                 .executes(context -> debug(context, StringArgumentType.getString(context, "target")))));
                 root.then(literal("cache").then(literal("dump").executes(this::dumpCache)));
                 dispatcher.register(root);
@@ -84,13 +124,13 @@ public final class ClientCommands {
         }
 
         private RequiredArgumentBuilder<S, String> modelArgument() {
-            return string("model_id").suggests(modelSuggestions())
+            return string("model_id").suggests(localSuggestions(modelSuggestions()))
                     .executes(context -> selectModel(context, "-"))
-                    .then(string("texture_id").suggests((context, builder) -> {
+                    .then(string("texture_id").suggests(localSuggestions((context, builder) -> {
                         List<String> names = new ArrayList<>(textures(StringArgumentType.getString(context, "model_id")));
                         names.add(0, "-");
-                        return SharedSuggestionProvider.suggest(names.stream().map(StringArgumentType::escapeIfRequired), builder);
-                    }).executes(context -> selectModel(context, StringArgumentType.getString(context, "texture_id"))));
+                        return SuggestionContext.suggest(names.stream().map(StringArgumentType::escapeIfRequired), builder);
+                    })).executes(context -> selectModel(context, StringArgumentType.getString(context, "texture_id"))));
         }
 
         private RequiredArgumentBuilder<S, Boolean> disabledArgument() {
@@ -105,12 +145,12 @@ public final class ClientCommands {
         }
 
         private RequiredArgumentBuilder<S, String> animationArgument() {
-            return string("animation").suggests((context, builder) -> {
+            return string("animation").suggests(localSuggestions((context, builder) -> {
                 List<String> names = new ArrayList<>();
                 readyLocalModel().ifPresent(model -> names.addAll(model.getModelAssembly().getAnimationBundle().getMainAnimations().keySet()));
                 names.add("stop");
-                return SharedSuggestionProvider.suggest(names.stream().map(StringArgumentType::escapeIfRequired), builder);
-            }).executes(context -> {
+                return SuggestionContext.suggest(names.stream().map(StringArgumentType::escapeIfRequired), builder);
+            })).executes(context -> {
                 PlayerCapability model = localModel(context);
                 if (model == null) return 0;
                 String animation = StringArgumentType.getString(context, "animation");
@@ -150,10 +190,10 @@ public final class ClientCommands {
                     .then(literal("var").then(expression("expression").executes(context ->
                             addWatch(context, StringArgumentType.getString(context, "expression"),
                                     MolangWatchRegistry.EvaluationPhase.POST_ANIMATION))))
-                    .then(literal("state").then(string("controller").suggests((context, builder) ->
-                            SharedSuggestionProvider.suggest(activeModel().stream().flatMap(model ->
+                    .then(literal("state").then(string("controller").suggests(localSuggestions((context, builder) ->
+                            SuggestionContext.suggest(activeModel().stream().flatMap(model ->
                                     model.getAnimationData().getAnimationControllers().stream()).map(IAnimationController::getName)
-                                    .map(StringArgumentType::escapeIfRequired), builder)).executes(context -> {
+                                    .map(StringArgumentType::escapeIfRequired), builder))).executes(context -> {
                         if (activeModel().isEmpty()) return fail(context, "当前没有可调试的模型。");
                         AnimationDebugOverlay.addDebugLine(StringArgumentType.getString(context, "controller"));
                         activateDebug();
@@ -300,16 +340,16 @@ public final class ClientCommands {
         }
 
         private SuggestionProvider<S> modelSuggestions() {
-            return (context, builder) -> SharedSuggestionProvider.suggest(ClientModelManager.getCatalogEntries().keySet().stream()
+            return (context, builder) -> SuggestionContext.suggest(ClientModelManager.getCatalogEntries().keySet().stream()
                     .sorted().map(StringArgumentType::escapeIfRequired), builder);
         }
 
         private RequiredArgumentBuilder<S, String> expression(String name) {
-            return RequiredArgumentBuilder.<S, String>argument(name, StringArgumentType.greedyString()).suggests((context, builder) -> {
+            return RequiredArgumentBuilder.<S, String>argument(name, StringArgumentType.greedyString()).suggests(localSuggestions((context, builder) -> {
                 List<String> properties = new ArrayList<>();
                 activeModel().ifPresent(model -> model.getEvaluationContext().forEachPropertyName(property -> properties.add("v." + property)));
-                return SharedSuggestionProvider.suggest(properties, builder);
-            });
+                return SuggestionContext.suggest(properties, builder);
+            }));
         }
 
         private LiteralArgumentBuilder<S> literal(String name) { return LiteralArgumentBuilder.literal(name); }
