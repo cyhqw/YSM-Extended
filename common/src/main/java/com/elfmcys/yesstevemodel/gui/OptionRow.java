@@ -24,7 +24,10 @@ public abstract class OptionRow<T> extends AbstractWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         boolean dirty = option != null && option.isDirty();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(dirty, isHovered()));
 

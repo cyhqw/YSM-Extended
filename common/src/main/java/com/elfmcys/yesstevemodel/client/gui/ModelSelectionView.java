@@ -175,8 +175,8 @@ final class ModelSelectionView {
         var grid = layout.grid();
         page = ModelListQuery.page(matches, requestedPage, grid.pageSize());
         setRequestedPage(page.index());
-        parentButton.visible = canNavigateUp();
-        parentButton.active = parentButton.visible;
+        parentButton.setVisible(canNavigateUp());
+        parentButton.active = parentButton.isVisible();
         cards.show(grid, page.entries(), registerAll);
     }
 
@@ -322,7 +322,7 @@ final class ModelSelectionView {
     }
 
     private static void playClick() {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
     }
 
     boolean isOccluding(int mouseX, int mouseY) {
@@ -345,7 +345,7 @@ final class ModelSelectionView {
     void renderControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
         int separatorX = uiX("separator"), separatorY = uiY("separator");
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), style.color("text"));
-        search.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+        search.extractRenderState(guiGraphics);
         if (search.getValue().isEmpty() && !search.isFocused()) {
             guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), uiX("search") + 4, uiY("search") + 4, style.color("muted"));
         }
@@ -355,8 +355,8 @@ final class ModelSelectionView {
         renderBreadcrumb(guiGraphics, mouseX, mouseY);
         renderSyncStatus(guiGraphics);
         for (AbstractWidget widget : controls) {
-            if (!widget.visible) continue;
-            widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+            if (!widget.isVisible()) continue;
+            widget.extractRenderState(guiGraphics);
             if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, owner, mouseX, mouseY);
         }
         if (switching) return;

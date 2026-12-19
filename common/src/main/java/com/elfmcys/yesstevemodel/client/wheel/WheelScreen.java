@@ -64,7 +64,10 @@ final class WheelScreen extends Screen {
         int hub = (int)Math.ceil(layout.hubRadius());
         lock = addRenderableWidget(new Button(layout.x() - hub, layout.y() - hub, hub * 2, hub * 2, lockTitle, ignored -> toggle.run(), java.util.function.Supplier::get) {
             @Override public boolean isMouseOver(double mouseX, double mouseY) { return isActive() && layout.inHub(mouseX, mouseY); }
-            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) { isHovered = isMouseOver(mouseX, mouseY); }
+            @Override protected void extractContents(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks(); isHovered = isMouseOver(mouseX, mouseY); }
         });
         lock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("gui.yes_steve_model.roulette." + (AnimationLockEvent.isLocked() ? "lock_on" : "lock_off"))));
     }
@@ -86,8 +89,14 @@ final class WheelScreen extends Screen {
             sectorLabels[slot] = WheelLabel.fit(font, labels[slot], Math.max(10, (int)(layout.radius() * .44)), Math.clamp((int)(layout.radius() * .28) / font.lineHeight, 1, 3));
         }
     }
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {}
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();}
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
         float popupProgress = panel == null ? 0 : panel.progress();
         if (panel != null && panel.closing() && popupProgress == 0) finishPanel();
         float wheelOpacity = panel == null ? 1 : 1 - popupProgress * (panel.overlaps() ? 1 : .50f);
@@ -132,7 +141,7 @@ final class WheelScreen extends Screen {
         ExpressionWheelSkin.outerPlate(graphics, centerX - half, top - 16, centerX + half, top - 2, ClassicActionConfigPanel.fade(ExpressionWheelSkin.SURFACE, opacity));
         graphics.centeredText(font, label, centerX, top - 13, ClassicActionConfigPanel.fade(0xFFFFFFFF, opacity));
         if (!quick && panel == null) {
-            super.extractRenderState(graphics, mouseX, mouseY, partial);
+            super.extractRenderState(graphics);
         }
         if (panel == null && hovered) {
             var entry = quick ? null : catalog.entries(category).get(page * 8 + selected);

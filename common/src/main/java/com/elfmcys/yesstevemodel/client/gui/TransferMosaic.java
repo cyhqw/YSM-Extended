@@ -2,7 +2,7 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.ModelTransferProgress;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
@@ -35,9 +35,9 @@ final class TransferMosaic {
                 if (highlight != 0) {
                     graphics.fill(x + start, y + row, x + column, y + row + rows, highlight);
                 } else {
-                    graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + start, y + row,
+                    graphics.blit(GuiPipeline.TEXTURED, texture, x + start, y + row,
                             baseU + start, baseV + row, span, rows, 64, 64);
-                    graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + start, y + row,
+                    graphics.blit(GuiPipeline.TEXTURED, texture, x + start, y + row,
                             outerU + start, outerV + row, span, rows, 64, 64);
                 }
             }

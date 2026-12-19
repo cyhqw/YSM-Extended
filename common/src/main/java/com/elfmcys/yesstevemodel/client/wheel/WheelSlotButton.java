@@ -36,9 +36,12 @@ final class WheelSlotButton extends Button {
 
     @Override public boolean isMouseOver(double mouseX, double mouseY) { return isActive() && wheel.sector(mouseX, mouseY) == index; }
 
-    @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    @Override protected void extractContents(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
         isHovered = isMouseOver(mouseX, mouseY);
-        boolean focus = isHoveredOrFocused();
+        boolean focus = isHighlighted();
         int fill = selected ? ExpressionWheelSkin.SELECTED : focus ? 0xFF393939 : ExpressionWheelSkin.CELL;
         int rim = selected || focus ? ExpressionWheelSkin.ACCENT : ExpressionWheelSkin.EDGE;
         float start = (float)(index * WheelLayout.ANGLE + .02), end = (float)((index + 1) * WheelLayout.ANGLE - .02);

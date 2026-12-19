@@ -27,7 +27,10 @@ public final class LabelValueRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
         var font = Minecraft.getInstance().font;
         int lineY = getY() + 4;

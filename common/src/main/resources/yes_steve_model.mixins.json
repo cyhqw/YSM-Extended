@@ -14,7 +14,7 @@
     "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
     "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
     "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor",
-    "client.RenderPipelinesAccessor", "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererPreviewMixin",
+    "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererPreviewMixin",
     "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
   ],
   "mixins": ["EntityModelStateMixin", "ServerPlayerMixin", "ProjectileEntityMixin", "ServerCommonPacketListenerImplAccessor", "LivingEntitySwingMixin", "SwingStateAccessor"]

@@ -75,11 +75,17 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partialTick = graphics.partialTicks();
         extractBlurredBackground(graphics);
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         int boxLeft = this.mouseStartX;
         int boxTop = this.mouseStartY;
         int boxRight = (int) (boxLeft + (this.rotationX));
@@ -178,7 +184,7 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
         // Persist even when another screen replaces this one without calling onClose.
         ExtraPlayerRenderConfig.PLAYER_POS_X.set(Math.max(0, this.mouseStartX));
         ExtraPlayerRenderConfig.PLAYER_POS_Y.set(Math.max(0, this.mouseStartY));
-        ExtraPlayerRenderConfig.PLAYER_SCALE.set(Mth.clamp((double) this.rotationX, 8.0d, 360.0d));
+        ExtraPlayerRenderConfig.PLAYER_SCALE.set(Math.clamp((double) this.rotationX, 8.0d, 360.0d));
         ExtraPlayerRenderConfig.PLAYER_YAW_OFFSET.set((double) this.rotationY);
         // All transform values share one spec, so save them together after updating each value.
         ExtraPlayerRenderConfig.PLAYER_POS_X.save();

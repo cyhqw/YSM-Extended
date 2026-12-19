@@ -81,8 +81,11 @@ final class ExpressionWheelSkin {
 
     static Button button(int left, int top, int width, Component label, Runnable action, boolean primary) {
         return new Button(left, top, width, 16, label, ignored -> action.run(), java.util.function.Supplier::get) {
-            @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-                boolean selected = active && isHoveredOrFocused();
+            @Override public void extractContents(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
+                boolean selected = active && isHighlighted();
                 graphics.fill(getX(), getY(), getRight(), getBottom(), fade(selected || primary && active ? ACCENT : active ? EDGE : CELL, alpha));
                 graphics.fill(getX() + 1, getY() + 1, getRight() - 1, getBottom() - 1, fade(primary && active ? (selected ? ACCENT : INK) : selected ? SELECTED : CELL, alpha));
                 extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE), getMessage().copy().withColor(!active ? MUTED : primary ? SURFACE : INK), 2);
@@ -95,8 +98,8 @@ final class ExpressionWheelSkin {
             @Override protected int disabledTextColor() { return MUTED & 0xFFFFFF; }
             @Override protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {
                 int left = getX(), top = getY();
-                int color = fade(!active ? EDGE : checked || isHoveredOrFocused() ? ACCENT : MUTED, alpha);
-                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHoveredOrFocused() ? SELECTED : checked ? 0xFF404040 : CELL, alpha));
+                int color = fade(!active ? EDGE : checked || isHighlighted() ? ACCENT : MUTED, alpha);
+                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHighlighted() ? SELECTED : checked ? 0xFF404040 : CELL, alpha));
                 if (radio) {
                     graphics.outline(left + 3, top + 2, 8, 8, color);
                     if (checked) graphics.fill(left + 5, top + 4, left + 9, top + 8, color);
@@ -114,7 +117,10 @@ final class ExpressionWheelSkin {
             private Component previous;
             private int previousWidth, valueWidth;
             private String number, title;
-            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
                 var font = Minecraft.getInstance().font;
                 if (previous != getMessage() || previousWidth != width) {
                     previous = getMessage(); previousWidth = width;
@@ -130,7 +136,7 @@ final class ExpressionWheelSkin {
                 graphics.text(font, number, getRight() - 3 - valueWidth, top, fade(active ? ACCENT : MUTED, alpha), false);
                 graphics.fill(left + 4, track, getRight() - 3, track + 2, fade(EDGE, alpha));
                 graphics.fill(left + 4, track, thumb, track + 2, fade(active ? ACCENT : MUTED, alpha));
-                graphics.fill(thumb - 2, track - 1, thumb + 2, track + 3, fade(isHoveredOrFocused() ? INK : MUTED, alpha));
+                graphics.fill(thumb - 2, track - 1, thumb + 2, track + 3, fade(isHighlighted() ? INK : MUTED, alpha));
             }
         };
     }

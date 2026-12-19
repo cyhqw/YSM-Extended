@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import net.minecraft.client.input.InputWithModifiers;
 
@@ -68,21 +68,24 @@ public class AuthorButton extends Button {
         return this;
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
         Font font = Minecraft.getInstance().font;
         if (this.authorInfo == null || this.modelAssembly == null || this.resourceLocation == null) {
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -1891417534, -1891417534);
             guiGraphics.centeredText(font, Component.literal("......"), getX() + (this.width / 2), getY() + (this.height / 2), 0xFF000000 | TextColor.GRAY.getValue());
             return;
         }
-        if (isHoveredOrFocused()) {
+        if (isHighlighted()) {
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -1892652116, -1892652116);
         } else {
             guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -1891417534, -1891417534);
         }
         Identifier avatar = this.avatarTexture == null ? this.resourceLocation
                 : this.avatarTexture.getResourceLocation().orElse(this.resourceLocation);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, avatar, getX() + 3, getY() + 3, 0.0f, 0.0f, 64, 64, 64, 64, 64, 64);
+        guiGraphics.blit(GuiPipeline.TEXTURED, avatar, getX() + 3, getY() + 3, 0.0f, 0.0f, 64, 64, 64, 64, 64, 64);
         String str = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.name".formatted(this.authorIndex), this.authorInfo.getName());
         String str2 = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.role".formatted(this.authorIndex), this.authorInfo.getRole());
         String str3 = ModelMetadataPresenter.getLocalizedModelString(this.modelAssembly, "metadata.authors.%d.comment".formatted(this.authorIndex), this.authorInfo.getComment());

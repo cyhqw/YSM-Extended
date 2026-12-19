@@ -2,9 +2,7 @@ package com.elfmcys.yesstevemodel.client.texture;
 
 import com.elfmcys.yesstevemodel.compat.iris.IrisPbrBridge;
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.blaze3d.platform.NativeImage;
-import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
@@ -13,15 +11,17 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Reference2ReferenceOpenHashMap;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.TextureHandle;
+import net.minecraft.client.renderer.texture.TextureResources;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Map;
 
-public class OuterFileTexture extends AbstractTexture implements ITextureMap {
+public class OuterFileTexture implements TextureHandle, ITextureMap, AutoCloseable {
     private final TextureSource source;
     private final TexturePredecoder.State preparation;
+    private volatile TextureResources resources;
 
     private volatile Map<ShadersTextureType, OuterFileTexture> suffixTextures = Reference2ReferenceMaps.emptyMap();
 
@@ -103,8 +103,15 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     @Override
     public void close() {
         discardPreparedImage();
-        IrisPbrBridge.invalidate(texture);
-        super.close();
+        TextureResources previous;
+        synchronized (this) {
+            previous = resources;
+            resources = null;
+        }
+        if (previous != null) {
+            if (RenderSystem.isOnRenderThread()) IrisPbrBridge.invalidate(previous.texture());
+            previous.close();
+        }
     }
 
     /** UploadManager calls this on the render thread before registering a usable texture. */
@@ -113,9 +120,20 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         boolean pbr = IrisPbrBridge.ensureRegistered();
         if (pbr) for (OuterFileTexture suffix : suffixTextures.values()) suffix.prepareAsync();
         boolean uploaded = uploadImage(preparation);
-        boolean ready = uploaded || texture != null;
+        boolean ready = uploaded || resources != null;
         if (ready) IrisPbrBridge.onTextureUploaded(this);
         return ready;
+    }
+
+    /** Recreates the GPU texture from the retained source after a resource reload. */
+    public boolean ensureLoaded() {
+        if (resources != null) return true;
+        RenderSystem.assertOnRenderThread();
+        boolean pbr = IrisPbrBridge.ensureRegistered();
+        if (pbr) for (OuterFileTexture suffix : suffixTextures.values()) suffix.prepareAsync();
+        if (!uploadImage(preparation)) return false;
+        IrisPbrBridge.onTextureUploaded(this);
+        return true;
     }
 
     /** An independently owned upload; closing it never disposes the embedded source. */
@@ -149,38 +167,47 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     }
 
     private void uploadImage(NativeImage image) {
-        GpuDevice device = RenderSystem.getDevice();
         GpuSampler nextSampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
-        GpuTexture nextTexture = device.createTexture("YSM model texture",
-                GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
-                GpuFormat.RGBA8_UNORM, image.getWidth(), image.getHeight(), 1, 1);
-        GpuTextureView nextView = null;
-        try {
-            nextView = device.createTextureView(nextTexture);
-            // The backend copies pixels into staging memory before this call returns.
-            device.createCommandEncoder().writeToTexture(nextTexture, image);
-        } catch (RuntimeException | Error exception) {
-            if (nextView != null) nextView.close();
-            nextTexture.close();
-            throw exception;
-        }
+        TextureResources next = TextureResources.from2dImage(() -> "YSM model texture", image, nextSampler);
         // Retire the previous upload only after its replacement is ready.
-        IrisPbrBridge.invalidate(texture);
-        super.releaseTextures();
-        texture = nextTexture;
-        textureView = nextView;
-        sampler = nextSampler;
+        TextureResources previous;
+        synchronized (this) {
+            previous = resources;
+            resources = next;
+        }
+        if (previous != null) {
+            IrisPbrBridge.invalidate(previous.texture());
+            previous.close();
+        }
     }
 
     public void setSuffixTextures(Map<ShadersTextureType, OuterFileTexture> map) {
         this.suffixTextures = Reference2ReferenceMaps.unmodifiable(new Reference2ReferenceOpenHashMap<>(map));
-        if (texture != null) {
-            if (RenderSystem.isOnRenderThread()) IrisPbrBridge.invalidate(texture);
-            else Minecraft.getInstance().execute(() -> IrisPbrBridge.invalidate(texture));
+        TextureResources current = resources;
+        if (current != null) {
+            if (RenderSystem.isOnRenderThread()) IrisPbrBridge.invalidate(current.texture());
+            else Minecraft.getInstance().execute(() -> IrisPbrBridge.invalidate(current.texture()));
         }
     }
 
-    public Map<ShadersTextureType, ? extends AbstractTexture> getSuffixTextures() {
+    @Override
+    public GpuTextureView textureView() {
+        TextureResources current = resources;
+        return current == null ? null : current.textureView();
+    }
+
+    @Override
+    public GpuSampler sampler() {
+        TextureResources current = resources;
+        return current == null ? null : current.sampler();
+    }
+
+    public GpuTexture texture() {
+        TextureResources current = resources;
+        return current == null ? null : current.texture();
+    }
+
+    public Map<ShadersTextureType, OuterFileTexture> getSuffixTextures() {
         return this.suffixTextures;
     }
 }

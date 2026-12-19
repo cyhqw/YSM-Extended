@@ -197,8 +197,11 @@ final class WheelEditor extends Screen {
             Component rowLabel = shorten(item.title, right - split - 12);
             int rowY = listY + (index - offset) * 19;
             var row = addRenderableWidget(new Button(split, rowY, right - split, 16, item.title, ignored -> bind(choice), java.util.function.Supplier::get) {
-                @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-                    boolean focus = active && isHoveredOrFocused();
+                @Override protected void extractContents(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
+                    boolean focus = active && isHighlighted();
                     graphics.fill(getX(), getY(), getRight(), getBottom(), focus ? SELECTED : CELL);
                     if (focus) graphics.outline(getX(), getY(), getWidth(), getHeight(), ACCENT);
                     graphics.text(font, rowLabel, getX() + 5, getY() + 4, active ? INK : MUTED, false);
@@ -287,7 +290,10 @@ final class WheelEditor extends Screen {
         }, true);
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
         outerPlate(graphics, left - 8, top, right + 8, footer + 22, SURFACE);
         graphics.fill(left, body - 4, right, body - 3, CELL);
         graphics.fill(split - 8, body, split - 7, end, CELL);
@@ -304,7 +310,7 @@ final class WheelEditor extends Screen {
             int count = view == View.SLOT ? entryCount() : matches.size();
             if (count > rows) graphics.text(font, (offset + 1) + "–" + (offset + rows) + " / " + count, split, end - 12, MUTED, false);
         }
-        super.extractRenderState(graphics, mouseX, mouseY, partial);
+        super.extractRenderState(graphics);
     }
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (!confirmReset && view != View.VALUE && vertical != 0 && mouseX >= split && mouseX < right && mouseY >= listY && mouseY < end) {
@@ -312,7 +318,10 @@ final class WheelEditor extends Screen {
         }
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {}
+    @Override public void extractBackground(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();}
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

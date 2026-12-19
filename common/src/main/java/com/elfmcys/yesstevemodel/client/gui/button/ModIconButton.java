@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
@@ -42,8 +42,11 @@ public class ModIconButton extends FlatColorButton {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        super.extractContents(guiGraphics, mouseX, mouseY, partialTick);
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
+        super.extractContents(guiGraphics);
         int iconOffsetX = (this.width - 16) / 2;
         int iconOffsetY = (this.height - 16) / 2;
         LocalPlayer localPlayer = Minecraft.getInstance().player;
@@ -51,9 +54,9 @@ public class ModIconButton extends FlatColorButton {
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
                 StarModelsCapability.get(localPlayer).ifPresent(cap2 -> {
                     if (cap2.containsModel(cap.getModelId())) {
-                        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 16.0f, 0.0f, 16, 16, 16, 16, 256, 256);
+                        guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 16.0f, 0.0f, 16, 16, 16, 16, 256, 256);
                     } else {
-                        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 0.0f, 0.0f, 16, 16, 16, 16, 256, 256);
+                        guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + iconOffsetX, getY() + iconOffsetY, 0.0f, 0.0f, 16, 16, 16, 16, 256, 256);
                     }
                 });
             });

@@ -27,7 +27,10 @@ public final class AnimationRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         boolean selected = animKey.equals(owner.currentAnimation());
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
         if (selected) g.outline(getX(), getY(), width, height, theme.accent());

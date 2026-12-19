@@ -29,7 +29,11 @@ public class DownloadScreen extends ModelMenuScreen {
         }));
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {        guiGraphics.centeredText(this.font, "Coming Soooooooooooooooooooooooooon™", this.width / 2, (this.height / 2) - 5, 0xFF000000 | TextColor.DARK_RED.getValue());
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
+        guiGraphics.centeredText(this.font, "Coming Soooooooooooooooooooooooooon™", this.width / 2, (this.height / 2) - 5, 0xFF000000 | TextColor.DARK_RED.getValue());
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
     }
 }

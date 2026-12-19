@@ -10,10 +10,7 @@ import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,7 +20,6 @@ import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 
 /** Owns installed and retained resources; the manager decides which session may install them. */
-@Environment(EnvType.CLIENT)
 final class ClientModelResidency {
     private volatile Map<String, ModelAssembly> models = Object2ReferenceMaps.emptyMap();
     private volatile Map<String, ModelPackData> packs = new Object2ReferenceOpenHashMap<>();
@@ -208,15 +204,15 @@ final class ClientModelResidency {
         UploadManager.prioritize(texture(assembly, preferredTexture), priority);
     }
 
-    private static AbstractTexture texture(ModelAssembly assembly, @Nullable String preferredTexture) {
+    private static OuterFileTexture texture(ModelAssembly assembly, @Nullable String preferredTexture) {
         var bundle = assembly.getAnimationBundle();
         return preferredTexture != null && bundle.getTextures().containsKey(preferredTexture)
                 ? bundle.getTextures().get(preferredTexture) : bundle.getDefaultTexture();
     }
 
     private static void releaseTextures(ModelAssembly assembly) {
-        for (AbstractTexture texture : assembly.getTextures()) {
-            if (texture instanceof OuterFileTexture outer) outer.discardPreparedImage();
+        for (OuterFileTexture texture : assembly.getTextures()) {
+            texture.discardPreparedImage();
             UploadManager.removeTexture(texture);
         }
     }

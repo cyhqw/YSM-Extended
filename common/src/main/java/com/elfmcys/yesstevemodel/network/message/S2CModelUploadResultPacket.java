@@ -1,8 +1,6 @@
 package com.elfmcys.yesstevemodel.network.message;
 
 import com.elfmcys.yesstevemodel.client.upload.ModelUploadSession;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.network.FriendlyByteBuf;
 import com.elfmcys.yesstevemodel.api.network.PacketContext;
 
@@ -26,7 +24,6 @@ public record S2CModelUploadResultPacket(long uploadId, byte status, String mode
         }
     }
 
-    @Environment(EnvType.CLIENT)
     private static void handleOnClient(S2CModelUploadResultPacket packet) {
         ModelUploadSession.onResult(packet.uploadId, packet.status, packet.modelId, packet.h1, packet.h2, packet.message);
     }

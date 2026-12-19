@@ -94,9 +94,9 @@ public class ModernModelInfoScreen extends OptionScreen {
         removeWidget(applyBtn);
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
+        applyBtn.setVisible(false);
+        undoBtn.setVisible(false);
+        cancelBtn.setVisible(false);
         applyBtn.active = false;
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));

@@ -2,8 +2,6 @@ package com.elfmcys.yesstevemodel.compat.touhoulittlemaid;
 
 import com.elfmcys.yesstevemodel.network.message.FeedbackData;
 import dev.architectury.injectables.annotations.ExpectPlatform;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 
@@ -42,7 +40,7 @@ public final class TouhouMaidCompat {
         throw new AssertionError();
     }
 
-    @ExpectPlatform    @Environment(EnvType.CLIENT)
+    @ExpectPlatform
     public static void playMaidAnimation(Entity entity, String str) {
         throw new AssertionError();
     }

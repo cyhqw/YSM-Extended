@@ -35,7 +35,7 @@ public class DisclaimerScreen extends ModelMenuScreen {
                 .pos((this.width - iWidth) / 2, (this.textHeight + i) - 50)
                 .selected(!GeneralConfig.DISCLAIMER_SHOW.get()).build();
         addRenderableWidget(this.checkbox);
-        addRenderableWidget(new Button.Builder(Component.translatable("gui.yes_steve_model.disclaimer.close"), button -> {
+        addRenderableWidget(Button.builder(Component.translatable("gui.yes_steve_model.disclaimer.close"), button -> {
             if (this.checkbox.selected()) {
                 GeneralConfig.DISCLAIMER_SHOW.set(false);
                 GeneralConfig.DISCLAIMER_SHOW.save();
@@ -46,7 +46,11 @@ public class DisclaimerScreen extends ModelMenuScreen {
         }).size(300, 20).pos((this.width - 300) / 2, (this.textHeight + i) - 20).build());
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {        guiGraphics.textWithWordWrap(this.font, Component.translatable("gui.yes_steve_model.disclaimer.text"), this.textY, this.textHeight, 400, -1);
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+        int mouseX = guiGraphics.mouseX();
+        int mouseY = guiGraphics.mouseY();
+        float partialTick = guiGraphics.partialTicks();
+        guiGraphics.textWithWordWrap(this.font, Component.translatable("gui.yes_steve_model.disclaimer.text"), this.textY, this.textHeight, 400, -1);
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
     }
 }

@@ -5,7 +5,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.EntityFunction;
 import com.elfmcys.yesstevemodel.molang.runtime.ExecutionContext;
 import com.elfmcys.yesstevemodel.molang.runtime.binding.ValueConversions;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import org.apache.commons.lang3.StringUtils;
 
@@ -101,10 +100,10 @@ public class SoundFunction {
                     }
                     sound.setLooping((i & 4) == 4);
                     if (arguments.size() >= 4) {
-                        sound.setVolume(Mth.clamp(arguments.getAsFloat(context, 3), 0.001f, 1000.0f));
+                        sound.setVolume(Math.clamp(arguments.getAsFloat(context, 3), 0.001f, 1000.0f));
                     }
                     if (arguments.size() >= 5) {
-                        sound.setPitch(Mth.clamp(arguments.getAsFloat(context, 4), 0.001f, 1000.0f));
+                        sound.setPitch(Math.clamp(arguments.getAsFloat(context, 4), 0.001f, 1000.0f));
                     }
                     if (context.entity().geoInstance().hasCustomTexture()) {
                         sound.stopSound();

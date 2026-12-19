@@ -15,7 +15,7 @@ public final class ScreenRenderHelper {
     public static void renderWidgets(Screen screen, GuiGraphicsExtractor graphics,
             int mouseX, int mouseY, float partialTick) {
         for (Renderable widget : ((ScreenAccessor) screen).ysm$getRenderables()) {
-            widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            widget.extractRenderState(graphics);
         }
     }
 
@@ -27,7 +27,7 @@ public final class ScreenRenderHelper {
         widget.setX(x - offsetX);
         widget.setY(y - offsetY);
         try {
-            widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            widget.extractRenderState(graphics);
         } finally {
             widget.setX(x);
             widget.setY(y);

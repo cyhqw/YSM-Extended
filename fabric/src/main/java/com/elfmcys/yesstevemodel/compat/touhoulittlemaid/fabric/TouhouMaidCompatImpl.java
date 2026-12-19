@@ -1,8 +1,6 @@
 package com.elfmcys.yesstevemodel.compat.touhoulittlemaid.fabric;
 
 import com.elfmcys.yesstevemodel.network.message.FeedbackData;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.projectile.Projectile;
 
@@ -32,7 +30,6 @@ public final class TouhouMaidCompatImpl {
     public static void applyFeedback(Entity entity, FeedbackData message) {
     }
 
-    @Environment(EnvType.CLIENT)
     public static void playMaidAnimation(Entity entity, String str) {
         com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering.model(entity).ifPresent(model -> model.playLocalAnimation(str));
     }

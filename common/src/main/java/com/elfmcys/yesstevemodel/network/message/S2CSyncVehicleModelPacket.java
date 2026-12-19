@@ -7,8 +7,6 @@ import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.Entity;
@@ -58,11 +56,16 @@ public class S2CSyncVehicleModelPacket {
         }
     }
 
-    @Environment(EnvType.CLIENT)
     public static void handleCapability(Entity entity, VehicleModelCapability capability, Int2FloatOpenHashMap floatMap) {
-        VehicleCapability.get(entity).ifPresent(vehicleCapability -> {
-            vehicleCapability.setOwnerModelId(capability.getOwnerModelId());
-            vehicleCapability.setFloatMap(floatMap);
-        });
+        ClientHandler.handle(entity, capability, floatMap);
+    }
+
+    private static final class ClientHandler {
+        private static void handle(Entity entity, VehicleModelCapability capability, Int2FloatOpenHashMap floatMap) {
+            VehicleCapability.get(entity).ifPresent(vehicleCapability -> {
+                vehicleCapability.setOwnerModelId(capability.getOwnerModelId());
+                vehicleCapability.setFloatMap(floatMap);
+            });
+        }
     }
 }

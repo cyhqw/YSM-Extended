@@ -93,9 +93,9 @@ public class ModelSettingsScreen extends OptionScreen {
         removeWidget(applyBtn);
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
+        applyBtn.setVisible(false);
+        undoBtn.setVisible(false);
+        cancelBtn.setVisible(false);
         applyBtn.active = false;
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
@@ -235,7 +235,7 @@ public class ModelSettingsScreen extends OptionScreen {
         if (draggingPreview && button == draggingButton) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
             } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
@@ -248,7 +248,7 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         if (isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);

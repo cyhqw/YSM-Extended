@@ -2,8 +2,6 @@ package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.client.wheel.WheelPreset;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.world.level.storage.LevelResource;
@@ -15,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 
 /** Connection-scoped, local-only player preferences. */
-@Environment(EnvType.CLIENT)
 public final class ClientOnlySelection {
     private ClientOnlySelection() { }
 

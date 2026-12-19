@@ -3,8 +3,6 @@ package com.elfmcys.yesstevemodel.network.message;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelSettings;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouMaidCompat;
 import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
@@ -45,24 +43,30 @@ public class S2CExecuteMolangPacket {
         }
     }
 
-    @Environment(EnvType.CLIENT)
     public static void handleCapability(S2CExecuteMolangPacket message) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null) {
-            return;
-        }
-        for (int i : message.entityIds) {
-            Entity entity = minecraft.level.getEntity(i);
-            if (entity instanceof Player) {
-                PlayerCapability.get(entity).ifPresent(cap -> {
-                    try {
-                        ClientModelSettings.executeFromServer(cap, GeckoLibCache.parseSimpleExpression(message.expression));
-                    } catch (ParseException e) {
-                        YesSteveModel.LOGGER.error("Failed to execute molang " + message.expression, e);
-                    }
-                });
-            } else if (TouhouMaidCompat.isMaidEntity(entity)) {
-                TouhouMaidCompat.playMaidAnimation(entity, message.expression);
+        ClientHandler.handle(message);
+    }
+
+    /** Keep client class verification separate from the codec used by dedicated servers. */
+    private static final class ClientHandler {
+        private static void handle(S2CExecuteMolangPacket message) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.level == null) {
+                return;
+            }
+            for (int i : message.entityIds) {
+                Entity entity = minecraft.level.getEntity(i);
+                if (entity instanceof Player) {
+                    PlayerCapability.get(entity).ifPresent(cap -> {
+                        try {
+                            ClientModelSettings.executeFromServer(cap, GeckoLibCache.parseSimpleExpression(message.expression));
+                        } catch (ParseException e) {
+                            YesSteveModel.LOGGER.error("Failed to execute molang " + message.expression, e);
+                        }
+                    });
+                } else if (TouhouMaidCompat.isMaidEntity(entity)) {
+                    TouhouMaidCompat.playMaidAnimation(entity, message.expression);
+                }
             }
         }
     }

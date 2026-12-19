@@ -207,8 +207,8 @@ public class QueryBinding extends ContextBinding {
         float f = PreviewContext.bodyYaw(player, 1.0f);
         float fSin = Mth.sin(f * 0.017453292f);
         float f2 = -Mth.cos(f * 0.017453292f);
-        float fClamp = Mth.clamp(fLerp2 * 10.0f, -6.0f, 32.0f);
-        float fClamp2 = Mth.clamp(((fLerp * fSin) + (fLerp3 * f2)) * 100.0f, 0.0f, 150.0f);
+        float fClamp = Math.clamp(fLerp2 * 10.0f, -6.0f, 32.0f);
+        float fClamp2 = Math.clamp(((fLerp * fSin) + (fLerp3 * f2)) * 100.0f, 0.0f, 150.0f);
         if (fClamp2 < 0.0f) {
             fClamp2 = 0.0f;
         }
@@ -216,6 +216,6 @@ public class QueryBinding extends ContextBinding {
         if (PreviewContext.pose(player) == Pose.CROUCHING) {
             fSin2 += 25.0f;
         }
-        return Mth.clamp(((6.0f + (fClamp2 / 2.0f)) + fSin2) / 108.0f, 0.0f, 1.0f);
+        return Math.clamp(((6.0f + (fClamp2 / 2.0f)) + fSin2) / 108.0f, 0.0f, 1.0f);
     }
 }

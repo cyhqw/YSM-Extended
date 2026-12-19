@@ -4,8 +4,6 @@ import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.event.EntityJoinCallbackEvent;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.world.entity.Entity;
@@ -51,13 +49,11 @@ public class S2CSetModelAndTexturePacket {
         }
     }
 
-    @Environment(EnvType.CLIENT)
     public static void applyOnClient(Entity entity, S2CSetModelAndTexturePacket other) {
         ClientHandler.apply(entity, other);
     }
 
     /** Keep client class verification separate from the codec used by dedicated servers. */
-    @Environment(EnvType.CLIENT)
     private static final class ClientHandler {
         private static void apply(Entity entity, S2CSetModelAndTexturePacket other) {
             boolean keepLocalModel = ClientOnlyMode.isForced() && entity == Minecraft.getInstance().player;

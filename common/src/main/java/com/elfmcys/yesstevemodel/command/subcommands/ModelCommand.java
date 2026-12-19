@@ -9,14 +9,16 @@ import com.elfmcys.yesstevemodel.util.YSMMessageFormatter;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.brigadier.Command;
-import com.mojang.brigadier.arguments.BoolArgumentType;
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.BooleanArgument;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.commands.arguments.selector.EntitySelector;
 import net.minecraft.network.chat.Component;
@@ -53,27 +55,28 @@ public class ModelCommand {
     private static final String ARG_VALUE = "value";
 
     public static LiteralArgumentBuilder<CommandSourceStack> register() {
-        LiteralArgumentBuilder<CommandSourceStack> model = Commands.literal(MODEL_NAME).requires(commandSourceStack -> YSMMessageFormatter.hasCommandPermission(commandSourceStack, 2));
+        LiteralArgumentBuilder<CommandSourceStack> model = Commands.literal(MODEL_NAME)
+                .requires(Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER)));
         model.then(Commands.literal(LITERAL_RELOAD).executes(ModelCommand::reloadAllPack));
-        model.then(Commands.literal(DISABLE_NAME).then(Commands.argument(PLAYERS_NAME, EntityArgument.players()).then(Commands.argument(ARG_VALUE, BoolArgumentType.bool()).executes(ModelCommand::disableModel))));
+        model.then(Commands.literal(DISABLE_NAME).then(Commands.argument(PLAYERS_NAME, EntityArgument.players()).then(Commands.argument(ARG_VALUE, BooleanArgument.bool()).executes(ModelCommand::disableModel))));
         LiteralArgumentBuilder<CommandSourceStack> set = Commands.literal(SET_NAME);
         RequiredArgumentBuilder<CommandSourceStack, EntitySelector> targets = Commands.argument(TARGETS_NAME, EntityArgument.players());
-        RequiredArgumentBuilder<CommandSourceStack, String> modelId = Commands.argument(MODEL_ID_NAME, StringArgumentType.string()).suggests(CommandRegistry.MODEL_IDS);
-        RequiredArgumentBuilder<CommandSourceStack, String> textureId = Commands.argument(TEXTURE_ID_NAME, StringArgumentType.string()).suggests(CommandRegistry.TEXTURE_IDS);
-        RequiredArgumentBuilder<CommandSourceStack, Boolean> ignoreAuth = Commands.argument(IGNORE_AUTH_NAME, BoolArgumentType.bool());
+        RequiredArgumentBuilder<CommandSourceStack, String> modelId = Commands.argument(MODEL_ID_NAME, StringArgument.string()).suggests(CommandRegistry.MODEL_IDS);
+        RequiredArgumentBuilder<CommandSourceStack, String> textureId = Commands.argument(TEXTURE_ID_NAME, StringArgument.string()).suggests(CommandRegistry.TEXTURE_IDS);
+        RequiredArgumentBuilder<CommandSourceStack, Boolean> ignoreAuth = Commands.argument(IGNORE_AUTH_NAME, BooleanArgument.bool());
         model.then(set.then(targets.then(modelId.then(textureId.executes(commandContext -> setModel(commandContext, false))))));
         model.then(set.then(targets.then(modelId.then(textureId.then(ignoreAuth.executes(ModelCommand::setModelIgnoreAuth))))));
         return model;
     }
 
     private static int setModelIgnoreAuth(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
-        return setModel(context, BoolArgumentType.getBool(context, IGNORE_AUTH_NAME));
+        return setModel(context, BooleanArgument.getBool(context, IGNORE_AUTH_NAME));
     }
 
     public static int setModel(CommandContext<CommandSourceStack> context, boolean ignoreAuth) throws CommandSyntaxException {
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(context, TARGETS_NAME);
-        String modelName = StringArgumentType.getString(context, MODEL_ID_NAME);
-        String textureName = StringArgumentType.getString(context, TEXTURE_ID_NAME);
+        String modelName = StringArgument.getString(context, MODEL_ID_NAME);
+        String textureName = StringArgument.getString(context, TEXTURE_ID_NAME);
         ServerModelData info = ServerModelManager.getServerModelInfo().get(modelName);
         if (info == null) {
             context.getSource().sendSuccess(() -> Component.translatable("commands.yes_steve_model.export.not_exist", modelName), true);
@@ -136,7 +139,7 @@ public class ModelCommand {
     private static int disableModel(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         String str;
         Collection<ServerPlayer> targets = EntityArgument.getPlayers(context, PLAYERS_NAME);
-        boolean bool = BoolArgumentType.getBool(context, ARG_VALUE);
+        boolean bool = BooleanArgument.getBool(context, ARG_VALUE);
         if (bool) {
             str = "message.yes_steve_model.model.disable.true";
         } else {

@@ -15,7 +15,7 @@ import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.renderer.texture.AbstractTexture;
+import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
@@ -35,7 +35,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     public final ModelAssembly renderContext;
     public final String modelId;
-    public final OrderedStringMap<String, ? extends AbstractTexture> textureMap;
+    public final OrderedStringMap<String, ? extends OuterFileTexture> textureMap;
     private final PlayerPreviewEntity modelHolder;
     private EditBox searchBox;
     private String currentAnimation = StringPool.EMPTY;
@@ -119,9 +119,9 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         removeWidget(applyBtn);
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
+        applyBtn.setVisible(false);
+        undoBtn.setVisible(false);
+        cancelBtn.setVisible(false);
         applyBtn.active = false;
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
@@ -139,17 +139,20 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             groundButton.setMessage(previewText(showGround ? "ground_on" : "ground_off"));
         });
 
-        int searchW = Mth.clamp(panelRight - panelLeft - 3 * 18 - 2 * 2 - 200, 80, 140);
+        int searchW = Math.clamp(panelRight - panelLeft - 3 * 18 - 2 * 2 - 200, 80, 140);
         int searchX = panelRight - 2 - searchW;
         String oldQuery = searchBox != null ? searchBox.getValue() : "";
         searchBox = new EditBox(this.font, searchX, panelTop, searchW, 18, previewText("search")) {
             @Override public boolean isBordered() { return false; }
             @Override public int getInnerWidth() { return getWidth() - 8; }
 
-            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partialTick = graphics.partialTicks();
                 graphics.fill(getX(), getY(), getRight(), getBottom(), theme.control());
                 graphics.outline(getX(), getY(), getWidth(), getHeight(), isFocused() ? theme.accent() : theme.edge());
-                super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick);
+                super.extractWidgetRenderState(graphics);
             }
         };
         searchBox.setTextShadow(false);
@@ -159,7 +162,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         searchBox.setValue(oldQuery);
         searchBox.setResponder(s -> applySearchFilter());
         addRenderableWidget(searchBox);
-        searchBox.visible = activeGroup instanceof CategoryGroup;
+        searchBox.setVisible(activeGroup instanceof CategoryGroup);
     }
 
     private static Component previewText(String key) { return Component.translatable("gui.yes_steve_model.preview." + key); }
@@ -172,7 +175,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void selectGroup(OptionGroup group) {
         super.selectGroup(group);
-        if (searchBox != null) searchBox.visible = group instanceof CategoryGroup;
+        if (searchBox != null) searchBox.setVisible(group instanceof CategoryGroup);
         applySearchFilter();
     }
 
@@ -291,7 +294,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         if (draggingPreview && button == draggingButton) {
             if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -90.0f, 90.0f);
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -90.0f, 90.0f);
             } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
@@ -304,7 +307,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         if (isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + delta * 0.1)), 18.0f, 360.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + delta * 0.1)), 18.0f, 360.0f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);

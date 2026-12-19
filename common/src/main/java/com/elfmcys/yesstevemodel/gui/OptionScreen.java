@@ -140,7 +140,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
             int tabX = tabAreaLeft;
             for (OptionGroup g : groups) {
                 int textW = this.font.width(g.getTitle());
-                int w = Mth.clamp(textW + 16, 60, 140);
+                int w = Math.clamp(textW + 16, 60, 140);
                 TabButton tb = new TabButton(tabX, tabAreaTop, w, 22, theme, g, this::selectGroup);
                 tb.setHorizontal(true);
                 tabButtons.add(tb);
@@ -234,7 +234,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
                 if (btnTop < tabScrollOffset) tabScrollOffset = btnTop;
                 else if (btnBot > tabScrollOffset + viewH) tabScrollOffset = btnBot - viewH;
             }
-            tabScrollOffset = Mth.clamp(tabScrollOffset, 0, maxTabScroll);
+            tabScrollOffset = Math.clamp(tabScrollOffset, 0, maxTabScroll);
         }
 
         int rowY = rowAreaTop;
@@ -277,12 +277,18 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partialTick = graphics.partialTicks();
         extractBlurredBackground(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
         g.fill(frame.left(), frame.top(), frame.right(), frame.bottom(), theme.surface());
         g.fill(frame.left(), frame.top(), frame.right(), panelTop + 18, theme.cell());
@@ -505,11 +511,11 @@ public abstract class OptionScreen extends ModelMenuScreen {
             }
         }
         if (mouseX >= tabAreaLeft && mouseX < tabAreaRight && mouseY >= tabAreaTop && mouseY < tabAreaBottom) {
-            tabScrollOffset = Mth.clamp((int) (tabScrollOffset - delta * 20), 0, maxTabScroll);
+            tabScrollOffset = Math.clamp((int) (tabScrollOffset - delta * 20), 0, maxTabScroll);
             return true;
         }
         if (mouseX >= rowAreaLeft && mouseX < rowAreaRight && mouseY >= rowAreaTop && mouseY < rowAreaBottom) {
-            rowScrollOffset = Mth.clamp((int) (rowScrollOffset - delta * 20), 0, maxRowScroll);
+            rowScrollOffset = Math.clamp((int) (rowScrollOffset - delta * 20), 0, maxRowScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
@@ -532,7 +538,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
     private void updateRowScrollFromMouse(double mouseY) {
         int trackTop = rowAreaTop + 1;
         int trackBot = rowAreaBottom - 1;
-        double t = Mth.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
+        double t = Math.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
         rowScrollOffset = (int) (t * maxRowScroll);
     }
 
@@ -540,13 +546,13 @@ public abstract class OptionScreen extends ModelMenuScreen {
         if (compactTabs) {
             int trackLeft = tabAreaLeft + 1;
             int trackRight = tabAreaRight - 1;
-            double t = Mth.clamp((mouseX - trackLeft) / Math.max(1, trackRight - trackLeft), 0.0, 1.0);
+            double t = Math.clamp((mouseX - trackLeft) / Math.max(1, trackRight - trackLeft), 0.0, 1.0);
             tabScrollOffset = (int) (t * maxTabScroll);
             return;
         }
         int trackTop = tabAreaTop + 1;
         int trackBot = tabAreaBottom - 1;
-        double t = Mth.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
+        double t = Math.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
         tabScrollOffset = (int) (t * maxTabScroll);
     }
 

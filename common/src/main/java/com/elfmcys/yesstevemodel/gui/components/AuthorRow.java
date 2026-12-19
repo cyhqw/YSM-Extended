@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 
 import net.minecraft.client.input.MouseButtonEvent;
 
@@ -41,12 +41,15 @@ public final class AuthorRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
         int ax = getX() + 4;
         int ay = getY() + 4;
         Identifier avatar = avatarLocatable != null ? avatarLocatable.getResourceLocation().orElse(DEFAULT_AVATAR) : DEFAULT_AVATAR;
-        g.blit(RenderPipelines.GUI_TEXTURED, avatar, ax, ay, 0.0f, 0.0f, AVATAR_SIZE, AVATAR_SIZE, 64, 64, 64, 64);
+        g.blit(GuiPipeline.TEXTURED, avatar, ax, ay, 0.0f, 0.0f, AVATAR_SIZE, AVATAR_SIZE, 64, 64, 64, 64);
 
         Font font = Minecraft.getInstance().font;
         String name = ModelMetadataPresenter.getLocalizedModelString(owner.renderContext, "metadata.authors.%d.name".formatted(authorIndex), author.getName());

@@ -167,14 +167,16 @@ final class ClassicActionConfigPanel {
         int header = 10 + Math.max(1, titleLabel.lines().size()) * Minecraft.getInstance().font.lineHeight;
         layout = ConfigPopupLayout.fit(owner.width, owner.height, wheel, anchorY, header, rows.size(), scroll);
         scroll = layout.scroll();
-        up.visible = down.visible = rows.size() > layout.rows();
+        boolean scrollable = rows.size() > layout.rows();
+        up.setVisible(scrollable);
+        down.setVisible(scrollable);
         up.active = scroll > 0; down.active = scroll + layout.rows() < rows.size();
         for (int index = scroll; index < end(); index++) {
             var row = rows.get(index);
             for (var widget : row.controls) { widget.setWidth(contentWidth / row.columns); owner.panelWidget(widget); }
         }
-        if (up.visible) { owner.panelWidget(up); owner.panelWidget(down); }
-        back.setWidth(contentWidth - (up.visible ? 40 : 0)); owner.panelWidget(back);
+        if (up.isVisible()) { owner.panelWidget(up); owner.panelWidget(down); }
+        back.setWidth(contentWidth - (up.isVisible() ? 40 : 0)); owner.panelWidget(back);
         positionedAt = -1; position(progress());
         if (needsRead) { needsRead = false; readValues(); }
     }
@@ -245,18 +247,18 @@ final class ClassicActionConfigPanel {
             if (row.heading != null) graphics.text(font, row.heading, left + ConfigPopupLayout.INSET, rowTop + 5, fade(ExpressionWheelSkin.ACCENT, progress), false);
             for (var widget : row.controls) {
                 if (widget instanceof AnimationSlider && (widget.isFocused() || widget.isMouseOver(mouseX, mouseY))) graphics.fill(widget.getX(), rowTop + 1, widget.getRight(), rowTop + ConfigPopupLayout.ROW - 1, fade(ExpressionWheelSkin.CELL, progress));
-                widget.extractRenderState(graphics, mouseX, mouseY, partial);
+                widget.extractRenderState(graphics);
             }
         }
         if (rows.isEmpty()) graphics.text(font, WheelScreen.text("no_controls"), left + 10, bodyTop + 6, fade(ExpressionWheelSkin.MUTED, progress), false);
         graphics.disableScissor();
-        if (up.visible) {
+        if (up.isVisible()) {
             int track = layout.rows() * ConfigPopupLayout.ROW, thumb = Math.max(6, track * layout.rows() / rows.size());
             int thumbY = bodyTop + scroll * (track - thumb) / (rows.size() - layout.rows());
             graphics.fill(right - 5, bodyTop, right - 3, bodyTop + track, fade(ExpressionWheelSkin.CELL, progress));
             graphics.fill(right - 5, thumbY, right - 3, thumbY + thumb, fade(ExpressionWheelSkin.ACCENT, progress));
-            up.extractRenderState(graphics, mouseX, mouseY, partial); down.extractRenderState(graphics, mouseX, mouseY, partial);
+            up.extractRenderState(graphics); down.extractRenderState(graphics);
         }
-        back.extractRenderState(graphics, mouseX, mouseY, partial);
+        back.extractRenderState(graphics);
     }
 }

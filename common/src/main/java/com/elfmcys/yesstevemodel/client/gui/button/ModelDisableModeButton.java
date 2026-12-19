@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import com.elfmcys.yesstevemodel.YesSteveModel;
@@ -22,9 +22,12 @@ public final class ModelDisableModeButton extends FlatColorButton {
         setSelected(selected);
         setTooltipText("gui.yes_steve_model.config.model_blacklist");
     }
-    @Override public void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        super.extractContents(g, mouseX, mouseY, partialTick);
-        g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2,
+    @Override public void extractContents(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
+        super.extractContents(g);
+        g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2,
                 ICON_U, 0, 16, 16, 16, 16, 256, 256);
     }
 }

@@ -36,7 +36,10 @@ public final class LinkRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
         boolean hover = isHovered();
         g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(false, hover));
         Font font = Minecraft.getInstance().font;
