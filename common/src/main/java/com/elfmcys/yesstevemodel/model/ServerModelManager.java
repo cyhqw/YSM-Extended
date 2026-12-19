@@ -254,7 +254,7 @@ public final class ServerModelManager {
             }
 
             YesSteveModel.LOGGER.info("[YSM] Loaded {} models in {}ms ({} failed sources, {} incomplete groups)",
-                    models.size(), System.currentTimeMillis() - begin, load.failedKeys.size(), load.incompleteGroups.size());
+                    models.size(), System.currentTimeMillis() - begin, load.failedKeys.size() + load.failedSources.size(), load.incompleteGroups.size());
             Set<String> uncertainIds = new HashSet<>();
             load.failedKeys.forEach(key -> uncertainIds.add(modelIdFromKey(key)));
             return new PublishedCatalog(new ModelLoadResult(true, null, models, authIds), Map.copyOf(load.loaded),
@@ -312,6 +312,7 @@ public final class ServerModelManager {
         final Map<String, ServerPackData> packs = new ConcurrentHashMap<>();
         final Set<String> validCaches = ConcurrentHashMap.newKeySet();
         final Set<String> failedKeys = ConcurrentHashMap.newKeySet();
+        final Set<String> failedSources = ConcurrentHashMap.newKeySet();
         final Set<String> disabledKeys = ConcurrentHashMap.newKeySet();
         final Set<String> hiddenIds = ConcurrentHashMap.newKeySet();
         final Set<String> incompleteGroups = new HashSet<>();
@@ -348,13 +349,17 @@ public final class ServerModelManager {
                 int separator = key.indexOf('|');
                 if (separator < 0) continue;
                 boolean unconfirmed = incompleteGroups.contains(key.substring(0, separator));
+                CachedModelMetadata metadata = previous.models.get(key);
+                boolean failedSource = metadata != null && metadata.source != null
+                        && failedSources.contains(metadata.source.path);
                 if (disabled) {
                     if (!disabledKeys.contains(key) && !unconfirmed) continue;
                     hiddenIds.add(id);
-                } else if (!unconfirmed && !failedKeys.contains(key) && !(failedIds.contains(id) && !loadedIds.contains(id))) {
+                } else if (!unconfirmed && !failedKeys.contains(key) && !failedSource
+                        && !(failedIds.contains(id) && !loadedIds.contains(id))) {
                     continue;
                 }
-                CachedModelMetadata metadata = previous.models.get(key);
+                if (!disabled && !sourceExists(metadata == null || metadata.source == null ? null : metadata.source.path)) continue;
                 if (metadata != null) next.putIfAbsent(key, metadata);
                 ServerModelData retained = previousModels.get(key);
                 if (retained == null && metadata != null && metadata.source != null && !disabled) {
@@ -424,6 +429,7 @@ public final class ServerModelManager {
 
             @Override
             public void failed(Path source, Exception error) {
+                failedSources.add(sourceIdentity(source));
                 YesSteveModel.LOGGER.error("Failed to load model source: " + source, error);
             }
         }

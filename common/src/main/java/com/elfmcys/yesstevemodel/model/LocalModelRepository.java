@@ -494,7 +494,11 @@ public final class LocalModelRepository {
             localModelIds = Set.copyOf(load.localIds);
             nextCatalog.models.putAll(load.next);
             boolean complete = load.complete && snapshots.complete() && builtins.scan().complete() && load.failures.isEmpty();
-            if (!complete) previousCatalog.models.forEach(nextCatalog.models::putIfAbsent);
+            if (!complete) previousCatalog.models.forEach((key, metadata) -> {
+                if (sourceExists(metadata == null || metadata.source == null ? null : metadata.source.path)) {
+                    nextCatalog.models.putIfAbsent(key, metadata);
+                }
+            });
             catalogStore.remember(nextCatalog);
             loadedSourceState = load.complete ? computeModelSourceState(snapshots, builtins, load.disabledIds) : null;
 

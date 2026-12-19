@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import org.jetbrains.annotations.Nullable;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -126,9 +127,11 @@ public final class ModelSourceScanner {
                     .filter(file -> file.getFileName().toString().endsWith(".ysm"))
                     .filter(file -> !insideModel(file.getParent(), models)).toList();
         }
-        public List<Path> zipFiles() {
+        public List<Path> zipFiles(List<Path> modelFolders) {
+            Set<Path> models = new HashSet<>(modelFolders);
             return files.values().stream().map(entry -> entry.path)
-                    .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip")).toList();
+                    .filter(file -> file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".zip"))
+                    .filter(file -> !insideModel(file.getParent(), models)).toList();
         }
         private boolean insideModel(Path directory, Set<Path> models) {
             for (Path dir = directory; dir != null && dir.startsWith(root); dir = dir.getParent()) {
@@ -295,8 +298,19 @@ public final class ModelSourceScanner {
         readTree(normalize(root), false).addState(group, digest);
     }
     private static Path normalize(Path path) { return path.toAbsolutePath().normalize(); }
-    private static String sourceIdentity(Path path) {
-        return path.getFileSystem().equals(FileSystems.getDefault()) ? path.toString() : path.toUri().toString();
+    public static String sourceIdentity(Path path) {
+        Path normalized = normalize(path);
+        return normalized.getFileSystem().equals(FileSystems.getDefault()) ? normalized.toString() : normalized.toUri().toString();
+    }
+    public static boolean sourceExists(@Nullable String sourcePath) {
+        if (sourcePath == null || sourcePath.isEmpty()) return false;
+        if (sourcePath.startsWith("jar:") || sourcePath.startsWith("jrt:")) return true;
+        try {
+            Path path = sourcePath.startsWith("file:") ? Path.of(URI.create(sourcePath)) : Path.of(sourcePath);
+            return Files.exists(path);
+        } catch (Exception invalid) {
+            return false;
+        }
     }
     private static String relative(Path root, Path file) { return root.relativize(file).toString().replace('\\', '/'); }
     private static void update(MessageDigest digest, String value) {
