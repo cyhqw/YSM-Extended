@@ -39,10 +39,10 @@ public final class ModelSourceTraversal {
         AtomicBoolean complete = new AtomicBoolean(true);
         try {
             SourceTree tree = inventory(base, scan);
-            visitDirectory(base, "", tree, null, allowed, visitor, parallel);
-            forEach(tree.zipFiles().stream().filter(allowed).toList(), parallel, zip -> {
-                if (!visitArchive(base, zip, visitor, parallel)) complete.set(false);
-            });
+            List<Path> folders = tree.modelFolders();
+            visitDirectory(base, "", tree, folders, null, allowed, visitor, parallel);
+            forEach(tree.zipFiles(folders).stream().filter(allowed).toList(), parallel,
+                    zip -> visitArchive(base, zip, visitor, parallel));
         } catch (IOException error) {
             complete.set(false);
             visitor.failed(base, error);
@@ -50,7 +50,7 @@ public final class ModelSourceTraversal {
         return complete.get() && scan.complete();
     }
 
-    private static boolean visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
+    private static void visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
         String prefix = relative(base, zip.getParent());
         if (!prefix.isEmpty()) prefix += '/';
         try (FileSystem filesystem = FileSystems.newFileSystem(zip, Map.of())) {
@@ -62,22 +62,21 @@ public final class ModelSourceTraversal {
                 visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
                         root, zip, "/", false));
             } else {
-                visitDirectory(root, prefix, tree, zip, path -> true, visitor, parallel);
+                visitDirectory(root, prefix, tree, tree.modelFolders(), zip, path -> true, visitor, parallel);
             }
-            return scan.complete();
+            if (!scan.complete()) visitor.failed(zip, new IOException("Incomplete archive inventory: " + zip));
         } catch (Exception error) {
             visitor.failed(zip, error);
-            return false;
         }
     }
 
-    private static void visitDirectory(Path root, String prefix, SourceTree tree, @Nullable Path archive,
-                                       Predicate<Path> allowed, Visitor visitor, boolean parallel) {
+    private static void visitDirectory(Path root, String prefix, SourceTree tree, List<Path> folders,
+                                       @Nullable Path archive, Predicate<Path> allowed, Visitor visitor,
+                                       boolean parallel) {
         for (Path directory : tree.packDirectories()) {
             String relative = relative(root, directory);
             visitor.pack(directory, prefix + relative + (relative.endsWith("/") ? "" : "/"));
         }
-        List<Path> folders = tree.modelFolders();
         forEach(folders.stream().filter(allowed).toList(), parallel,
                 path -> visitor.model(locate(root, path, prefix, archive, false)));
         forEach(tree.ysmFiles(folders).stream().filter(allowed).toList(), parallel,
