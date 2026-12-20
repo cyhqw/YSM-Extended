@@ -1,6 +1,9 @@
 package com.elfmcys.yesstevemodel.client.gui.layout;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
@@ -11,7 +14,7 @@ import java.io.Reader;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Resource-pack editable geometry, palette and motion; reloaded when the menu opens. */
+/** Resource-pack editable geometry, palette and motion; rounded themes provide their own default palette. */
 public final class GalleryStyle {
     public static final Identifier RESOURCE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "gui/model_gallery.json");
     private final JsonObject json;
@@ -33,23 +36,80 @@ public final class GalleryStyle {
     }
 
     public static GalleryStyle load() {
+        boolean rounded = GeneralConfig.isRoundedUi();
+        JsonObject defaults = bundled();
+        JsonObject merged = defaults.deepCopy();
+        if (rounded) applyRoundedPalette(merged.getAsJsonObject("colors"));
         try (Reader reader = Minecraft.getInstance().getResourceManager().openAsReader(RESOURCE)) {
-            JsonObject overrides = JsonParser.parseReader(reader).getAsJsonObject();
-            JsonObject merged = bundled();
-            merge(merged, overrides);
+            merge(merged, resourceOverrides(defaults, JsonParser.parseReader(reader).getAsJsonObject()));
             return new GalleryStyle(merged);
         } catch (Exception error) {
             YesSteveModel.LOGGER.warn("[YSM] Invalid gallery resource; using bundled layout", error);
-            return new GalleryStyle(bundled());
+            return new GalleryStyle(bundled(rounded));
         }
     }
+
+    private static JsonObject bundled(boolean rounded) {
+        JsonObject json = bundled();
+        if (rounded) applyRoundedPalette(json.getAsJsonObject("colors"));
+        return json;
+    }
+
+    private static void applyRoundedPalette(JsonObject colors) {
+        colors.addProperty("directory", hex(WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE)));
+        colors.addProperty("browser", hex(WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE_CARD)));
+        colors.addProperty("card", hex(WhiteRoundedUi.card()));
+        colors.addProperty("text", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK)));
+        colors.addProperty("muted", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY)));
+        colors.addProperty("hover", hex(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)));
+        colors.addProperty("selected", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER)));
+        colors.addProperty("focus", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)));
+        colors.addProperty("button", hex(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER)));
+        colors.addProperty("danger", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER)));
+        colors.addProperty("dangerFocus", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER_HOVER)));
+        colors.addProperty("error", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER)));
+        colors.addProperty("disabled", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED)));
+        colors.addProperty("treeGuide", hex(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE)));
+        colors.addProperty("treeSource", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)));
+        colors.addProperty("treeFolder", hex(WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_YELLOW)));
+        colors.addProperty("treeFolderShade", hex(WhiteRoundedUi.color(WhiteRoundedUi.WARNING_DARK)));
+    }
+
+    private static String hex(int argb) {
+        return String.format("%08X", argb);
+    }
+
+    /**
+     * Drops values that a resource only copied from the bundled file. A resource pack may copy the
+     * whole gallery file to change one setting; its untouched dark palette must not replace the
+     * rounded theme defaults. Partial objects are explicit overrides and are kept as written.
+     */
+    static JsonObject resourceOverrides(JsonObject defaults, JsonObject resource) {
+        JsonObject overrides = new JsonObject();
+        for (Map.Entry<String, JsonElement> entry : resource.entrySet()) {
+            String key = entry.getKey();
+            JsonElement value = entry.getValue();
+            JsonElement base = defaults.get(key);
+            if (value.isJsonObject() && base != null && base.isJsonObject()) {
+                JsonObject baseObject = base.getAsJsonObject();
+                JsonObject valueObject = value.getAsJsonObject();
+                JsonObject nested = valueObject.keySet().containsAll(baseObject.keySet())
+                        ? resourceOverrides(baseObject, valueObject) : valueObject;
+                if (nested.size() > 0) overrides.add(key, nested.deepCopy());
+            } else if (base == null || !base.equals(value)) {
+                overrides.add(key, value.deepCopy());
+            }
+        }
+        return overrides;
+    }
+
     private static JsonObject bundled() {
         try (Reader reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(
                 GalleryStyle.class.getResourceAsStream("/assets/yes_steve_model/gui/model_gallery.json")), java.nio.charset.StandardCharsets.UTF_8)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         } catch (Exception missing) { throw new IllegalStateException("Missing bundled gallery layout", missing); }
     }
-    private static void merge(JsonObject base, JsonObject overrides) {
+    static void merge(JsonObject base, JsonObject overrides) {
         overrides.entrySet().forEach(entry -> {
             if (entry.getValue().isJsonObject() && base.has(entry.getKey()) && base.get(entry.getKey()).isJsonObject())
                 merge(base.getAsJsonObject(entry.getKey()), entry.getValue().getAsJsonObject());

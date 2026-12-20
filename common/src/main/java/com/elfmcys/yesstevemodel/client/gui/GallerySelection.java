@@ -51,8 +51,10 @@ final class GallerySelection {
     }
     List<Model> filtered() {
         String query = search.toLowerCase(Locale.ROOT);
+        boolean recursive = current.equals(Branch.ALL) || !query.isEmpty();
         return models.values().stream().filter(model ->
                 current.contains(model.source, model.id)
+                        && (recursive || model.id.indexOf('/', current.path.length()) < 0)
                         && (!showDisabledOnly || model.disabled)
                         && (query.isEmpty() || PinyinMatcher.contains(model.id, query) || PinyinMatcher.contains(model.name, query))).toList();
     }

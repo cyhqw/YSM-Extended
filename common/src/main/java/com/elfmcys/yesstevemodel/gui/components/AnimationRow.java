@@ -1,13 +1,13 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.locale.Language;
-import net.minecraft.network.chat.Component;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.Component;
 
 public final class AnimationRow extends OptionRow<Object> {
     public final String animKey;
@@ -27,12 +27,21 @@ public final class AnimationRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         boolean selected = animKey.equals(owner.currentAnimation());
-        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
-        if (selected) g.outline(getX(), getY(), width, height, theme.accent());
-        int textY = getY() + (height - 8) / 2;
-        g.text(Minecraft.getInstance().font, getMessage(), getX() + 8, textY, theme.ink(), false);
+        int ink = theme.ink();
+        if (theme.isRounded()) {
+            int fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER)
+                    : (isHovered() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : theme.cell());
+            int border = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.softEdge();
+            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0F, 0, fill, border);
+            if (selected) ink = WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER);
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
+            if (selected) g.outline(getX(), getY(), width, height, theme.accent());
+        }
+
+        g.text(Minecraft.getInstance().font, getMessage(), getX() + 8, getY() + (height - 8) / 2, ink, false);
     }
 
     @Override
@@ -41,8 +50,6 @@ public final class AnimationRow extends OptionRow<Object> {
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
         owner.selectAnimation(animKey);
     }
 }

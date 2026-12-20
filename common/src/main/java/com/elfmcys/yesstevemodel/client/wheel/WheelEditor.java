@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.client.wheel;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.gui.custom.configs.RangeConfig;
 import com.elfmcys.yesstevemodel.gpu.Pie;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -13,6 +14,8 @@ import net.minecraft.network.chat.Component;
 
 import java.math.BigDecimal;
 import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 import static com.elfmcys.yesstevemodel.client.wheel.ExpressionWheelSkin.*;
 import static com.elfmcys.yesstevemodel.client.wheel.WheelScreen.text;
@@ -46,8 +49,8 @@ final class WheelEditor extends Screen {
         for (var choice : parent.catalog.choices) {
             var step = choice.step();
             String group = step == null ? choice.action().category() : parent.catalog.groupName(step.group());
-            var title = step == null || step.op() == WheelPreset.Op.RADIO || step.op() == WheelPreset.Op.RANGE
-                    ? Component.literal(choice.label()) : text("choice", choice.label(), text(step.op().name().toLowerCase(Locale.ROOT)));
+            var title = step != null && step.op() != WheelPreset.Op.RADIO && step.op() != WheelPreset.Op.RANGE
+                    ? text("choice", choice.label(), text(step.op().name().toLowerCase(Locale.ROOT))) : Component.literal(choice.label());
             if (step != null) stepNames.put(step, title);
             var item = new Binding(choice, title, (group + " " + title.getString()).toLowerCase(Locale.ROOT), step == null || parent.catalog.resolve(step) != null);
             (step == null ? actions : controls).add(item);
@@ -60,16 +63,14 @@ final class WheelEditor extends Screen {
     private void set(WheelPreset preset) { slots.set(slot, preset); modified(); }
     boolean typing() { return getFocused() instanceof EditBox; }
 
-    private void open(View target) {
-        view = target; offset = 0; query = ""; confirmReset = false; init();
-    }
+    private void open(View target) { view = target; offset = 0; query = ""; confirmReset = false; init(); }
     private void select(int index) { slot = index; open(View.SLOT); }
     private Button button(int x, int y, int width, Component title, Runnable command, boolean primary) {
         return addRenderableWidget(ExpressionWheelSkin.button(x, y, width, title, command, primary));
     }
     private EditBox field(int x, int y, int width, Component title, String initial, int limit) {
-        var box = addRenderableWidget(new EditBox(font, x, y, width, 16, title));
-        box.setMaxLength(limit); box.setHint(title.copy().withColor(MUTED)); box.setValue(initial); box.setTextColor(INK);
+        var box = addRenderableWidget(WhiteRoundedUi.createSearchBox(font, x, y, width, 16, title, true));
+        box.setMaxLength(limit); box.setHint(title.copy().withColor(muted())); box.setValue(initial); box.setTextColor(ink());
         return box;
     }
     private void caption(Component label, int x, int y, int color) { captions.add(new Caption(label, x, y, color)); }
@@ -80,8 +81,8 @@ final class WheelEditor extends Screen {
         top = Math.max(3, (height - 279) / 2);
         body = top + 39; footer = Math.min(height - 24, top + 255); end = footer - 8;
         leftWidth = Math.min(186, (right - left) * 36 / 100); split = left + leftWidth + 14;
-        caption(getTitle(), left, top + 7, INK);
-        caption(text("edit_hint"), left, top + 21, MUTED);
+        caption(getTitle(), left, top + 7, ink());
+        caption(text("edit_hint"), left, top + 21, muted());
         buildPreview();
         switch (view) {
             case SLOT -> buildSlot();
@@ -94,7 +95,7 @@ final class WheelEditor extends Screen {
     private void buildPreview() {
         int page = slot / WheelLayout.SLOTS, pages = WheelLayout.pages(slots.size());
         pageLabel = Component.literal((page + 1) + "/" + pages);
-        caption(text("pick_slot"), left, body + 3, INK);
+        caption(text("pick_slot"), left, body + 3, ink());
         int areaTop = body + 17, areaEnd = end - 40;
         preview = new WheelLayout(left + leftWidth / 2, (areaTop + areaEnd) / 2,
                 Math.max(12, Math.min((leftWidth - 2) / 2, (areaEnd - areaTop) / 2)), false);
@@ -123,7 +124,7 @@ final class WheelEditor extends Screen {
     private Component slotTitle() { return text("slot", slot % WheelLayout.SLOTS + 1); }
     private void buildSlot() {
         var title = slotTitle();
-        caption(title, split, body + 4, INK);
+        caption(title, split, body + 4, ink());
         int nameX = split + font.width(title) + 8, span = right - split, half = (span - 4) / 2;
         var name = field(nameX, body, right - nameX, text("name"), preset().name(), 64);
         name.setResponder(input -> { set(new WheelPreset(input, preset().steps(), preset().action())); describeSlot(slot); });
@@ -133,7 +134,7 @@ final class WheelEditor extends Screen {
         addControl.active = !controls.isEmpty();
         if (!chooseAction.active) chooseAction.setTooltip(Tooltip.create(text("no_actions")));
         if (!addControl.active) addControl.setTooltip(Tooltip.create(text("no_config")));
-        caption(text("on_release"), split, body + 52, MUTED);
+        caption(text("on_release"), split, body + 52, muted());
         button(right - 54, body + 47, 54, text("clear"), () -> { set(WheelPreset.EMPTY); open(View.SLOT); }, false).active = !preset().equals(WheelPreset.EMPTY);
         listY = body + 68;
         int count = entryCount();
@@ -145,7 +146,7 @@ final class WheelEditor extends Screen {
             Component titleLine = play ? text("play", parent.catalog.label(new WheelPreset("", List.of(), preset().action())))
                     : stepTitle(preset().steps().get(index));
             var label = Component.literal((index + 1) + ".  ").append(titleLine);
-            caption(shorten(label, span - 40), split + 3, rowY + 4, INK);
+            caption(shorten(label, span - 40), split + 3, rowY + 4, ink());
             var remove = button(right - 35, rowY, 35, text("remove"), () -> {
                 var current = preset(); var steps = new ArrayList<>(current.steps());
                 if (!play) steps.remove(target);
@@ -168,7 +169,7 @@ final class WheelEditor extends Screen {
     }
 
     private void heading(Component title, Runnable back) {
-        caption(shorten(text("slot_view", slotTitle(), title), right - split - 48), split, body + 4, INK);
+        caption(shorten(text("slot_view", slotTitle(), title), right - split - 48), split, body + 4, ink());
         button(right - 42, body, 42, Component.translatable("gui.back"), back, false);
     }
     private void buildLibrary() {
@@ -196,12 +197,22 @@ final class WheelEditor extends Screen {
             var group = choice.step() == null ? choice.action().category() : parent.catalog.groupName(choice.step().group());
             Component rowLabel = shorten(item.title, right - split - 12);
             int rowY = listY + (index - offset) * 19;
-            var row = addRenderableWidget(new Button(split, rowY, right - split, 16, item.title, ignored -> bind(choice), java.util.function.Supplier::get) {
-                @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-                    boolean focus = active && isHoveredOrFocused();
-                    graphics.fill(getX(), getY(), getRight(), getBottom(), focus ? SELECTED : CELL);
-                    if (focus) graphics.outline(getX(), getY(), getWidth(), getHeight(), ACCENT);
-                    graphics.text(font, rowLabel, getX() + 5, getY() + 4, active ? INK : MUTED, false);
+            var row = addRenderableWidget(new Button(split, rowY, right - split, 16, item.title, ignored -> bind(choice), Supplier::get) {
+                @Override protected void extractContents(GuiGraphicsExtractor graphics) {
+                    boolean focus = active && isHighlighted();
+                    boolean rounded = isWhiteRounded();
+                    if (rounded) {
+                        WhiteRoundedUi.drawCard(graphics, getX(), getY(), getWidth(), getHeight(), 5.0F, 0,
+                                focus ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.SURFACE_CARD,
+                                WhiteRoundedUi.color(focus ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.OUTLINE_VARIANT));
+                    } else {
+                        graphics.fill(getX(), getY(), getRight(), getBottom(), focus ? selected() : cell());
+                        if (focus) graphics.outline(getX(), getY(), getWidth(), getHeight(), accent());
+                    }
+                    int color = rounded
+                            ? (active ? (focus ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED))
+                            : (active ? ink() : muted());
+                    graphics.text(font, rowLabel, getX() + (rounded ? 6 : 5), getY() + 4, color, false);
                 }
             });
             row.active = item.usable;
@@ -251,14 +262,14 @@ final class WheelEditor extends Screen {
         var control = parent.catalog.resolve(rangeStep);
         var bounds = (RangeConfig)control.form();
         heading(text("range"), () -> { view = View.CONTROLS; init(); });
-        caption(shorten(Component.literal(control.label()), right - split), split, body + 25, INK);
-        caption(shorten(text("bounds", decimal(bounds.getMin()), decimal(bounds.getMax()), decimal(bounds.getStep())), right - split), split, body + 39, MUTED);
+        caption(shorten(Component.literal(control.label()), right - split), split, body + 25, ink());
+        caption(shorten(text("bounds", decimal(bounds.getMin()), decimal(bounds.getMax()), decimal(bounds.getStep())), right - split), split, body + 39, muted());
         var input = field(split, body + 55, right - split, text("range"), number, 24);
         var apply = button(split, end - 16, right - split, text("add_control"), () -> {
             Double parsed = readValue(number, bounds);
             if (parsed != null) append(new WheelPreset.Step(rangeStep.group(), rangeStep.control(), rangeStep.op(), rangeStep.choice(), parsed));
         }, false);
-        java.util.function.Consumer<String> validate = raw -> {
+        Consumer<String> validate = raw -> {
             number = raw; Double parsed = readValue(raw, bounds); apply.active = parsed != null;
             valueMessage = parsed == null ? text("invalid_number") : text("use_value", decimal(parsed));
         };
@@ -267,12 +278,12 @@ final class WheelEditor extends Screen {
 
     private void buildFooter() {
         if (view != View.SLOT) {
-            caption(text(view == View.ACTIONS ? "pick_action_hint" : view == View.CONTROLS ? "pick_control_hint" : "range_hint"), left, footer + 4, MUTED);
+            caption(text(view == View.ACTIONS ? "pick_action_hint" : view == View.CONTROLS ? "pick_control_hint" : "range_hint"), left, footer + 4, muted());
             return;
         }
         if (confirmReset) {
             for (var child : children()) if (child instanceof AbstractWidget widget) widget.active = false;
-            caption(text("reset_question"), left, footer + 4, INK);
+            caption(text("reset_question"), left, footer + 4, ink());
             button(right - 108, footer, 51, Component.translatable("gui.cancel"), () -> { confirmReset = false; init(); }, false);
             button(right - 54, footer, 54, text("reset_confirm"), () -> {
                 slots.clear(); slots.addAll(parent.catalog.defaults); pad(); dirty = true; useDefaults = true; select(0);
@@ -287,24 +298,28 @@ final class WheelEditor extends Screen {
         }, true);
     }
 
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
-        outerPlate(graphics, left - 8, top, right + 8, footer + 22, SURFACE);
-        graphics.fill(left, body - 4, right, body - 3, CELL);
-        graphics.fill(split - 8, body, split - 7, end, CELL);
-        graphics.fill(left, footer - 5, right, footer - 4, CELL);
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        boolean rounded = isWhiteRounded();
+        if (rounded) WhiteRoundedUi.drawDialogSurface(graphics, left - 8, top, right + 8 - (left - 8), footer + 22 - top, 10.0F);
+        else outerPlate(graphics, left - 8, top, right + 8, footer + 22, surface());
+        int divider = rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT) : cell();
+        graphics.fill(left, body - 4, right, body - 3, divider);
+        graphics.fill(split - 8, body, split - 7, end, divider);
+        graphics.fill(left, footer - 5, right, footer - 4, divider);
         for (var caption : captions) graphics.text(font, caption.label, caption.x, caption.y, caption.color, false);
-        Pie.draw(graphics, preview.x(), preview.y(), 0, preview.hubRadius(), 0, Pie.tau, CELL);
-        graphics.centeredText(font, pageLabel, preview.x(), preview.y() - font.lineHeight / 2, INK);
-        if (view == View.VALUE) graphics.text(font, valueMessage, split, body + 77, INK, false);
+        Pie.draw(graphics, preview.x(), preview.y(), 0, preview.hubRadius(), 0, Pie.tau, rounded ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : cell());
+        if (rounded) Pie.draw(graphics, preview.x(), preview.y(), preview.hubRadius() - 1.2F, preview.hubRadius(), 0, Pie.tau, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+        graphics.text(font, pageLabel, preview.x() - font.width(pageLabel) / 2, preview.y() - font.lineHeight / 2, ink(), !rounded);
+        if (view == View.VALUE) graphics.text(font, valueMessage, split, body + 77, ink(), false);
         else {
             if (listMessage != null) {
                 int lineY = listY + 3;
-                for (var line : font.split(listMessage, right - split)) { graphics.text(font, line, split, lineY, MUTED, false); lineY += font.lineHeight + 2; }
+                for (var line : font.split(listMessage, right - split)) { graphics.text(font, line, split, lineY, muted(), false); lineY += font.lineHeight + 2; }
             }
             int count = view == View.SLOT ? entryCount() : matches.size();
-            if (count > rows) graphics.text(font, (offset + 1) + "–" + (offset + rows) + " / " + count, split, end - 12, MUTED, false);
+            if (count > rows) graphics.text(font, (offset + 1) + "–" + (offset + rows) + " / " + count, split, end - 12, muted(), false);
         }
-        super.extractRenderState(graphics, mouseX, mouseY, partial);
+        super.extractRenderState(graphics);
     }
     @Override public boolean mouseScrolled(double mouseX, double mouseY, double horizontal, double vertical) {
         if (!confirmReset && view != View.VALUE && vertical != 0 && mouseX >= split && mouseX < right && mouseY >= listY && mouseY < end) {
@@ -312,7 +327,7 @@ final class WheelEditor extends Screen {
         }
         return super.mouseScrolled(mouseX, mouseY, horizontal, vertical);
     }
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {}
+    @Override public void extractBackground(GuiGraphicsExtractor graphics) {}
     @Override public void onClose() { minecraft.gui.setScreen(parent); }
     @Override public boolean isPauseScreen() { return false; }
 }

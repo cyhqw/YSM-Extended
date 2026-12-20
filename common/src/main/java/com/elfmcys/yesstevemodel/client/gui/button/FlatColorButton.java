@@ -1,24 +1,24 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.Collections;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphicsExtractor.HoveredTextEffects;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Button.OnPress;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
-import java.util.Collections;
-import java.util.List;
-
 public class FlatColorButton extends Button {
-
     private boolean selected;
-
     private List<Component> tooltip;
 
     public FlatColorButton(int x, int y, int width, int height, Component component, OnPress onPress) {
         super(x, y, width, height, component, onPress, DEFAULT_NARRATION);
-        this.selected = false;
     }
 
     public FlatColorButton setTooltipText(String str) {
@@ -32,26 +32,64 @@ public class FlatColorButton extends Button {
     }
 
     public void renderTooltip(GuiGraphicsExtractor guiGraphics, Screen screen, int mouseX, int mouseY) {
-        if (this.isHovered && this.tooltip != null) {
-            guiGraphics.setComponentTooltipForNextFrame(Minecraft.getInstance().font, this.tooltip, mouseX, mouseY);
+        if (isHovered && tooltip != null) {
+            guiGraphics.setComponentTooltipForNextFrame(Minecraft.getInstance().font, tooltip, mouseX, mouseY);
         }
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        Font font = Minecraft.getInstance().font;
-        if (this.selected) {
-            guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -14774017, -14774017);
+    public boolean isSelected() {
+        return selected;
+    }
+
+    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+        if (!WhiteRoundedUi.active()) {
+            if (selected) {
+                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + height, 0xFF1E90FF, 0xFF1E90FF);
+            } else {
+                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + height, 0xFF434242, 0xFF434242);
+            }
+            if (isHighlighted()) {
+                guiGraphics.fillGradient(getX(), getY() + 1, getX() + 1, getY() + height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(getX() + width - 1, getY() + 1, getX() + width, getY() + height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(getX(), getY() + height - 1, getX() + width, getY() + height, 0xFFF3EFE0, 0xFFF3EFE0);
+            }
+            extractScrollingStringOverContents(
+                    guiGraphics.textRendererForWidget(this, HoveredTextEffects.NONE), getMessage().copy().withColor(0xF3EFE0), 2);
+            return;
+        }
+
+        boolean highlight = active && isHighlighted();
+        int minSize = Math.min(width, height);
+        float radius = minSize <= 22 ? minSize * 0.5F : 6.0F;
+        int fill;
+        int border;
+        int ink;
+        if (!active) {
+            fill = WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER);
+            border = WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
+            ink = WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
+        } else if (selected) {
+            fill = WhiteRoundedUi.color(highlight ? WhiteRoundedUi.PRIMARY_HOVER : WhiteRoundedUi.PRIMARY);
+            border = fill;
+            ink = WhiteRoundedUi.ON_PRIMARY;
         } else {
-            guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + this.height, -12369342, -12369342);
+            fill = WhiteRoundedUi.color(highlight ? WhiteRoundedUi.SURFACE_HOVER : WhiteRoundedUi.SURFACE_CONTAINER);
+            border = WhiteRoundedUi.color(highlight ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.OUTLINE);
+            ink = WhiteRoundedUi.color(highlight ? WhiteRoundedUi.ON_PRIMARY_CONTAINER : WhiteRoundedUi.INK);
         }
-        if (isHoveredOrFocused()) {
-            guiGraphics.fillGradient(getX(), getY() + 1, getX() + 1, (getY() + this.height) - 1, -790560, -790560);
-            guiGraphics.fillGradient(getX(), getY(), getX() + this.width, getY() + 1, -790560, -790560);
-            guiGraphics.fillGradient((getX() + this.width) - 1, getY() + 1, getX() + this.width, (getY() + this.height) - 1, -790560, -790560);
-            guiGraphics.fillGradient(getX(), (getY() + this.height) - 1, getX() + this.width, getY() + this.height, -790560, -790560);
+        RoundedRect.fill(guiGraphics, getX(), getY(), width, height, radius, fill);
+        RoundedRect.outline(guiGraphics, getX(), getY(), width, height, radius, 1.0F, border);
+
+        String label = getMessage().getString();
+        if (!label.isEmpty()) {
+            Font font = Minecraft.getInstance().font;
+            int maxWidth = Math.max(1, width - 8);
+            if (font.width(label) > maxWidth) {
+                label = font.plainSubstrByWidth(label, Math.max(0, maxWidth - font.width("…"))) + "…";
+            }
+            guiGraphics.text(font, label, getX() + (width - font.width(label)) / 2, getY() + (height - 9) / 2 + 1, ink, false);
         }
-        extractScrollingStringOverContents(guiGraphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE),
-                getMessage().copy().withColor(0xF3EFE0), 2);
     }
 
     public void setSelected(boolean selected) {

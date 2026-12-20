@@ -52,6 +52,26 @@ public class GeneralConfig {
 
     public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
+    public enum UiStyle { DEFAULT, WHITE_ROUNDED, MODERN_TRANSLUCENT }
+
+    public static ModConfigSpec.EnumValue<UiStyle> UI_STYLE;
+
+    public static UiStyle uiStyle() {
+        return UI_STYLE == null ? UiStyle.DEFAULT : UI_STYLE.get();
+    }
+
+    public static boolean isRoundedUi() {
+        return uiStyle() != UiStyle.DEFAULT;
+    }
+
+    public static boolean isWhiteRoundedUi() {
+        return uiStyle() == UiStyle.WHITE_ROUNDED;
+    }
+
+    public static boolean isModernTranslucentUi() {
+        return uiStyle() == UiStyle.MODERN_TRANSLUCENT;
+    }
+
     public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
     public static ModConfigSpec.BooleanValue WHEEL_CHANGE_CAMERA;
 
@@ -127,6 +147,8 @@ public class GeneralConfig {
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
+        builder.comment("Visual style for all YSM user interfaces (DEFAULT, WHITE_ROUNDED white rounded style, or MODERN_TRANSLUCENT modern translucent style).");
+        UI_STYLE = builder.defineEnum("UiStyle", UiStyle.DEFAULT);
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
         builder.comment("Move the camera to face your character when opening the full action wheel with its key.");
         WHEEL_CHANGE_CAMERA = builder.define("WheelChangeCamera", true);

@@ -1,17 +1,18 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.renderer.RenderPipelines;
-
-import net.minecraft.client.input.KeyEvent;
-
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.InputType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiGraphicsExtractor.HoveredTextEffects;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.AbstractSliderButton;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
-import com.mojang.blaze3d.platform.InputConstants;
 
 import java.text.DecimalFormat;
 
@@ -69,8 +70,8 @@ public class RangedSliderWidget extends AbstractSliderButton {
     }
 
     public void displayValue(double value) {
-        this.value = snapToNearest((value - minValue) / (maxValue - minValue));
-        updateMessage();
+        this.value = this.snapToNearest((value - minValue) / (maxValue - minValue));
+        this.updateMessage();
     }
 
     public String getValueString() {
@@ -93,12 +94,12 @@ public class RangedSliderWidget extends AbstractSliderButton {
     @Override
     public boolean keyPressed(KeyEvent event) {
         int keyCode = event.key();
-        boolean flag = keyCode == InputConstants.KEY_LEFT;
-        if (this.canChangeValue && (flag || keyCode == InputConstants.KEY_RIGHT)) {
-            if (this.minValue > this.maxValue) flag = !flag;
-            float f = flag ? -1F : 1F;
-            if (stepSize <= 0D) this.setValue(this.value + (f / (this.width - 8)));
-            else this.setActualValue(this.getValue() + f * this.stepSize);
+        boolean decrease = keyCode == InputConstants.KEY_LEFT;
+        if (this.canChangeValue && (decrease || keyCode == InputConstants.KEY_RIGHT)) {
+            if (this.minValue > this.maxValue) decrease = !decrease;
+            float direction = decrease ? -1F : 1F;
+            if (this.stepSize <= 0D) this.setValue(this.value + (direction / (this.width - 8)));
+            else this.setActualValue(this.getValue() + direction * this.stepSize);
             return true;
         }
         return super.keyPressed(event);
@@ -113,11 +114,11 @@ public class RangedSliderWidget extends AbstractSliderButton {
     }
 
     private double snapToNearest(double value) {
-        if (stepSize <= 0D) return Mth.clamp(value, 0D, 1D);
-        value = Mth.lerp(Mth.clamp(value, 0D, 1D), this.minValue, this.maxValue);
+        if (stepSize <= 0D) return Math.clamp(value, 0D, 1D);
+        value = Mth.lerp(Math.clamp(value, 0D, 1D), this.minValue, this.maxValue);
         value = minValue + stepSize * Math.round((value - minValue) / stepSize);
-        if (this.minValue > this.maxValue) value = Mth.clamp(value, this.maxValue, this.minValue);
-        else value = Mth.clamp(value, this.minValue, this.maxValue);
+        if (this.minValue > this.maxValue) value = Math.clamp(value, this.maxValue, this.minValue);
+        else value = Math.clamp(value, this.minValue, this.maxValue);
         return Mth.map(value, this.minValue, this.maxValue, 0D, 1D);
     }
 
@@ -141,19 +142,31 @@ public class RangedSliderWidget extends AbstractSliderButton {
     }
 
     @Override
-    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.blitSprite(RenderPipelines.GUI_TEXTURED, isFocused() && !canChangeValue ? SLIDER_HIGHLIGHTED_SPRITE : SLIDER_SPRITE, getX(), getY(), width, height);
+    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics) {
+        if (WhiteRoundedUi.active()) {
+            boolean idle = !isHighlighted() && !canChangeValue;
+            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), this.width, this.height, 6.0f, 0,
+                    idle ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER),
+                    idle ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            WhiteRoundedUi.drawSlider(guiGraphics, getX() + 6, getX() + this.width - 6, getY() + this.height - 4, this.value,
+                    isHighlighted() || canChangeValue, this.active, this.alpha);
+            Font font = Minecraft.getInstance().font;
+            String label = getMessage().getString();
+            int color = this.active ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
+            guiGraphics.text(font, label, getX() + (this.width - font.width(label)) / 2, getY() + 2, color, false);
+        } else {
+            guiGraphics.blitSprite(GuiPipeline.TEXTURED, isFocused() && !canChangeValue ? SLIDER_HIGHLIGHTED_SPRITE : SLIDER_SPRITE, getX(), getY(), this.width, this.height);
 
-        int handleX = this.getX() + (int)(this.value * (double)(this.width - 8));
-        guiGraphics.blitSprite(RenderPipelines.GUI_TEXTURED, isHoveredOrFocused() || canChangeValue ? HANDLE_HIGHLIGHTED_SPRITE : HANDLE_SPRITE, handleX, getY(), 8, height);
+            int handleX = getX() + (int)(this.value * (this.width - 8));
+            guiGraphics.blitSprite(GuiPipeline.TEXTURED, isHighlighted() || canChangeValue ? HANDLE_HIGHLIGHTED_SPRITE : HANDLE_SPRITE, handleX, getY(), 8, this.height);
 
-        int color = this.active ? 16777215 : 10526880;
-        extractScrollingStringOverContents(guiGraphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE),
-                getMessage().copy().withColor(color), 2);
+            int color = this.active ? 0xFFFFFF : 0xA0A0A0;
+            extractScrollingStringOverContents(guiGraphics.textRendererForWidget(this, HoveredTextEffects.NONE), getMessage().copy().withColor(color), 2);
+        }
         handleCursor(guiGraphics);
     }
 
-    //https://github.com/MinecraftForge/MinecraftForge/blob/26.1.2/src/main/java/net/minecraftforge/client/extensions/IForgeGuiGraphicsExtractor.java#L71
+    // https://github.com/MinecraftForge/MinecraftForge/blob/26.1.2/src/main/java/net/minecraftforge/client/extensions/IForgeGuiGraphicsExtractor.java#L71
     protected void blitWithBorder(GuiGraphicsExtractor guiGraphics, Identifier texture, int x, int y, int u, int v, int width, int height, int textureWidth, int textureHeight, int topBorder, int bottomBorder, int leftBorder, int rightBorder) {
         int fillerWidth = textureWidth - leftBorder - rightBorder;
         int fillerHeight = textureHeight - topBorder - bottomBorder;
@@ -163,28 +176,28 @@ public class RangedSliderWidget extends AbstractSliderButton {
         int remainderWidth = canvasWidth % fillerWidth;
         int yPasses = canvasHeight / fillerHeight;
         int remainderHeight = canvasHeight % fillerHeight;
-        int tint = Math.round(alpha * 255) << 24 | 0xFFFFFF;
+        int tint = Math.round(this.alpha * 255.0f) << 24 | 0xFFFFFF;
 
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, u, v, leftBorder, topBorder, 256, 256, tint);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + canvasWidth, y, u + leftBorder + fillerWidth, v, rightBorder, topBorder, 256, 256, tint);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y + topBorder + canvasHeight, u, v + topBorder + fillerHeight, leftBorder, bottomBorder, 256, 256, tint);
-        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + canvasWidth, y + topBorder + canvasHeight, u + leftBorder + fillerWidth, v + topBorder + fillerHeight, rightBorder, bottomBorder, 256, 256, tint);
+        guiGraphics.blit(GuiPipeline.TEXTURED, texture, x, y, u, v, leftBorder, topBorder, 256, 256, tint);
+        guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + canvasWidth, y, u + leftBorder + fillerWidth, v, rightBorder, topBorder, 256, 256, tint);
+        guiGraphics.blit(GuiPipeline.TEXTURED, texture, x, y + topBorder + canvasHeight, u, v + topBorder + fillerHeight, leftBorder, bottomBorder, 256, 256, tint);
+        guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + canvasWidth, y + topBorder + canvasHeight, u + leftBorder + fillerWidth, v + topBorder + fillerHeight, rightBorder, bottomBorder, 256, 256, tint);
 
         for (int i = 0; i < xPasses + (remainderWidth > 0 ? 1 : 0); i++) {
-            int drawWidth = (i == xPasses ? remainderWidth : fillerWidth);
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + (i * fillerWidth), y, u + leftBorder, v, drawWidth, topBorder, 256, 256, tint);
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + (i * fillerWidth), y + topBorder + canvasHeight, u + leftBorder, v + topBorder + fillerHeight, drawWidth, bottomBorder, 256, 256, tint);
+            int drawWidth = i == xPasses ? remainderWidth : fillerWidth;
+            guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + i * fillerWidth, y, u + leftBorder, v, drawWidth, topBorder, 256, 256, tint);
+            guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + i * fillerWidth, y + topBorder + canvasHeight, u + leftBorder, v + topBorder + fillerHeight, drawWidth, bottomBorder, 256, 256, tint);
 
             for (int j = 0; j < yPasses + (remainderHeight > 0 ? 1 : 0); j++) {
-                int drawHeight = (j == yPasses ? remainderHeight : fillerHeight);
-                guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + (i * fillerWidth), y + topBorder + (j * fillerHeight), u + leftBorder, v + topBorder, drawWidth, drawHeight, 256, 256, tint);
+                int drawHeight = j == yPasses ? remainderHeight : fillerHeight;
+                guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + i * fillerWidth, y + topBorder + j * fillerHeight, u + leftBorder, v + topBorder, drawWidth, drawHeight, 256, 256, tint);
             }
         }
 
         for (int j = 0; j < yPasses + (remainderHeight > 0 ? 1 : 0); j++) {
-            int drawHeight = (j == yPasses ? remainderHeight : fillerHeight);
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y + topBorder + (j * fillerHeight), u, v + topBorder, leftBorder, drawHeight, 256, 256, tint);
-            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, texture, x + leftBorder + canvasWidth, y + topBorder + (j * fillerHeight), u + leftBorder + fillerWidth, v + topBorder, rightBorder, drawHeight, 256, 256, tint);
+            int drawHeight = j == yPasses ? remainderHeight : fillerHeight;
+            guiGraphics.blit(GuiPipeline.TEXTURED, texture, x, y + topBorder + j * fillerHeight, u, v + topBorder, leftBorder, drawHeight, 256, 256, tint);
+            guiGraphics.blit(GuiPipeline.TEXTURED, texture, x + leftBorder + canvasWidth, y + topBorder + j * fillerHeight, u + leftBorder + fillerWidth, v + topBorder, rightBorder, drawHeight, 256, 256, tint);
         }
     }
 }

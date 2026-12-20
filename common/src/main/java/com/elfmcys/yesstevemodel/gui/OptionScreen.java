@@ -1,22 +1,20 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import com.elfmcys.yesstevemodel.client.gui.ModelMenuScreen;
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.client.gui.ScreenRenderHelper;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
+import com.elfmcys.yesstevemodel.gui.components.buttons.TabButton;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 import org.jetbrains.annotations.Nullable;
-import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
-import com.elfmcys.yesstevemodel.gui.components.buttons.TabButton;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -140,7 +138,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
             int tabX = tabAreaLeft;
             for (OptionGroup g : groups) {
                 int textW = this.font.width(g.getTitle());
-                int w = Mth.clamp(textW + 16, 60, 140);
+                int w = Math.clamp(textW + 16, 60, 140);
                 TabButton tb = new TabButton(tabX, tabAreaTop, w, 22, theme, g, this::selectGroup);
                 tb.setHorizontal(true);
                 tabButtons.add(tb);
@@ -234,7 +232,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
                 if (btnTop < tabScrollOffset) tabScrollOffset = btnTop;
                 else if (btnBot > tabScrollOffset + viewH) tabScrollOffset = btnBot - viewH;
             }
-            tabScrollOffset = Mth.clamp(tabScrollOffset, 0, maxTabScroll);
+            tabScrollOffset = Math.clamp(tabScrollOffset, 0, maxTabScroll);
         }
 
         int rowY = rowAreaTop;
@@ -277,17 +275,34 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         extractBlurredBackground(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
-        g.fill(frame.left(), frame.top(), frame.right(), frame.bottom(), theme.surface());
-        g.fill(frame.left(), frame.top(), frame.right(), panelTop + 18, theme.cell());
-        g.fill(frame.left(), panelBottom - 23, frame.right(), frame.bottom(), theme.toolbar());
-        if (windowed) g.outline(frame.left(), frame.top(), frame.width(), frame.height(), theme.softEdge());
+    public void extractRenderState(GuiGraphicsExtractor g) {
+        int mouseX = g.mouseX();
+        int mouseY = g.mouseY();
+        float partialTick = g.partialTicks();
+        if (theme.isRounded()) {
+            if (windowed) {
+                RoundedRect.shadow(g, frame.left(), frame.top(), frame.width(), frame.height(), 10.0f, 3);
+                RoundedRect.fill(g, frame.left(), frame.top(), frame.width(), frame.height(), 10.0f, theme.surface());
+                RoundedRect.outline(g, frame.left(), frame.top(), frame.width(), frame.height(), 10.0f, 1.0f, theme.edge());
+            } else {
+                g.fill(frame.left(), frame.top(), frame.right(), frame.bottom(), theme.surface());
+            }
+            g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
+            int edgeInset = windowed ? 1 : 0;
+            g.fill(frame.left() + edgeInset, panelTop + 17, frame.right() - edgeInset, panelTop + 18, theme.softEdge());
+            g.fill(frame.left() + edgeInset, panelBottom - 23, frame.right() - edgeInset, panelBottom - 22, theme.softEdge());
+        } else {
+            g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
+            g.fill(frame.left(), frame.top(), frame.right(), frame.bottom(), theme.surface());
+            g.fill(frame.left(), frame.top(), frame.right(), panelTop + 18, theme.cell());
+            g.fill(frame.left(), panelBottom - 23, frame.right(), frame.bottom(), theme.toolbar());
+            if (windowed) g.outline(frame.left(), frame.top(), frame.width(), frame.height(), theme.softEdge());
+        }
         g.text(this.font, this.title, panelLeft + 6, panelTop + 5, theme.ink(), false);
 
         long now = System.nanoTime();
@@ -340,9 +355,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
         if (maxRowScroll > 0) renderRowScrollbar(g);
 
         renderDescription(g, descY);
-
         renderExtras(g, mouseX, mouseY, partialTick);
-
         g.nextStratum();
         for (OptionRow<?> row : activeRows) {
             if (row.isOverlayOpen()) {
@@ -361,53 +374,69 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     private void renderRowScrollbar(GuiGraphicsExtractor g) {
-        int trackX = rowAreaRight - 1;
+        boolean rounded = theme.isRounded();
+        int trackX = rowAreaRight - (rounded ? 3 : 1);
         int trackTop = rowAreaTop + 1;
         int trackBot = rowAreaBottom - 1;
         int trackH = trackBot - trackTop;
         int areaH = rowAreaBottom - rowAreaTop;
         int thumbH = Math.max(16, trackH * areaH / Math.max(1, rowContentHeight));
         int thumbY = trackTop + (int) ((trackH - thumbH) * rowScrollDisplay / Math.max(1, maxRowScroll));
-        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingRowScrollbar ? theme.accent() : theme.muted());
+        int thumbColor = draggingRowScrollbar ? theme.accent() : (rounded ? theme.edge() : theme.muted());
+        if (rounded) {
+            RoundedRect.pill(g, trackX, thumbY, 3.0f, thumbH, thumbColor);
+        } else {
+            g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, thumbColor);
+        }
     }
 
     private void renderTabScrollbar(GuiGraphicsExtractor g) {
+        boolean rounded = theme.isRounded();
+        int thumbColor = draggingTabScrollbar ? theme.accent() : (rounded ? theme.edge() : theme.muted());
         if (compactTabs) {
-            int trackY = tabAreaBottom - 1;
+            int trackY = tabAreaBottom - (rounded ? 2 : 1);
             int trackLeft = tabAreaLeft + 1;
             int trackRight = tabAreaRight - 1;
             int trackW = trackRight - trackLeft;
             int areaW = tabAreaRight - tabAreaLeft;
             int thumbW = Math.max(16, trackW * areaW / Math.max(1, tabContentWidth));
             int thumbX = trackLeft + (int) ((trackW - thumbW) * tabScrollDisplay / Math.max(1, maxTabScroll));
-            g.fill(thumbX, trackY, thumbX + thumbW, trackY + 1, draggingTabScrollbar ? theme.accent() : theme.muted());
+            if (rounded) {
+                RoundedRect.pill(g, thumbX, trackY, thumbW, 2.0f, thumbColor);
+            } else {
+                g.fill(thumbX, trackY, thumbX + thumbW, trackY + 1, thumbColor);
+            }
             return;
         }
-        int trackX = tabAreaRight - 1;
+        int trackX = tabAreaRight - (rounded ? 3 : 1);
         int trackTop = tabAreaTop + 1;
         int trackBot = tabAreaBottom - 1;
         int trackH = trackBot - trackTop;
         int areaH = tabAreaBottom - tabAreaTop;
         int thumbH = Math.max(16, trackH * areaH / Math.max(1, tabContentHeight));
         int thumbY = trackTop + (int) ((trackH - thumbH) * tabScrollDisplay / Math.max(1, maxTabScroll));
-        g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, draggingTabScrollbar ? theme.accent() : theme.muted());
+        if (rounded) {
+            RoundedRect.pill(g, trackX, thumbY, 3.0f, thumbH, thumbColor);
+        } else {
+            g.fill(trackX, thumbY, trackX + 1, thumbY + thumbH, thumbColor);
+        }
     }
 
     protected void renderDescription(GuiGraphicsExtractor g, int descY) {
         if (hoveredRow == null || hoveredRow.getOption() == null) return;
-        g.fill(panelLeft, descY, panelRight, descY + 28, theme.cell());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, panelLeft, descY, panelRight - panelLeft, 28, 6.0f, 0, theme.cell(), theme.softEdge());
+        } else {
+            g.fill(panelLeft, descY, panelRight, descY + 28, theme.cell());
+        }
         Option<?> opt = hoveredRow.getOption();
         Component title = opt.getLabel();
         g.text(this.font, title, panelLeft + 6, descY + 4, theme.ink(), false);
-
         Component desc = opt.getDescription();
-        int maxWidth = panelRight - panelLeft - 6 * 2;
+        int maxWidth = panelRight - panelLeft - 12;
         List<FormattedCharSequence> lines = this.font.split(desc, maxWidth);
-        int lineY = descY + 16;
-        int max = Math.min(lines.size(), (28 - 16) / 10);
-        for (int i = 0; i < max; i++) {
-            g.text(this.font, lines.get(i), panelLeft + 6, lineY, theme.muted(), false);
-            lineY += 10;
+        if (!lines.isEmpty()) {
+            g.text(this.font, lines.get(0), panelLeft + 6, descY + 16, theme.muted(), false);
         }
     }
 
@@ -505,11 +534,11 @@ public abstract class OptionScreen extends ModelMenuScreen {
             }
         }
         if (mouseX >= tabAreaLeft && mouseX < tabAreaRight && mouseY >= tabAreaTop && mouseY < tabAreaBottom) {
-            tabScrollOffset = Mth.clamp((int) (tabScrollOffset - delta * 20), 0, maxTabScroll);
+            tabScrollOffset = Math.clamp((int) (tabScrollOffset - delta * 20), 0, maxTabScroll);
             return true;
         }
         if (mouseX >= rowAreaLeft && mouseX < rowAreaRight && mouseY >= rowAreaTop && mouseY < rowAreaBottom) {
-            rowScrollOffset = Mth.clamp((int) (rowScrollOffset - delta * 20), 0, maxRowScroll);
+            rowScrollOffset = Math.clamp((int) (rowScrollOffset - delta * 20), 0, maxRowScroll);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
@@ -532,7 +561,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
     private void updateRowScrollFromMouse(double mouseY) {
         int trackTop = rowAreaTop + 1;
         int trackBot = rowAreaBottom - 1;
-        double t = Mth.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
+        double t = Math.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
         rowScrollOffset = (int) (t * maxRowScroll);
     }
 
@@ -540,13 +569,13 @@ public abstract class OptionScreen extends ModelMenuScreen {
         if (compactTabs) {
             int trackLeft = tabAreaLeft + 1;
             int trackRight = tabAreaRight - 1;
-            double t = Mth.clamp((mouseX - trackLeft) / Math.max(1, trackRight - trackLeft), 0.0, 1.0);
+            double t = Math.clamp((mouseX - trackLeft) / Math.max(1, trackRight - trackLeft), 0.0, 1.0);
             tabScrollOffset = (int) (t * maxTabScroll);
             return;
         }
         int trackTop = tabAreaTop + 1;
         int trackBot = tabAreaBottom - 1;
-        double t = Mth.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
+        double t = Math.clamp((mouseY - trackTop) / Math.max(1, trackBot - trackTop), 0.0, 1.0);
         tabScrollOffset = (int) (t * maxTabScroll);
     }
 

@@ -1,4 +1,9 @@
 {
+  "gui.yes_steve_model.config.ui_style": "UI スタイル",
+  "gui.yes_steve_model.config.ui_style.desc": "すべての YSM 画面のビジュアルスタイルを切り替えます（デフォルト、ホワイト角丸スタイル、またはモダン半透明ガラススタイル）。",
+  "gui.yes_steve_model.config.ui_style.default": "デフォルト",
+  "gui.yes_steve_model.config.ui_style.white_rounded": "ホワイト角丸スタイル",
+  "gui.yes_steve_model.config.ui_style.modern_translucent": "モダン半透明スタイル",
   "gui.yes_steve_model.close": "閉じる",
   "gui.yes_steve_model.pre_page": "前のページ",
   "gui.yes_steve_model.next_page": "次のページ",

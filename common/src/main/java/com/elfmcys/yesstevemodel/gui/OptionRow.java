@@ -1,10 +1,11 @@
 package com.elfmcys.yesstevemodel.gui;
 
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
 
 public abstract class OptionRow<T> extends AbstractWidget {
@@ -26,14 +27,23 @@ public abstract class OptionRow<T> extends AbstractWidget {
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         boolean dirty = option != null && option.isDirty();
-        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(dirty, isHovered()));
+        if (theme.isRounded()) {
+            int bg = dirty ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : (isHovered() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : theme.cell());
+            int border = dirty ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.softEdge();
+            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0f, 0, bg, border);
+            if (dirty) {
+                // Marks dirty rows with a primary accent bar.
+                RoundedRect.pill(g, getX() + 2, getY() + 4, 2.5f, height - 8, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            }
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(dirty, isHovered()));
+        }
 
         Component label = getMessage();
         int textY = getY() + (height - 8) / 2;
         g.enableScissor(getX() + 8, getY(), controlX() - 3, getBottom());
         g.text(Minecraft.getInstance().font, label, getX() + 8, textY, theme.ink(), false);
         g.disableScissor();
-
         renderControl(g, mouseX, mouseY, partialTick);
     }
 

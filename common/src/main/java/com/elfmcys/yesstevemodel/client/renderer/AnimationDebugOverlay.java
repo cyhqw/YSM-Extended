@@ -1,11 +1,14 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
-import com.elfmcys.yesstevemodel.capability.VehicleCapability;
-import com.elfmcys.yesstevemodel.capability.ProjectileCapability;
+import com.elfmcys.yesstevemodel.api.client.HudOverlay;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.capability.ProjectileCapability;
+import com.elfmcys.yesstevemodel.capability.VehicleCapability;
 import com.elfmcys.yesstevemodel.client.animation.molang.MolangWatchRegistry;
-import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
 import com.elfmcys.yesstevemodel.client.entity.GeoEntity;
+import com.elfmcys.yesstevemodel.geckolib3.core.controller.IAnimationController;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -18,12 +21,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
-import com.elfmcys.yesstevemodel.api.client.HudOverlay;
-import java.util.Optional;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.ref.WeakReference;
 import java.util.Objects;
+import java.util.Optional;
 
 public class AnimationDebugOverlay {
 
@@ -32,9 +34,7 @@ public class AnimationDebugOverlay {
     private static WeakReference<GeoEntity<?>> activeModel = null;
 
     public static HudOverlay createOverlay() {
-        return (guiGraphics, font, partialTick, screenWidth, screenHeight) -> {
-            renderOverlay(font, guiGraphics, screenWidth, screenHeight);
-        };
+        return (guiGraphics, font, partialTick, screenWidth, screenHeight) -> renderOverlay(font, guiGraphics, screenWidth, screenHeight);
     }
 
     public static MolangWatchRegistry getMolangWatch() {
@@ -47,8 +47,8 @@ public class AnimationDebugOverlay {
 
     public static boolean tryUpdateFromHitResult() {
         HitResult hitResult = Minecraft.getInstance().hitResult;
-        if (hitResult instanceof EntityHitResult) {
-            return tryUpdateFromEntity(((EntityHitResult) hitResult).getEntity());
+        if (hitResult instanceof EntityHitResult entityHit) {
+            return tryUpdateFromEntity(entityHit.getEntity());
         }
         return tryUpdateFromLocalPlayer();
     }
@@ -56,7 +56,7 @@ public class AnimationDebugOverlay {
     public static boolean tryUpdateFromLocalPlayer() {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
-            PlayerCapability.get(localPlayer).ifPresent((cap) -> setActiveModel(cap));
+            PlayerCapability.get(localPlayer).ifPresent(cap -> setActiveModel(cap));
             return true;
         }
         clearActiveModel();
@@ -64,7 +64,7 @@ public class AnimationDebugOverlay {
     }
 
     public static boolean tryUpdateFromEntity(Entity entity) {
-        Optional<?> capability;
+        Optional<? extends GeoEntity<?>> capability;
         if (entity instanceof Player) {
             capability = PlayerCapability.get(entity);
         } else if (entity instanceof Projectile) {
@@ -72,13 +72,12 @@ public class AnimationDebugOverlay {
         } else {
             capability = VehicleCapability.get(entity);
         }
-        return capability.map(cap -> {
-            setActiveModel((GeoEntity<?>) cap);
+        if (capability.isPresent()) {
+            setActiveModel(capability.get());
             return true;
-        }).orElseGet(() -> {
-            clearActiveModel();
-            return false;
-        });
+        }
+        clearActiveModel();
+        return false;
     }
 
     public static void setActiveModel(GeoEntity<?> geoEntity) {
@@ -88,10 +87,9 @@ public class AnimationDebugOverlay {
         Entity entity = geoEntity.getEntity();
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
-            MutableComponent mutableComponentAppend = Component.translatable("message.yes_steve_model.model.debug_animation.true").append(" -> ");
+            MutableComponent message = Component.translatable("message.yes_steve_model.model.debug_animation.true").append(" -> ");
             Component customName = entity.getCustomName();
-            Objects.requireNonNull(entity);
-            localPlayer.sendSystemMessage(mutableComponentAppend.append(Objects.requireNonNullElseGet(customName, entity::getDisplayName)));
+            localPlayer.sendSystemMessage(message.append(Objects.requireNonNullElseGet(customName, entity::getDisplayName)));
         }
     }
 
@@ -109,8 +107,8 @@ public class AnimationDebugOverlay {
         }
     }
 
-    public static void addDebugLine(String str) {
-        DEBUG_LINES.add(0, str);
+    public static void addDebugLine(String line) {
+        DEBUG_LINES.add(0, line);
     }
 
     public static void clearDebugLines() {
@@ -136,23 +134,49 @@ public class AnimationDebugOverlay {
             return;
         }
         int[] currentY = {5};
+        if (WhiteRoundedUi.active()) {
+            int[] watchCount = {0};
+            MOLANG_WATCH.forEachEntry((key, value) -> watchCount[0]++);
+            int totalRows = DEBUG_LINES.size() + watchCount[0];
+            if (totalRows > 0) {
+                int cardW = debugCardWidth(screenWidth);
+                int cardH = totalRows * 11 + 10;
+                WhiteRoundedUi.drawCard(guiGraphics, 6, 4, cardW, cardH, 8.0f, 2, WhiteRoundedUi.frosted(-1), WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+                currentY[0] = 9;
+            }
+        }
         MOLANG_WATCH.forEachEntry((molangKey, molangValue) -> {
             renderDebugOverlay(font, guiGraphics, currentY, molangKey, molangValue, screenWidth, screenHeight);
         });
-        DEBUG_LINES.forEach(str3 -> {
-            IAnimationController controller = geoEntity.getAnimationData().getAnimationControllerByName(str3);
-            renderDebugOverlay(font, guiGraphics, currentY, str3, controller != null ? controller.getCurrentAnimation() : "(N/A)", screenWidth, screenHeight);
+        DEBUG_LINES.forEach(line -> {
+            IAnimationController controller = geoEntity.getAnimationData().getAnimationControllerByName(line);
+            renderDebugOverlay(font, guiGraphics, currentY, line, controller != null ? controller.getCurrentAnimation() : "(N/A)", screenWidth, screenHeight);
         });
     }
 
     public static void renderDebugOverlay(Font font, GuiGraphicsExtractor guiGraphics, int[] currentY, String key, String value, int screenWidth, int screenHeight) {
-        if ((currentY[0] - 5) % 20 == 0) {
-            guiGraphics.fill(2, currentY[0] - 1, screenWidth, currentY[0] + 9, -1068478384);
+        if (WhiteRoundedUi.active()) {
+            int cardW = debugCardWidth(screenWidth);
+            int rowIndex = (currentY[0] - 9) / 11;
+            if ((rowIndex & 1) == 1) {
+                RoundedRect.fill(guiGraphics, 10.0f, currentY[0] - 1, cardW - 8, 10.0f, 3.0f, WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER));
+            }
+            guiGraphics.text(font, key, 14, currentY[0], WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), false);
+            guiGraphics.text(font, value, Math.max(14 + font.width(key) + 12, cardW / 2), currentY[0], WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY), false);
+            currentY[0] += 11;
         } else {
-            guiGraphics.fill(2, currentY[0] - 1, screenWidth, currentY[0] + 9, -1068474288);
+            if ((currentY[0] - 5) % 20 == 0) {
+                guiGraphics.fill(2, currentY[0] - 1, screenWidth, currentY[0] + 9, 0xC0505050);
+            } else {
+                guiGraphics.fill(2, currentY[0] - 1, screenWidth, currentY[0] + 9, 0xC0506050);
+            }
+            guiGraphics.text(font, key, 5, currentY[0], 0xFFFFFFFF);
+            guiGraphics.text(font, value, screenWidth / 2, currentY[0], 0xFFFFFFFF);
+            currentY[0] += 10;
         }
-        guiGraphics.text(font, key, 5, currentY[0], 0xFFFFFFFF);
-        guiGraphics.text(font, value, screenWidth / 2, currentY[0], 0xFFFFFFFF);
-        currentY[0] = currentY[0] + 10;
+    }
+
+    private static int debugCardWidth(int screenWidth) {
+        return Math.min(screenWidth - 12, Math.max(260, screenWidth - 20));
     }
 }
