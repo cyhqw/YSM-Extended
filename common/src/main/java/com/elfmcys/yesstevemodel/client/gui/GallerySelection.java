@@ -51,7 +51,7 @@ final class GallerySelection {
     }
     List<Model> filtered() {
         String query = search.toLowerCase(Locale.ROOT);
-        boolean recursive = current.equals(Branch.ALL) || !query.isEmpty();
+        boolean recursive = current.path().isEmpty() || !query.isEmpty();
         return models.values().stream().filter(model ->
                 current.contains(model.source, model.id)
                         && (recursive || model.id.indexOf('/', current.path.length()) < 0)

@@ -51,15 +51,20 @@ public final class RoundedRect {
     }
 
     public static void shadow(GuiGraphicsExtractor graphics, float x, float y, float width, float height, float radius, int elevation) {
-        if (width <= 0.0F || height <= 0.0F || elevation <= 0) {
+        shadow(graphics, x, y, width, height, radius, elevation, 1.0F);
+    }
+
+    public static void shadow(GuiGraphicsExtractor graphics, float x, float y, float width, float height, float radius, int elevation, float opacity) {
+        if (width <= 0.0F || height <= 0.0F || elevation <= 0 || opacity <= 0.0F) {
             return;
         }
 
         int level = Math.clamp(elevation, 1, 4);
         float spread = level * 1.4F;
         float offsetY = level * 0.9F;
-        int ambient = Math.min(28, 10 + level * 4) << 24;
-        int key = Math.min(44, 14 + level * 6) << 24;
+        float alpha = Math.min(1.0F, opacity);
+        int ambient = Math.round((10 + level * 4) * alpha) << 24;
+        int key = Math.round((14 + level * 6) * alpha) << 24;
         fill(graphics, x - spread * 0.5F, y + offsetY * 0.5F, width + spread, height + spread * 0.6F, radius + spread * 0.5F, ambient, spread + 1.5F);
         fill(graphics, x - 0.5F, y + offsetY, width + 1.0F, height + 0.5F, radius + 0.5F, key, Math.max(1.8F, level * 1.1F));
     }
