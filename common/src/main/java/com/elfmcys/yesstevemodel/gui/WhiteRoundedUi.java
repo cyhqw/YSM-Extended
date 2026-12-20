@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
@@ -156,18 +157,22 @@ public final class WhiteRoundedUi {
     }
 
     public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border) {
+        drawCard(g, x, y, w, h, radius, elevation, fill, border, 1.0F);
+    }
+
+    public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border, float opacity) {
         if (modern()) {
             fill = fill == SURFACE_CARD ? MODERN_SURFACE_CARD : color(fill);
             border = border == SURFACE_CARD ? MODERN_SURFACE_CARD : color(border);
         }
 
         if (elevation > 0) {
-            RoundedRect.shadow(g, x, y, w, h, radius, elevation);
+            RoundedRect.shadow(g, x, y, w, h, radius, elevation, opacity);
         }
 
-        RoundedRect.fill(g, x, y, w, h, radius, fill);
+        RoundedRect.fill(g, x, y, w, h, radius, withAlpha(fill, opacity));
         if (border >>> 24 > 0) {
-            RoundedRect.outline(g, x, y, w, h, radius, 1.0F, border);
+            RoundedRect.outline(g, x, y, w, h, radius, 1.0F, withAlpha(border, opacity));
         }
     }
 
@@ -193,7 +198,7 @@ public final class WhiteRoundedUi {
         }
 
         if (active && primary && highlighted) {
-            RoundedRect.shadow(g, x, y, w, h, h * 0.5F, 1);
+            RoundedRect.shadow(g, x, y, w, h, h * 0.5F, 1, alpha);
         }
 
         RoundedRect.pill(g, x, y, w, h, fill);
@@ -439,7 +444,11 @@ public final class WhiteRoundedUi {
 
         @Override
         protected void updateWidgetNarration(NarrationElementOutput output) {
-            defaultButtonNarrationText(output);
+            output.add(NarratedElementType.TITLE, createNarrationMessage());
+            if (active) {
+                String usage = isFocused() ? "narration.checkbox.usage.focused." : "narration.checkbox.usage.hovered.";
+                output.add(NarratedElementType.USAGE, Component.translatable(usage + (state ? "uncheck" : "check")));
+            }
         }
 
         @Override

@@ -86,7 +86,9 @@ public class FlatColorButton extends Button {
             Font font = Minecraft.getInstance().font;
             int maxWidth = Math.max(1, width - 8);
             if (font.width(label) > maxWidth) {
-                label = font.plainSubstrByWidth(label, Math.max(0, maxWidth - font.width("…"))) + "…";
+                extractScrollingStringOverContents(guiGraphics.textRendererForWidget(this, HoveredTextEffects.NONE),
+                        getMessage().copy().withColor(ink & 0xFFFFFF), 4);
+                return;
             }
             guiGraphics.text(font, label, getX() + (width - font.width(label)) / 2, getY() + (height - 9) / 2 + 1, ink, false);
         }

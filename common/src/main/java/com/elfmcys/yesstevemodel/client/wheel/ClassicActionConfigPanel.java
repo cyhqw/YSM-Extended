@@ -241,7 +241,7 @@ final class ClassicActionConfigPanel {
         boolean whiteRounded = ExpressionWheelSkin.isWhiteRounded();
         if (whiteRounded) {
             WhiteRoundedUi.drawCard(graphics, left, top, layout.width(), layout.height(), 10.0F, 3,
-                    fade(WhiteRoundedUi.frosted(-1), progress), fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), progress));
+                    WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE_CARD), WhiteRoundedUi.OUTLINE, progress);
             graphics.fill(left + 1, bodyTop - 1, right - 1, bodyTop, fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT), progress));
         } else {
             ExpressionWheelSkin.outerPlate(graphics, left, top, right, bottom, fade(ExpressionWheelSkin.edge(), progress));
