@@ -1,16 +1,15 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.Option;
+import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.function.Function;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
-import com.elfmcys.yesstevemodel.gui.Option;
-import com.elfmcys.yesstevemodel.gui.OptionRow;
-
-import java.util.function.Function;
 
 public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
     private final E[] values;
@@ -40,18 +39,24 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
         int cw = controlWidth();
         int ch = controlHeight();
         boolean hover = isMouseOverControl(mouseX, mouseY);
-
-        g.fill(cx, cy, cx + cw, cy + ch, hover || open ? theme.selected() : theme.surface());
-        g.outline(cx, cy, cw, ch, theme.edge());
+        if (theme.isRounded()) {
+            int fill = open ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : WhiteRoundedUi.card());
+            int border = open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+            RoundedRect.fill(g, cx, cy, cw, ch, 4.0F, fill);
+            RoundedRect.outline(g, cx, cy, cw, ch, 4.0F, open ? 1.3F : 1.0F, border);
+        } else {
+            g.fill(cx, cy, cx + cw, cy + ch, hover || open ? theme.selected() : theme.surface());
+            g.outline(cx, cy, cw, ch, theme.edge());
+        }
 
         Component text = valueLabel.apply(option.get());
         g.text(Minecraft.getInstance().font, text, cx + 6, cy + (ch - 8) / 2, theme.ink(), false);
-
         int arrowX = cx + cw - 10;
         int arrowY = cy + ch / 2 - 1;
-        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, theme.muted());
-        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, theme.muted());
-        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, theme.muted());
+        int arrowColor = theme.isRounded() && open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.muted();
+        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, arrowColor);
+        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, arrowColor);
+        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, arrowColor);
     }
 
     @Override
@@ -88,28 +93,48 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
         int listH = visible * 14 + 2;
         int listX = cx;
         int listY = overlayY(scrollDisplay, listH, frame);
+        boolean rounded = theme.isRounded();
         g.nextStratum();
-        g.fill(listX, listY, listX + cw, listY + listH, theme.popup());
-        int first = (int) (listScroll / 14);
-        first = Math.max(0, Math.min(first, Math.max(0, values.length - visible)));
+        if (rounded) {
+            WhiteRoundedUi.drawCard(g, listX, listY, cw, listH, 6.0F, 2, theme.popup(), theme.edge());
+        } else {
+            g.fill(listX, listY, listX + cw, listY + listH, theme.popup());
+        }
+
+        int first = firstVisible(visible);
+        int current = currentIndex();
         for (int i = 0; i < visible; i++) {
             int idx = first + i;
             if (idx >= values.length) break;
             int itemY = listY + 1 + i * 14;
             boolean hover = mouseX >= listX && mouseX < listX + cw && mouseY >= itemY && mouseY < itemY + 14;
-            boolean selected = idx == currentIndex();
-            g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, theme.cell(selected, hover));
-            g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + (14 - 8) / 2, theme.ink(), false);
+            boolean selected = idx == current;
+            if (rounded) {
+                if (selected || hover) {
+                    RoundedRect.fill(g, listX + 2, itemY + 1, cw - 4, 12.0F, 4.0F,
+                            WhiteRoundedUi.color(selected ? WhiteRoundedUi.PRIMARY_CONTAINER : WhiteRoundedUi.SURFACE_HOVER));
+                }
+                g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 7, itemY + 3,
+                        selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink(), false);
+            } else {
+                g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, theme.cell(selected, hover));
+                g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + 3, theme.ink(), false);
+            }
         }
+
         if (values.length > visible) {
-            int trackX = listX + cw - 3;
-            int trackTop = listY + 1;
-            int trackBot = listY + listH - 1;
+            int trackX = listX + cw - 4;
+            int trackTop = listY + 2;
+            int trackBot = listY + listH - 2;
             int trackH = trackBot - trackTop;
             int thumbH = Math.max(8, trackH * visible / values.length);
             int thumbY = trackTop + (int) ((trackH - thumbH) * listScroll / Math.max(1, (values.length - visible) * 14));
-            g.fill(trackX, trackTop, trackX + 2, trackBot, theme.control());
-            g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, theme.muted());
+            if (rounded) {
+                RoundedRect.pill(g, trackX, thumbY, 2.0F, thumbH, theme.edge());
+            } else {
+                g.fill(trackX + 1, trackTop - 1, trackX + 3, trackBot + 1, theme.control());
+                g.fill(trackX + 1, thumbY, trackX + 3, thumbY + thumbH, theme.muted());
+            }
         }
     }
 
@@ -123,8 +148,7 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
         int listX = cx;
         int listY = overlayY(scrollDisplay, listH, frame);
         if (mouseX < listX || mouseX >= listX + cw || mouseY < listY || mouseY >= listY + listH) return false;
-        int first = (int) (listScroll / 14);
-        first = Math.max(0, Math.min(first, Math.max(0, values.length - visible)));
+        int first = firstVisible(visible);
         int slot = (int) ((mouseY - listY - 1) / 14);
         int idx = first + slot;
         if (idx >= 0 && idx < values.length) {
@@ -147,6 +171,11 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
         int max = Math.max(0, (values.length - visible) * 14);
         listScroll = (float) Math.max(0, Math.min(max, listScroll - delta * 14));
         return true;
+    }
+
+    private int firstVisible(int visible) {
+        int first = (int) (listScroll / 14);
+        return Math.max(0, Math.min(first, Math.max(0, values.length - visible)));
     }
 
     private static String prettify(String name) {

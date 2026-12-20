@@ -1,4 +1,9 @@
 {
+  "gui.yes_steve_model.config.ui_style": "Стиль интерфейса",
+  "gui.yes_steve_model.config.ui_style.desc": "Выберите визуальный стиль всех интерфейсов YSM (тёмный по умолчанию, белый скруглённый стиль или современный полупрозрачный стеклянный стиль).",
+  "gui.yes_steve_model.config.ui_style.default": "По умолчанию",
+  "gui.yes_steve_model.config.ui_style.white_rounded": "Белый скруглённый стиль",
+  "gui.yes_steve_model.config.ui_style.modern_translucent": "Современный полупрозрачный стиль",
   "key.category.yes_steve_model.main": "YSM-Extended",
   "gui.yes_steve_model.close": "Закрыть",
   "gui.yes_steve_model.pre_page": "Пред. Стр.",

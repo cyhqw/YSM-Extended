@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.ModelTransferProgress;
 import com.elfmcys.yesstevemodel.client.gui.ModelSyncProgressBar;
 import com.elfmcys.yesstevemodel.client.gui.ModelTransferIndicator;
 import com.elfmcys.yesstevemodel.config.LoadingStateConfig;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -29,17 +30,16 @@ public class ModelSyncStateOverlay implements HudOverlay {
 
     @Override
     public void render(GuiGraphicsExtractor guiGraphics, Font font, float partialTick, int screenWidth, int screenHeight) {
-        int textX;
-        int textY;
-        int barX;
-        int barY;
-
-        if (LoadingStateConfig.DISABLE_LOADING_STATE_SCREEN.get().booleanValue()) {
+        if (LoadingStateConfig.DISABLE_LOADING_STATE_SCREEN.get()) {
             syncProgressBar.reset();
             displayedLoadStarted = 0L;
             return;
         }
 
+        int textX;
+        int textY;
+        int barX;
+        int barY;
         switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
             case TOP_LEFT:
                 textX = 10;
@@ -88,14 +88,18 @@ public class ModelSyncStateOverlay implements HudOverlay {
         SyncState state = ClientModelManager.getSyncStatus().getCurrentState();
         var progress = ClientModelManager.remoteSyncProgress();
         ModelTransferProgress transfer = ClientModelManager.currentTransfer();
+        long visibleNanos = loadingFadeElapsed(transfer == null && (state == SyncState.IDLE || state == SyncState.LOADING));
+        if (WhiteRoundedUi.active()) {
+            renderWhiteRounded(guiGraphics, font, screenWidth, textY, barX, state, progress, transfer, visibleNanos);
+            return;
+        }
+
         if (transfer != null || state == SyncState.SYNCING && progress.totalModels() > 0) {
-            syncProgressBar.render(guiGraphics, barX, barY, BAR_WIDTH, BAR_HEIGHT,
-                    progress, transfer, state == SyncState.IDLE, true);
+            syncProgressBar.render(guiGraphics, barX, barY, BAR_WIDTH, BAR_HEIGHT, progress, transfer, state == SyncState.IDLE, true);
         } else {
             syncProgressBar.reset();
         }
 
-        long visibleNanos = loadingFadeElapsed(transfer == null && (state == SyncState.IDLE || state == SyncState.LOADING));
         if (transfer != null) {
             renderSyncText(font, guiGraphics, Component.translatable("gui.yes_steve_model.sync_hint.title")
                     .append(ModelTransferIndicator.status(transfer).withStyle(ChatFormatting.AQUA)), textX, textY, screenWidth, 0xFFFFFFFF);
@@ -170,14 +174,90 @@ public class ModelSyncStateOverlay implements HudOverlay {
 
     private void renderSyncText(Font font, GuiGraphicsExtractor guiGraphics, Component textComponent, int baseX, int textY,
                                 int screenWidth, int color) {
-        int drawX;
         int textWidth = font.width(textComponent);
-
-        drawX = switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
+        int drawX = switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
             case TOP_LEFT, BOTTOM_LEFT -> baseX;
             case TOP_CENTER, BOTTOM_CENTER -> (screenWidth - textWidth) / 2;
             case TOP_RIGHT, BOTTOM_RIGHT -> baseX - textWidth;
         };
         guiGraphics.text(font, textComponent, drawX, textY, color);
+    }
+
+    private void renderWhiteRounded(GuiGraphicsExtractor guiGraphics, Font font, int screenWidth, int textY, int barX,
+                                    SyncState state, ClientModelManager.RemoteSyncProgress progress, ModelTransferProgress transfer, long visibleNanos) {
+        boolean showSyncBar = transfer != null || state == SyncState.SYNCING && progress.totalModels() > 0;
+        boolean showLoadingBar = visibleNanos > 0L && !showSyncBar;
+        if (!showSyncBar && !showLoadingBar && state == SyncState.IDLE) {
+            syncProgressBar.reset();
+            return;
+        }
+        float opacity = showLoadingBar && state == SyncState.IDLE ? Math.min(1.0f, (float) visibleNanos / LOADING_FADE_NANOS) : 1.0f;
+        if (ARGB.as8BitChannel(opacity) < 4) {
+            return;
+        }
+
+        Component title = Component.translatable("gui.yes_steve_model.sync_hint.title");
+        String subLine = "";
+        Component badge;
+        int badgeColor;
+        if (transfer != null) {
+            badge = ModelTransferIndicator.status(transfer);
+            badgeColor = WhiteRoundedUi.PRIMARY;
+            subLine = font.plainSubstrByWidth(transfer.modelId(), BAR_WIDTH);
+        } else {
+            badge = switch (state) {
+                case WAITING -> Component.translatable("gui.yes_steve_model.sync_hint.waiting");
+                case LOADING, IDLE -> Component.translatable("gui.yes_steve_model.sync_hint.loading");
+                case PREPARING -> Component.translatable("gui.yes_steve_model.sync_hint.preparing");
+                case SYNCING -> progress.syncedModels() == 0
+                        ? Component.translatable("gui.yes_steve_model.sync_hint.syncing")
+                        : Component.literal(progress.syncedModels() + "/" + progress.totalModels());
+            };
+            badgeColor = switch (state) {
+                case WAITING -> WhiteRoundedUi.ACCENT_BLUE;
+                case LOADING, IDLE -> WhiteRoundedUi.WARNING_DARK;
+                case PREPARING -> WhiteRoundedUi.PRIMARY;
+                case SYNCING -> progress.syncedModels() == 0 ? WhiteRoundedUi.DANGER : WhiteRoundedUi.SUCCESS;
+            };
+            if (state == SyncState.PREPARING || state == SyncState.SYNCING) {
+                String detail = ClientModelManager.remoteSyncProgressStatus();
+                if (!detail.isEmpty()) {
+                    subLine = font.plainSubstrByWidth(detail, BAR_WIDTH);
+                }
+            }
+        }
+
+        int line1Width = font.width(title) + font.width(badge);
+        int contentWidth = Math.max(BAR_WIDTH, Math.max(line1Width, font.width(subLine)));
+        int cardWidth = contentWidth + 16;
+        int cardHeight = (subLine.isEmpty() ? 22 : 32) + (!showSyncBar && !showLoadingBar ? 4 : 12);
+        int cardX = switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
+            case TOP_LEFT, BOTTOM_LEFT -> Math.max(6, barX - 4);
+            case TOP_CENTER, BOTTOM_CENTER -> (screenWidth - cardWidth) / 2;
+            case TOP_RIGHT, BOTTOM_RIGHT -> Math.min(screenWidth - cardWidth - 6, barX + BAR_WIDTH - cardWidth + 4);
+        };
+        int cardY = Math.max(6, textY - 5);
+        WhiteRoundedUi.drawCard(guiGraphics, cardX, cardY, cardWidth, cardHeight, 8.0f, 2,
+                WhiteRoundedUi.withAlpha(WhiteRoundedUi.frosted(-1), opacity),
+                WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), opacity));
+
+        int contentX = cardX + 8;
+        int contentY = cardY + 7;
+        guiGraphics.text(font, title, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK), opacity), false);
+        guiGraphics.text(font, badge, contentX + font.width(title), contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(badgeColor), opacity), false);
+        contentY += 11;
+        if (!subLine.isEmpty()) {
+            guiGraphics.text(font, subLine, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), opacity), false);
+            contentY += 10;
+        }
+
+        if (showSyncBar) {
+            syncProgressBar.render(guiGraphics, contentX, contentY + 2, cardWidth - 16, 6, progress, transfer, state == SyncState.IDLE, true);
+        } else {
+            syncProgressBar.reset();
+            if (showLoadingBar) {
+                WhiteRoundedUi.drawIndeterminateBar(guiGraphics, contentX, contentY + 2, cardWidth - 16, 5, TimeUnit.NANOSECONDS.toMillis(visibleNanos), opacity);
+            }
+        }
     }
 }

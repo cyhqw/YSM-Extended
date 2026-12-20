@@ -1,19 +1,15 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.gui.button.FlatColorButton;
-import net.minecraft.ChatFormatting;
-import net.minecraft.network.chat.TextColor;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-
+import net.minecraft.network.chat.TextColor;
 
 public class DownloadScreen extends ModelMenuScreen {
-
     private final PlayerModelScreen parentScreen;
-
     private int guiLeft;
-
     private int guiTop;
 
     public DownloadScreen(PlayerModelScreen modelScreen) {
@@ -33,7 +29,13 @@ public class DownloadScreen extends ModelMenuScreen {
         int mouseX = guiGraphics.mouseX();
         int mouseY = guiGraphics.mouseY();
         float partialTick = guiGraphics.partialTicks();
-        guiGraphics.centeredText(this.font, "Coming Soooooooooooooooooooooooooon™", this.width / 2, (this.height / 2) - 5, 0xFF000000 | TextColor.DARK_RED.getValue());
+        String message = "Coming Soooooooooooooooooooooooooon™";
+        if (WhiteRoundedUi.active()) {
+            WhiteRoundedUi.drawDialogSurface(guiGraphics, this.guiLeft - 6, this.guiTop - 10, 432, 255, 12.0F);
+            guiGraphics.text(this.font, message, (this.width - this.font.width(message)) / 2, this.height / 2 - 5, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY), false);
+        } else {
+            guiGraphics.centeredText(this.font, message, this.width / 2, this.height / 2 - 5, 0xFF000000 | TextColor.DARK_RED.getValue());
+        }
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
     }
 }

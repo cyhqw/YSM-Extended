@@ -15,7 +15,7 @@
     "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
     "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor",
     "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererPreviewMixin",
-    "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
+    "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin", "client.EditBoxTextInsetMixin"
   ],
   "mixins": ["EntityModelStateMixin", "ServerPlayerMixin", "ProjectileEntityMixin", "ServerCommonPacketListenerImplAccessor", "LivingEntitySwingMixin", "SwingStateAccessor"]
 }

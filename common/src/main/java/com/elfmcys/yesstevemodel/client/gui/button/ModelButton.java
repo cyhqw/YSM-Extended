@@ -1,21 +1,12 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import net.minecraft.client.gui.GuiPipeline;
-
-import net.minecraft.client.input.InputWithModifiers;
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
-import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
-import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.animation.AnimationTracker;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.gui.ModelTransferIndicator;
-import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.model.PlayerModelBundle;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
@@ -24,25 +15,28 @@ import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
-import com.elfmcys.yesstevemodel.network.NetworkHandler;
-import com.elfmcys.yesstevemodel.network.message.C2SRequestSwitchModelPacket;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import com.mojang.blaze3d.platform.InputConstants;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
-import net.minecraft.util.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.input.InputWithModifiers;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Util;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -50,47 +44,31 @@ import java.util.List;
 import java.util.Objects;
 
 public class ModelButton extends Button {
-
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
 
     public final boolean isStarred;
-
     private final int backgroundColor;
-
     public final ModelAssembly renderContext;
-
     public final PlayerPreviewEntity modelIdHolder;
-
     private final String modelId;
-
     private final String modelName;
-
     private final String authorName;
-
     private final double animationDuration;
-
     private final boolean disablePreviewRotation;
     private final boolean transferMotion;
-
     private final Component displayName;
-
     private final String targetModelId;
 
     @Nullable
     private IResourceLocatable backgroundTexture;
-
     @Nullable
     private IResourceLocatable foregroundTexture;
-
     @Nullable
     private String cachedLanguage;
-
     @Nullable
     private List<Component> tooltipLines;
-
     @Nullable
     private List<Component> detailedTooltipLines;
-
     private long lastHoverTime;
 
     public ModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity playerPreviewEntity, ModelAssembly textureRegistry) {
@@ -102,8 +80,7 @@ public class ModelButton extends Button {
     }
 
     public ModelButton(int x, int y, boolean isAuthLocked, PlayerPreviewEntity playerPreviewEntity, ModelAssembly textureRegistry, String targetModelId, boolean transferMotion) {
-        super(x, y, 52, 90, createDisplayName(targetModelId, textureRegistry), button -> {
-        }, DEFAULT_NARRATION);
+        super(x, y, 52, 90, createDisplayName(targetModelId, textureRegistry), button -> {}, DEFAULT_NARRATION);
         this.transferMotion = transferMotion;
         this.targetModelId = targetModelId;
         this.backgroundTexture = null;
@@ -112,7 +89,7 @@ public class ModelButton extends Button {
         this.detailedTooltipLines = null;
         this.lastHoverTime = -1L;
         this.isStarred = isAuthLocked;
-        this.backgroundColor = isAuthLocked ? 2130706432 : -12369342;
+        this.backgroundColor = isAuthLocked ? 0x7F000000 : 0xFF434242;
         this.renderContext = textureRegistry;
         this.modelIdHolder = playerPreviewEntity;
         this.disablePreviewRotation = textureRegistry.getModelData().getModelProperties().isDisablePreviewRotation();
@@ -141,56 +118,56 @@ public class ModelButton extends Button {
     }
 
     private static MutableComponent createDisplayName(String targetModelId, ModelAssembly modelAssembly) {
-        Metadata metadata2 = modelAssembly.getModelData().getExtraInfo();
-        if (metadata2 == null || StringUtils.isBlank(metadata2.getName())) {
+        Metadata metadata = modelAssembly.getModelData().getExtraInfo();
+        if (metadata == null || StringUtils.isBlank(metadata.getName())) {
             return Component.literal(FileTypeUtil.getNameWithoutArchiveExtension(targetModelId));
         }
-        return Component.literal(ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "metadata.name", metadata2.getName()));
+        return Component.literal(ModelMetadataPresenter.getLocalizedModelString(modelAssembly, "metadata.name", metadata.getName()));
     }
 
     public Component getMessage() {
-        if (GeneralConfig.SHOW_MODEL_ID_FIRST.get().booleanValue()) {
-            return this.displayName;
-        }
-        return super.getMessage();
+        return GeneralConfig.SHOW_MODEL_ID_FIRST.get() ? this.displayName : super.getMessage();
     }
 
     public void onPress(InputWithModifiers input) {
         if (this.isStarred) return;
-        ClientModelManager.selectModel(this.targetModelId,
-                this.modelIdHolder.isModelReady() ? this.modelIdHolder.getCurrentTextureName() : null);
+        ClientModelManager.selectModel(this.targetModelId, this.modelIdHolder.isModelReady() ? this.modelIdHolder.getCurrentTextureName() : null);
     }
 
     public void extractContents(GuiGraphicsExtractor guiGraphics) {
-        int mouseX = guiGraphics.mouseX();
-        int mouseY = guiGraphics.mouseY();
-        float partialTick = guiGraphics.partialTicks();
-        AnimationTracker c0117x8455a741Mo1262xaffeef43 = this.modelIdHolder.getAnimationStateMachine();
+        AnimationTracker animationTracker = this.modelIdHolder.getAnimationStateMachine();
         if (isHovered()) {
             this.lastHoverTime = Util.getMillis();
-            c0117x8455a741Mo1262xaffeef43.setPreviousAnimation(this.modelId);
+            animationTracker.setPreviousAnimation(this.modelId);
         } else if (Util.getMillis() - this.lastHoverTime < this.animationDuration) {
-            c0117x8455a741Mo1262xaffeef43.setPreviousAnimation(this.modelName);
+            animationTracker.setPreviousAnimation(this.modelName);
         } else {
-            c0117x8455a741Mo1262xaffeef43.setPreviousAnimation("empty");
+            animationTracker.setPreviousAnimation("empty");
         }
         if (isFocused()) {
-            c0117x8455a741Mo1262xaffeef43.setQueuedAnimation(this.authorName);
+            animationTracker.setQueuedAnimation(this.authorName);
         } else {
-            c0117x8455a741Mo1262xaffeef43.setQueuedAnimation("empty");
+            animationTracker.setQueuedAnimation("empty");
         }
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         int x = getX();
         int y = getY();
         int previewHeight = Math.max(1, this.height - 20);
-        guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
+        boolean whiteRounded = WhiteRoundedUi.active();
+        boolean highlighted = !this.isStarred && isHighlighted();
+        if (whiteRounded) {
+            int cardBg = this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH) : (highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD));
+            int cardBorder = highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
+            WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 7.0f, highlighted ? 1 : 0, cardBg, cardBorder);
+        } else {
+            guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
+        }
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
-
             guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
-            drawPending(guiGraphics, font, targetModelId, x, y, width, previewHeight, transferMotion);
+            drawPending(guiGraphics, font, this.targetModelId, x, y, this.width, previewHeight, this.transferMotion);
         } else {
             float previewScale = 30.0f * Math.min(1.0f, Math.min(this.width / 52.0f, previewHeight / 70.0f));
             guiGraphics.enableScissor(x, y, x + this.width, y + previewHeight);
@@ -201,42 +178,50 @@ public class ModelButton extends Button {
         }
         guiGraphics.nextStratum();
         if (this.foregroundTexture != null && this.foregroundTexture.getResourceLocation().isPresent()) {
-
             guiGraphics.blit(GuiPipeline.TEXTURED, this.foregroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
-        drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, 0xFFF3EFE0);
-        if (!this.isStarred && isHighlighted()) {
-            guiGraphics.fillGradient(x, y + 1, x + 1, (y + this.height) - 1, -790560, -790560);
-            guiGraphics.fillGradient(x, y, x + this.width, y + 1, -790560, -790560);
-            guiGraphics.fillGradient((x + this.width) - 1, y + 1, x + this.width, (y + this.height) - 1, -790560, -790560);
-            guiGraphics.fillGradient(x, (y + this.height) - 1, x + this.width, y + this.height, -790560, -790560);
+        boolean hasCustomBackground = this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent();
+        int nameColor = whiteRounded && !hasCustomBackground ? (this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : 0xFFF3EFE0;
+        drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, nameColor);
+        if (highlighted) {
+            if (whiteRounded) {
+                RoundedRect.outline(guiGraphics, x, y, this.width, this.height, 7.0f, 1.5f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            } else {
+                guiGraphics.fillGradient(x, y + 1, x + 1, y + this.height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(x, y, x + this.width, y + 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(x + this.width - 1, y + 1, x + this.width, y + this.height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
+                guiGraphics.fillGradient(x, y + this.height - 1, x + this.width, y + this.height, 0xFFF3EFE0, 0xFFF3EFE0);
+            }
         }
         if (this.isStarred) {
-            guiGraphics.fillGradient(x, y, x + this.width, y + this.height, -1625152990, -1625152990);
+            if (whiteRounded) {
+                RoundedRect.fill(guiGraphics, x, y, this.width, this.height, 7.0f, WhiteRoundedUi.color(0x80F1F3F4));
+            } else {
+                guiGraphics.fillGradient(x, y, x + this.width, y + this.height, 0x9F222222, 0x9F222222);
+            }
         }
         if (minecraft.player != null) {
             StarModelsCapability.get(minecraft.player).ifPresent(cap -> {
                 if (cap.containsModel(this.targetModelId)) {
-                    guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, (x + this.width) - 14, y, 16.0f, 0.0f, 16, 16, 256, 256);
+                    guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, x + this.width - 14, y, 16.0f, 0.0f, 16, 16, 256, 256);
                 }
             });
         }
     }
 
-    public static void drawDisplayName(GuiGraphicsExtractor guiGraphics, Font font, Component displayName,
-                                       int x, int y, int width, int height, int color) {
+    public static void drawDisplayName(GuiGraphicsExtractor guiGraphics, Font font, Component displayName, int x, int y, int width, int height, int color) {
+        boolean shadow = !WhiteRoundedUi.active();
         List<FormattedCharSequence> lines = font.split(displayName, Math.max(1, width - 7));
         if (lines.size() > 1) {
-            guiGraphics.centeredText(font, lines.get(0), x + width / 2, y + height - 19, color);
-            guiGraphics.centeredText(font, lines.get(1), x + width / 2, y + height - 10, color);
+            guiGraphics.text(font, lines.get(0), x + (width - font.width(lines.get(0))) / 2, y + height - 19, color, shadow);
+            guiGraphics.text(font, lines.get(1), x + (width - font.width(lines.get(1))) / 2, y + height - 10, color, shadow);
         } else {
-            guiGraphics.centeredText(font, displayName, x + width / 2, y + height - 15, color);
+            guiGraphics.text(font, displayName, x + (width - font.width(displayName)) / 2, y + height - 15, color, shadow);
         }
     }
 
-    public static void drawPending(GuiGraphicsExtractor graphics, Font font, String id, int x, int y,
-                                   int width, int height, boolean motion) {
-        var state = ClientModelManager.modelState(id);
+    public static void drawPending(GuiGraphicsExtractor graphics, Font font, String id, int x, int y, int width, int height, boolean motion) {
+        ModelCatalogEntry.State state = ClientModelManager.modelState(id);
         if (ClientModelManager.isRemoteModelMissingCache(id)) {
             ModelTransferIndicator.draw(graphics, font, x, y, width, height, ClientModelManager.modelTransfer(id), motion);
         } else if (state == ModelCatalogEntry.State.QUEUED || state == ModelCatalogEntry.State.LOADING) {
@@ -245,22 +230,30 @@ public class ModelButton extends Button {
             Component label = Component.translatable(state == ModelCatalogEntry.State.FAILED
                     ? "gui.yes_steve_model.config.model_blacklist.unavailable"
                     : "gui.yes_steve_model.preview.not_loaded");
-            graphics.centeredText(font, font.plainSubstrByWidth(label.getString(), Math.max(1, width - 4)),
-                    x + width / 2, y + (height - font.lineHeight) / 2, 0xFFB2C0C7);
+            String text = font.plainSubstrByWidth(label.getString(), Math.max(1, width - 4));
+            boolean whiteRounded = WhiteRoundedUi.active();
+            int color = whiteRounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFB2C0C7;
+            graphics.text(font, text, x + (width - font.width(text)) / 2, y + (height - 9) / 2, color, !whiteRounded);
         }
     }
 
     public static void drawLoading(GuiGraphicsExtractor guiGraphics, float centerX, float centerY, float radius) {
         Font font = Minecraft.getInstance().font;
-        Component label = Component.literal("YSME");
+        String letters = "YSME";
+        Component label = Component.literal(letters);
         int labelWidth = font.width(label);
         int labelX = Math.round(centerX - labelWidth / 2.0f);
-        int labelY = Math.round(centerY - font.lineHeight / 2.0f);
-
-        float time = (System.nanoTime() % 1_600_000_000L) / 1.6E9f;
+        int labelY = Math.round(centerY - 9.0f / 2.0f);
+        float time = (float)(System.nanoTime() % 1_600_000_000L) / 1.6E9f;
         float sweepCenter = time * (labelWidth + 10.0f) - 5.0f;
         int cursorX = labelX;
-        String letters = "YSME";
+        boolean whiteRounded = WhiteRoundedUi.active();
+        int[] accentColors = {
+                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_BLUE),
+                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_RED),
+                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_YELLOW),
+                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_GREEN)
+        };
         for (int index = 0; index < letters.length(); index++) {
             String letter = letters.substring(index, index + 1);
             Component styledLetter = Component.literal(letter);
@@ -268,7 +261,8 @@ public class ModelButton extends Button {
             float distance = Math.abs(cursorX + letterWidth / 2.0f - labelX - sweepCenter);
             float reflection = Math.max(0.0f, 1.0f - distance / 3.5f);
             int alpha = Mth.lerpInt(reflection, 0xB0, 0xFF);
-            int color = (alpha << 24) | 0xFFFFFF;
+            int rgb = whiteRounded ? accentColors[index % accentColors.length] & 0xFFFFFF : 0xFFFFFF;
+            int color = alpha << 24 | rgb;
             guiGraphics.text(font, styledLetter, cursorX, labelY, color, false);
             cursorX += letterWidth;
         }

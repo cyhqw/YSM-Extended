@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
@@ -10,22 +8,23 @@ import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.network.NetworkHandler;
-import com.elfmcys.yesstevemodel.network.message.C2SRequestSwitchModelPacket;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.network.chat.Component;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
-
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.elfmcys.yesstevemodel.network.NetworkHandler;
+import com.elfmcys.yesstevemodel.network.message.C2SRequestSwitchModelPacket;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 
 public final class TextureGrid extends OptionRow<Object> {
     private static final int TEX_BTN_W = 54;
     private static final int TEX_BTN_H = 102;
     private static final int TEX_GAP = 4;
-
     private final ModernPlayerTextureScreen owner;
     private final List<String> textureNames;
     private final PlayerPreviewEntity[] holders;
@@ -57,7 +56,7 @@ public final class TextureGrid extends OptionRow<Object> {
     @Override
     public void setWidth(int w) {
         super.setWidth(w);
-        this.height = rows() * (TEX_BTN_H + TEX_GAP) - TEX_GAP;
+        height = rows() * (TEX_BTN_H + TEX_GAP) - TEX_GAP;
     }
 
     @Override
@@ -83,14 +82,24 @@ public final class TextureGrid extends OptionRow<Object> {
         String currentTex = currentTextureName();
         boolean selected = name.equals(currentTex);
         boolean hover = mx >= x && mx < x + TEX_BTN_W && my >= y && my < y + TEX_BTN_H;
-        g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, theme.cell(selected, hover));
+        if (theme.isRounded()) {
+            int bg = selected ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : theme.cell());
+            int border = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG) : theme.softEdge());
+            WhiteRoundedUi.drawCard(g, x, y, TEX_BTN_W, TEX_BTN_H, 8.0F, !hover && !selected ? 0 : 1, bg, border);
+        } else {
+            g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, theme.cell(selected, hover));
+        }
+
         renderHolderPreview(g, x, y, holder, pt);
         g.nextStratum();
         Component label = Component.literal(ModelMetadataPresenter.getLocalizedModelString(owner.renderContext, "files.player.texture.%s".formatted(name), name));
         int textY = y + TEX_BTN_H - 12;
         int tw = Minecraft.getInstance().font.width(label);
-        g.text(Minecraft.getInstance().font, label, x + (TEX_BTN_W - tw) / 2, textY, theme.ink(), false);
-        if (selected || hover) {
+        g.text(Minecraft.getInstance().font, label, x + (TEX_BTN_W - tw) / 2, textY,
+                theme.isRounded() && selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink(), false);
+        if (theme.isRounded()) {
+            if (selected) RoundedRect.outline(g, x, y, TEX_BTN_W, TEX_BTN_H, 8.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+        } else if (selected || hover) {
             int border = selected ? theme.accent() : theme.muted();
             g.fill(x, y, x + TEX_BTN_W, y + 1, border);
             g.fill(x, y + TEX_BTN_H - 1, x + TEX_BTN_W, y + TEX_BTN_H, border);

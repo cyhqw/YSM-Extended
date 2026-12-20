@@ -4,20 +4,18 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelSettings;
 import com.elfmcys.yesstevemodel.client.gui.ISpecialWidget;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
+import java.text.DecimalFormat;
+import java.util.function.DoubleConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 
-import java.text.DecimalFormat;
-import java.util.function.DoubleConsumer;
-
 public class AnimationSlider extends RangedSliderWidget implements ISpecialWidget {
-
     private static final Identifier ROULETTE_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/roulette.png");
-
     private static final DecimalFormat DECIMAL_FORMAT = new DecimalFormat("#.##");
 
     private final DoubleConsumer changed;
@@ -37,7 +35,10 @@ public class AnimationSlider extends RangedSliderWidget implements ISpecialWidge
         this.changed = changed;
     }
 
-    @Override protected void applyValue() { changed.accept(getValue()); }
+    @Override
+    protected void applyValue() {
+        changed.accept(getValue());
+    }
 
     @Override
     public String getValueString() {
@@ -46,22 +47,30 @@ public class AnimationSlider extends RangedSliderWidget implements ISpecialWidge
 
     @Override
     public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics) {
-        int mouseX = guiGraphics.mouseX();
-        int mouseY = guiGraphics.mouseY();
-        float partialTick = guiGraphics.partialTicks();
         Minecraft minecraft = Minecraft.getInstance();
-        blitWithBorder(guiGraphics, ROULETTE_TEXTURE, getX(), getY(), 0, getTextureY() + 24, this.width, this.height, 200, 15, 2, 3, 2, 2);
-        int handleX = getX() + (int) (this.value * (this.width - 8));
-        blitWithBorder(guiGraphics, ROULETTE_TEXTURE, handleX, getY(), 0, getHandleTextureY() + 24, 8, this.height, 200, 15, 2, 3, 2, 2);
-
-        int color = 16777215 | (Mth.ceil(this.alpha * 255.0f) << 24);
         if (displayedMessage != getMessage() || displayedWidth != width) {
-            displayedMessage = getMessage(); displayedWidth = width; displayText = displayedMessage.getString();
+            displayedMessage = getMessage();
+            displayedWidth = width;
+            displayText = displayedMessage.getString();
             if (minecraft.font.width(displayText) > width - 8) {
                 String end = "… " + getValueString();
                 displayText = minecraft.font.plainSubstrByWidth(prefix.getString(), Math.max(0, width - 8 - minecraft.font.width(end))) + end;
             }
         }
-        guiGraphics.centeredText(minecraft.font, displayText, getX() + this.width / 2, getY() + (this.height - 8) / 2, color);
+
+        if (WhiteRoundedUi.active()) {
+            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 5.0F, 0,
+                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.SURFACE_CARD,
+                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
+            WhiteRoundedUi.drawSlider(guiGraphics, getX() + 6, getX() + width - 6, getY() + height - 3, value, isHighlighted(), active, alpha);
+            guiGraphics.text(minecraft.font, displayText, getX() + (width - minecraft.font.width(displayText)) / 2, getY() + 1,
+                    WhiteRoundedUi.withAlpha(active ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED), alpha), false);
+        } else {
+            blitWithBorder(guiGraphics, ROULETTE_TEXTURE, getX(), getY(), 0, getTextureY() + 24, width, height, 200, 15, 2, 3, 2, 2);
+            int handleX = getX() + (int) (value * (width - 8));
+            blitWithBorder(guiGraphics, ROULETTE_TEXTURE, handleX, getY(), 0, getHandleTextureY() + 24, 8, height, 200, 15, 2, 3, 2, 2);
+            int color = 0xFFFFFF | Mth.ceil(alpha * 255.0F) << 24;
+            guiGraphics.centeredText(minecraft.font, displayText, getX() + width / 2, getY() + (height - 8) / 2, color);
+        }
     }
 }

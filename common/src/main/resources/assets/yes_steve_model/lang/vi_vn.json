@@ -1,4 +1,9 @@
 {
+  "gui.yes_steve_model.config.ui_style": "Kiểu giao diện",
+  "gui.yes_steve_model.config.ui_style.desc": "Chọn phong cách hiển thị cho toàn bộ giao diện YSM (tối mặc định, phong cách trắng bo góc hoặc phong cách kính trong suốt hiện đại).",
+  "gui.yes_steve_model.config.ui_style.default": "Mặc định",
+  "gui.yes_steve_model.config.ui_style.white_rounded": "Phong cách Trắng Bo góc",
+  "gui.yes_steve_model.config.ui_style.modern_translucent": "Phong cách trong suốt hiện đại",
   "gui.yes_steve_model.close": "Đóng",
   "gui.yes_steve_model.pre_page": "Trang trước",
   "gui.yes_steve_model.next_page": "Trang sau",

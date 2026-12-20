@@ -2,6 +2,8 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.ClientModelManager.RemoteSyncProgress;
 import com.elfmcys.yesstevemodel.client.ModelTransferProgress;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import org.jetbrains.annotations.Nullable;
 
@@ -10,10 +12,10 @@ public final class ModelSyncProgressBar {
     private static final int GLOBAL_FILL = 0xFF0878FF;
     private static final int MODEL_FILL = 0xFF63F2FF;
     private static final int MODEL_EDGE = 0xFFD9FDFF;
-
     private float globalProgress;
     private float modelProgress;
-    private @Nullable String modelId;
+    @Nullable
+    private String modelId;
     private long lastFrameNanos;
     private long session;
 
@@ -39,14 +41,25 @@ public final class ModelSyncProgressBar {
 
         int globalWidth = (int) (width * globalProgress);
         int modelWidth = (int) (globalWidth * modelProgress);
-        graphics.fill(x, y, x + width, y + height, TRACK);
-        if (globalWidth > 0) graphics.fill(x, y, x + globalWidth, y + height, GLOBAL_FILL);
-        // Leave the lower edge visible when the model catches up to the global fill.
-        if (modelWidth > 0) {
-            int modelBottom = y + height - Math.max(1, height / 4);
-            graphics.fill(x, y, x + modelWidth, modelBottom, MODEL_FILL);
-            // Bright leading edge gives the fill a neon, sci-fi finish.
-            graphics.fill(x + modelWidth - 1, y, x + modelWidth, modelBottom, MODEL_EDGE);
+        if (WhiteRoundedUi.active()) {
+            float radius = Math.min(height, width) * 0.5f;
+            RoundedRect.fill(graphics, x, y, width, height, radius, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER));
+            if (globalWidth > 0) {
+                RoundedRect.fill(graphics, x, y, globalWidth, height, radius, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            }
+            if (modelWidth > 0) {
+                int modelHeight = Math.max(1, height - Math.max(1, height / 4));
+                RoundedRect.fill(graphics, x, y, modelWidth, modelHeight, modelHeight * 0.5f, WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_GREEN));
+            }
+        } else {
+            graphics.fill(x, y, x + width, y + height, TRACK);
+            if (globalWidth > 0) graphics.fill(x, y, x + globalWidth, y + height, GLOBAL_FILL);
+            // Leave the lower edge visible when the model catches up to the global fill.
+            if (modelWidth > 0) {
+                int modelBottom = y + height - Math.max(1, height / 4);
+                graphics.fill(x, y, x + modelWidth, modelBottom, MODEL_FILL);
+                graphics.fill(x + modelWidth - 1, y, x + modelWidth, modelBottom, MODEL_EDGE);
+            }
         }
     }
 

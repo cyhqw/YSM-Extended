@@ -1,36 +1,33 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
+import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.EditBox;
-import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
 import com.elfmcys.yesstevemodel.gui.components.TextureGrid;
 import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
 import com.elfmcys.yesstevemodel.gui.components.groups.CategoryGroup;
 import com.elfmcys.yesstevemodel.gui.components.groups.TextureGroup;
-
+import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.platform.InputConstants;
+import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
 
 public class ModernPlayerTextureScreen extends OptionScreen {
-
     private static final List<String> CATEGORY_ORDER = List.of("_textures", "main", "extra", "arm", "fp_arm", "tac", "carryon", "parcool", "swem", "slashblade", "tlm", "immersive_melodies", "irons_spell_books", "arrow");
 
     public final ModelAssembly renderContext;
@@ -142,17 +139,25 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         int searchW = Math.clamp(panelRight - panelLeft - 3 * 18 - 2 * 2 - 200, 80, 140);
         int searchX = panelRight - 2 - searchW;
         String oldQuery = searchBox != null ? searchBox.getValue() : "";
-        searchBox = new EditBox(this.font, searchX, panelTop, searchW, 18, previewText("search")) {
+        searchBox = new WhiteRoundedUi.RoundedEditBox(this.font, searchX, panelTop, searchW, 18, previewText("search")) {
             @Override public boolean isBordered() { return false; }
-            @Override public int getInnerWidth() { return getWidth() - 8; }
+
+            @Override public int textInsetLeft() { return theme.isRounded() ? 6 : 0; }
+            @Override public int textInsetTop() { return theme.isRounded() ? Math.max(0, (getHeight() - 9) / 2) : 0; }
+            @Override public int getInnerWidth() { return getWidth() - (theme.isRounded() ? 12 : 8); }
 
             @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-        int mouseX = graphics.mouseX();
-        int mouseY = graphics.mouseY();
-        float partialTick = graphics.partialTicks();
-                graphics.fill(getX(), getY(), getRight(), getBottom(), theme.control());
-                graphics.outline(getX(), getY(), getWidth(), getHeight(), isFocused() ? theme.accent() : theme.edge());
-                super.extractWidgetRenderState(graphics);
+                if (theme.isRounded()) {
+                    float r = getHeight() * 0.5f;
+                    boolean focused = isFocused();
+                    RoundedRect.fill(graphics, getX(), getY(), getWidth(), getHeight(), r, focused ? WhiteRoundedUi.card() : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER));
+                    RoundedRect.outline(graphics, getX(), getY(), getWidth(), getHeight(), r, focused ? 1.4f : 1.0f, focused ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+                    super.extractWidgetRenderState(graphics);
+                } else {
+                    graphics.fill(getX(), getY(), getRight(), getBottom(), theme.control());
+                    graphics.outline(getX(), getY(), getWidth(), getHeight(), isFocused() ? theme.accent() : theme.edge());
+                    super.extractWidgetRenderState(graphics);
+                }
             }
         };
         searchBox.setTextShadow(false);
@@ -226,7 +231,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop, 8.0f, 0, theme.cell(), theme.softEdge());
+        } else {
+            g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
+        }
         renderPreview(g, partialTick);
         if (activeRows.isEmpty()) g.text(font, previewText("empty"), rowAreaLeft + 4, rowAreaTop + 5, theme.muted(), false);
     }

@@ -1,10 +1,11 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
+import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
-import com.elfmcys.yesstevemodel.gui.OptionRow;
 
 public final class HeaderRow extends OptionRow<Object> {
     private final String text;
@@ -16,11 +17,16 @@ public final class HeaderRow extends OptionRow<Object> {
 
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX();
-        int mouseY = g.mouseY();
-        float partialTick = g.partialTicks();
-        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
-        g.text(Minecraft.getInstance().font, Component.literal(text).withStyle(ChatFormatting.BOLD), getX() + 8, getY() + (height - 8) / 2, theme.ink(), false);
+        int fill = theme.isRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : theme.cell();
+        int ink = theme.isRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink();
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0F, 0, fill, theme.softEdge());
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, fill);
+        }
+
+        g.text(Minecraft.getInstance().font, Component.literal(text).withStyle(ChatFormatting.BOLD), getX() + 8,
+                getY() + (height - 8) / 2, ink, false);
     }
 
     @Override

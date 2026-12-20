@@ -1,11 +1,13 @@
 package com.elfmcys.yesstevemodel.client.wheel;
 
 import com.elfmcys.yesstevemodel.gpu.Pie;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 final class WheelSlotButton extends Button {
     private final WheelLayout wheel;
@@ -39,17 +41,28 @@ final class WheelSlotButton extends Button {
     @Override protected void extractContents(GuiGraphicsExtractor graphics) {
         int mouseX = graphics.mouseX();
         int mouseY = graphics.mouseY();
-        float partial = graphics.partialTicks();
         isHovered = isMouseOver(mouseX, mouseY);
         boolean focus = isHighlighted();
-        int fill = selected ? ExpressionWheelSkin.SELECTED : focus ? 0xFF393939 : ExpressionWheelSkin.CELL;
-        int rim = selected || focus ? ExpressionWheelSkin.ACCENT : ExpressionWheelSkin.EDGE;
+        boolean whiteRounded = ExpressionWheelSkin.isWhiteRounded();
+        int fill;
+        if (whiteRounded) {
+            fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER)
+                    : focus ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.card();
+        } else {
+            fill = selected ? ExpressionWheelSkin.selected() : focus ? 0xFF393939 : ExpressionWheelSkin.cell();
+        }
+        int rim = selected || focus ? ExpressionWheelSkin.accent() : ExpressionWheelSkin.edge();
         float start = (float)(index * WheelLayout.ANGLE + .02), end = (float)((index + 1) * WheelLayout.ANGLE - .02);
         Pie.draw(graphics, wheel.x(), wheel.y(), wheel.hubRadius() + 1, wheel.radius(), start, end, fill);
         Pie.draw(graphics, wheel.x(), wheel.y(), wheel.radius() - (selected || focus ? 2.5f : 1), wheel.radius(), start, end, rim);
         int centerX = getX() + 8, centerY = getY() + 8;
         boolean showName = wheel.radius() >= 62 && !empty && !label.lines().isEmpty();
-        graphics.centeredText(font, number, centerX, centerY - font.lineHeight / 2 - (showName ? 5 : 0), selected || focus ? ExpressionWheelSkin.ACCENT : ExpressionWheelSkin.MUTED);
-        if (showName) graphics.centeredText(font, label.lines().getFirst(), centerX, centerY + 1, ExpressionWheelSkin.INK);
+        int numberColor = selected || focus ? ExpressionWheelSkin.accent() : ExpressionWheelSkin.muted();
+        graphics.text(font, number, centerX - font.width(number) / 2, centerY - 9 / 2 - (showName ? 5 : 0), numberColor, !whiteRounded);
+        if (showName) {
+            FormattedCharSequence line = label.lines().getFirst();
+            int labelColor = whiteRounded && selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : ExpressionWheelSkin.ink();
+            graphics.text(font, line, centerX - font.width(line) / 2, centerY + 1, labelColor, !whiteRounded);
+        }
     }
 }

@@ -1,10 +1,10 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 
 public class BooleanOptionRow extends OptionRow<Boolean> {
     public BooleanOptionRow(int x, int y, int width, int height, Option<Boolean> option) {
@@ -12,17 +12,21 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
     }
 
     @Override
-    protected int controlWidth() { return 24; }
+    protected int controlWidth() { return theme.isRounded() ? 28 : 24; }
 
     @Override
     protected void renderControl(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         boolean value = option.get();
         boolean highlight = isMouseOverControl(mouseX, mouseY) || isFocused();
-        int left = controlX(), top = getY() + (height - 12) / 2, right = left + controlWidth();
-        g.fill(left, top, right, top + 12, value ? theme.primary() : theme.toolbar());
-        g.outline(left, top, controlWidth(), 12, highlight ? theme.accent() : value ? theme.primary() : theme.edge());
-        int thumb = value ? right - 10 : left + 2;
-        g.fill(thumb, top + 2, thumb + 8, top + 10, value ? theme.onPrimary() : theme.muted());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawSwitch(g, controlX(), getY() + (height - 14) / 2, controlWidth(), 14, value, highlight, active, alpha);
+        } else {
+            int left = controlX(), top = getY() + (height - 12) / 2, right = left + controlWidth();
+            g.fill(left, top, right, top + 12, value ? theme.primary() : theme.toolbar());
+            g.outline(left, top, controlWidth(), 12, highlight ? theme.accent() : value ? theme.primary() : theme.edge());
+            int thumb = value ? right - 10 : left + 2;
+            g.fill(thumb, top + 2, thumb + 8, top + 10, value ? theme.onPrimary() : theme.muted());
+        }
     }
 
     @Override
