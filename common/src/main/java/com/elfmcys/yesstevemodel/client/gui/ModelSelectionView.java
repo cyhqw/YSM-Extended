@@ -11,6 +11,7 @@ import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
 import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
 import com.elfmcys.yesstevemodel.config.ServerConfig;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
@@ -28,7 +29,6 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.sounds.SoundEvents;
 import org.apache.commons.lang3.StringUtils;
-import org.lwjgl.glfw.GLFW;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -56,6 +56,8 @@ final class ModelSelectionView {
     private SearchSuggestions suggestions;
     private IconButton parentButton;
     private IconButton authorizationButton;
+    private IconButton allModelsButton;
+    private IconButton starModelsButton;
     private ModelListQuery.Catalog catalog;
     private boolean metadataStale;
     private List<ModelListQuery.Entry> matches = List.of();
@@ -80,9 +82,9 @@ final class ModelSelectionView {
         }
         String value = search == null ? "" : search.getValue();
         boolean focused = search != null && search.isFocused();
-        search = new EditBox(font, uiX("search"), uiY("search"), uiWidth("search"), uiHeight("search"), Component.literal("YSM Search Box"));
+        search = WhiteRoundedUi.createSearchBox(font, uiX("search"), uiY("search"), uiWidth("search"), uiHeight("search"), Component.literal("YSM Search Box"), true);
         search.setValue(value);
-        search.setTextColor(0xFFF3EFE0);
+        if (!WhiteRoundedUi.active()) search.setTextColor(0xFFF3EFE0);
         search.setFocused(focused);
         search.moveCursorToEnd(false);
         owner.addGalleryInput(search);
@@ -91,9 +93,12 @@ final class ModelSelectionView {
         controls.clear();
         parentButton = icon("up", 0, 32, this::navigateUp);
         parentButton.setTooltipText("gui.back");
-        icon("allModels", 32, 0, () -> changeCategory(Category.ALL)).setTooltipText("gui.yes_steve_model.all_models");
+        allModelsButton = icon("allModels", 32, 0, () -> changeCategory(Category.ALL));
+        allModelsButton.setTooltipText("gui.yes_steve_model.all_models");
         authorizationButton = icon("auth", 48, 0, () -> changeCategory(Category.AUTH));
-        icon("star", 0, 0, () -> changeCategory(Category.STAR)).setTooltipText("gui.yes_steve_model.star_models");
+        starModelsButton = icon("star", 0, 0, () -> changeCategory(Category.STAR));
+        starModelsButton.setTooltipText("gui.yes_steve_model.star_models");
+        updateCategorySelection();
         icon("settings", 16, 16, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
         icon("folder", 80, 0, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
         pageButton("previous", "gui.yes_steve_model.pre_page", -1);
@@ -176,8 +181,8 @@ final class ModelSelectionView {
         var grid = layout.grid();
         page = ModelListQuery.page(matches, requestedPage, grid.pageSize());
         setRequestedPage(page.index());
-        parentButton.visible = canNavigateUp();
-        parentButton.active = parentButton.visible;
+        parentButton.setVisible(canNavigateUp());
+        parentButton.active = parentButton.isVisible();
         cards.show(grid, page.entries(), registerAll);
     }
 
@@ -198,7 +203,15 @@ final class ModelSelectionView {
     private void changeCategory(Category next) {
         if (category == next) return;
         category = next;
+        updateCategorySelection();
         refreshPage(0);
+    }
+
+    private void updateCategorySelection() {
+        boolean rounded = WhiteRoundedUi.active();
+        if (allModelsButton != null) allModelsButton.setSelected(rounded && category == Category.ALL);
+        if (authorizationButton != null) authorizationButton.setSelected(rounded && category == Category.AUTH);
+        if (starModelsButton != null) starModelsButton.setSelected(rounded && category == Category.STAR);
     }
 
     void onFavoritesChanged() {
@@ -216,6 +229,7 @@ final class ModelSelectionView {
 
     private void openPack(String path) {
         category = Category.ALL;
+        updateCategorySelection();
         currentPath = path;
         clearSearch();
         refreshPage(0);
@@ -239,7 +253,7 @@ final class ModelSelectionView {
     }
 
     boolean clickControls(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             if (suggestions.mouseClicked(event.x(), event.y())) {
                 applySuggestion();
                 return true;
@@ -258,7 +272,7 @@ final class ModelSelectionView {
     }
 
     boolean clickBackground(MouseButtonEvent event) {
-        if (event.button() != GLFW.GLFW_MOUSE_BUTTON_RIGHT || !canNavigateUp()) return false;
+        if (event.button() != InputConstants.MOUSE_BUTTON_RIGHT || !canNavigateUp()) return false;
         playClick();
         navigateUp();
         return true;
@@ -276,12 +290,11 @@ final class ModelSelectionView {
             owner.onClose();
             return true;
         }
-        int keyCode = event.key();
-        if (keyCode == InputConstants.KEY_F && event.hasControlDownWithQuirk()) {
+        if (event.shortcutKey() == InputConstants.KEYCODE_F && event.hasControlDownWithQuirk()) {
             toggleSearchFocus();
             return true;
         }
-        if (search.isFocused() && suggestions.keyPressed(keyCode)) {
+        if (search.isFocused() && suggestions.keyPressed(event)) {
             applySuggestion();
             return true;
         }
@@ -324,7 +337,7 @@ final class ModelSelectionView {
     }
 
     private static void playClick() {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f));
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
     }
 
     boolean isOccluding(int mouseX, int mouseY) {
@@ -345,29 +358,30 @@ final class ModelSelectionView {
     }
 
     void renderControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
+        boolean rounded = WhiteRoundedUi.active();
         int separatorX = uiX("separator"), separatorY = uiY("separator");
-        guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), style.color("text"));
-        search.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+        guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
+        search.extractRenderState(guiGraphics);
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), uiX("search") + 4, uiY("search") + 4, style.color("muted"));
+            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), uiX("search") + (rounded ? 6 : 4), uiY("search") + 4, style.color("muted"), !rounded);
         }
         String pageNumber = String.format("%d/%d", page.index() + 1, page.maxPage() + 1);
         int pageX = uiX("pageNumber") + (uiWidth("pageNumber") - font.width(pageNumber)) / 2;
-        guiGraphics.text(font, pageNumber, pageX, uiY("pageNumber"), 0xFFF3EFE0);
+        guiGraphics.text(font, pageNumber, pageX, uiY("pageNumber"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFF3EFE0, !rounded);
         renderBreadcrumb(guiGraphics, mouseX, mouseY);
         renderSyncStatus(guiGraphics);
         for (AbstractWidget widget : controls) {
-            if (!widget.visible) continue;
-            widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
+            if (!widget.isVisible()) continue;
+            widget.extractRenderState(guiGraphics);
             if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, owner, mouseX, mouseY);
         }
         if (switching) return;
         cards.renderTooltips(guiGraphics, mouseX, mouseY);
         suggestions.extractRenderState(guiGraphics);
         if (search.isHovered() && !suggestions.isVisible()) {
-            MutableComponent mutableComponentWithStyle = Component.translatable("gui.yes_steve_model.search.tip").withStyle(ChatFormatting.GRAY);
+            MutableComponent tip = Component.translatable("gui.yes_steve_model.search.tip").withStyle(ChatFormatting.GRAY);
             guiGraphics.nextStratum();
-            guiGraphics.setTooltipForNextFrame(this.font, this.font.split(mutableComponentWithStyle, 320), mouseX, mouseY);
+            guiGraphics.setTooltipForNextFrame(this.font, this.font.split(tip, 320), mouseX, mouseY);
         }
     }
 
@@ -396,15 +410,30 @@ final class ModelSelectionView {
 
     private void renderBreadcrumb(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
         List<BreadcrumbSegment> segments = buildBreadcrumb();
+        if (segments.isEmpty()) return;
+        boolean rounded = WhiteRoundedUi.active();
+        if (rounded) {
+            BreadcrumbSegment first = segments.getFirst();
+            BreadcrumbSegment last = segments.getLast();
+            int pillL = first.x - 5;
+            int pillT = first.y - 3;
+            int pillW = last.x + last.width - first.x + 10;
+            WhiteRoundedUi.drawCard(guiGraphics, pillL, pillT, pillW, 14, 7.0F, 1, WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE_CARD), WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+        }
         for (int i = 0; i < segments.size(); i++) {
             BreadcrumbSegment segment = segments.get(i);
-            boolean hovered = segment.isClickable(currentPath) && segment.contains(mouseX, mouseY);
-            guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 16777120 : 15986656);
-            if (hovered) {
-                guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, 0xFFFFFF60);
+            boolean clickable = segment.isClickable(currentPath);
+            boolean hovered = clickable && segment.contains(mouseX, mouseY);
+            if (rounded) {
+                int color = hovered ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(clickable ? WhiteRoundedUi.INK_SECONDARY : WhiteRoundedUi.INK);
+                guiGraphics.text(this.font, segment.label, segment.x, segment.y, color, false);
+                if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            } else {
+                guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 0x00FFFFA0 : 0x00F3EFE0);
+                if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, 0xFFFFFF60);
             }
             if (i > 0 && i < segments.size() - 1) {
-                guiGraphics.text(this.font, "/", segment.x + segment.width + this.font.width(" "), segment.y, 0xFF777777);
+                guiGraphics.text(this.font, "/", segment.x + segment.width + this.font.width(" "), segment.y, rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED) : 0xFF777777, !rounded);
             }
         }
     }
@@ -419,6 +448,48 @@ final class ModelSelectionView {
             }
         }
         return false;
+    }
+
+    private void renderSyncStatus(GuiGraphicsExtractor guiGraphics) {
+        boolean rounded = WhiteRoundedUi.active();
+        var transfer = ClientModelManager.currentTransfer();
+        var state = ClientModelManager.getSyncStatus().getCurrentState();
+        var progress = ClientModelManager.remoteSyncProgress();
+        if (transfer != null || (state == ClientModelManager.SyncState.SYNCING && progress.totalModels() > 0)) {
+            int right = uiX("syncStatus") + uiWidth("syncStatus");
+            int left = Math.max(uiX("syncStatus"), uiX("next") + uiWidth("next") + 3);
+            int top = uiY("syncStatus");
+            if (right > left) {
+                String label = transfer != null ? ModelTransferIndicator.compactLabel(transfer)
+                        : progress.syncedModels() + "/" + progress.totalModels();
+                label = this.font.plainSubstrByWidth(label, right - left);
+                guiGraphics.text(this.font, label, right - this.font.width(label), top, style.color("text"), !rounded);
+                syncProgressBar.render(guiGraphics, left, top + 9 + 1, right - left, 3,
+                        progress, transfer, state == ClientModelManager.SyncState.IDLE, style.motionEnabled());
+            }
+            return;
+        }
+        syncProgressBar.reset();
+        MutableComponent syncHint;
+        switch (state) {
+            case WAITING:
+                syncHint = Component.translatable("gui.yes_steve_model.sync_hint.waiting");
+                break;
+            case LOADING:
+                syncHint = Component.translatable("gui.yes_steve_model.sync_hint.loading");
+                break;
+            case PREPARING:
+                syncHint = Component.translatable("gui.yes_steve_model.sync_hint.preparing");
+                break;
+            case SYNCING:
+                syncHint = Component.translatable("gui.yes_steve_model.sync_hint.syncing");
+                break;
+            default:
+                return;
+        }
+        int hintX = uiX("syncStatus") + uiWidth("syncStatus") - this.font.width(syncHint);
+        int hintY = uiY("syncStatus");
+        guiGraphics.text(this.font, syncHint, hintX, hintY + Math.round(2.5F), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFF000000 | TextColor.DARK_GRAY.getValue(), !rounded);
     }
 
     private static final class BreadcrumbSegment {
@@ -444,46 +515,4 @@ final class ModelSelectionView {
             return mouseX >= this.x && mouseX <= this.x + this.width && mouseY >= this.y && mouseY <= this.y + 9;
         }
     }
-
-    private void renderSyncStatus(GuiGraphicsExtractor guiGraphics) {
-        var transfer = ClientModelManager.currentTransfer();
-        var state = ClientModelManager.getSyncStatus().getCurrentState();
-        var progress = ClientModelManager.remoteSyncProgress();
-        if (transfer != null || state == ClientModelManager.SyncState.SYNCING && progress.totalModels() > 0) {
-            int right = uiX("syncStatus") + uiWidth("syncStatus");
-            int left = Math.max(uiX("syncStatus"), uiX("next") + uiWidth("next") + 3);
-            int top = uiY("syncStatus");
-            if (right > left) {
-                String label = transfer != null ? ModelTransferIndicator.compactLabel(transfer)
-                        : progress.syncedModels() + "/" + progress.totalModels();
-                label = this.font.plainSubstrByWidth(label, right - left);
-                guiGraphics.text(this.font, label, right - this.font.width(label), top, style.color("text"));
-                syncProgressBar.render(guiGraphics, left, top + this.font.lineHeight + 1, right - left, 3,
-                        progress, transfer, state == ClientModelManager.SyncState.IDLE, style.motionEnabled());
-            }
-            return;
-        }
-        syncProgressBar.reset();
-        MutableComponent mutableComponentLiteral;
-        switch (state) {
-            case WAITING:
-                mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.waiting");
-                break;
-            case LOADING:
-                mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.loading");
-                break;
-            case PREPARING:
-                mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.preparing");
-                break;
-            case SYNCING:
-                mutableComponentLiteral = Component.translatable("gui.yes_steve_model.sync_hint.syncing");
-                break;
-            default:
-                return;
-        }
-        int iWidth = uiX("syncStatus") + uiWidth("syncStatus") - this.font.width(mutableComponentLiteral);
-        int i = uiY("syncStatus");
-        guiGraphics.text(this.font, mutableComponentLiteral, iWidth, i + Math.round((14 - 9) / 2.0f), 0xFF000000 | TextColor.DARK_GRAY.getValue());
-    }
-
 }

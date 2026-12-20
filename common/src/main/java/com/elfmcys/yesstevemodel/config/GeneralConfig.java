@@ -42,6 +42,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.DoubleValue HANDSHAKE_TIMEOUT;
 
+    public static ModConfigSpec.DoubleValue SEARCH_SUGGESTION_COUNT;
+
     public static ModConfigSpec.BooleanValue BLUR_GUI;
     public static ModConfigSpec.DoubleValue PANEL_TRANSPARENCY;
     public static final int MAX_PANEL_TRANSPARENCY = 70;
@@ -50,6 +52,27 @@ public class GeneralConfig {
 
     public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
+    public enum UiStyle { DEFAULT, WHITE_ROUNDED, MODERN_TRANSLUCENT }
+
+    public static ModConfigSpec.EnumValue<UiStyle> UI_STYLE;
+
+    public static UiStyle uiStyle() {
+        return UI_STYLE == null ? UiStyle.DEFAULT : UI_STYLE.get();
+    }
+
+    public static boolean isRoundedUi() {
+        return uiStyle() != UiStyle.DEFAULT;
+    }
+
+    public static boolean isWhiteRoundedUi() {
+        return uiStyle() == UiStyle.WHITE_ROUNDED;
+    }
+
+    public static boolean isModernTranslucentUi() {
+        return uiStyle() == UiStyle.MODERN_TRANSLUCENT;
+    }
+
+    public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
     public static ModConfigSpec.BooleanValue WHEEL_CHANGE_CAMERA;
 
     public static boolean canDisableModel(String id) {
@@ -117,11 +140,16 @@ public class GeneralConfig {
         FORCE_CLIENT_MODE = builder.define("ForceLocalMode", false);
         builder.comment("Seconds to wait for the server to answer the handshake.");
         HANDSHAKE_TIMEOUT = builder.defineInRange("HandshakeTimeout", 5.0d, 1.0d, 60.0d);
+        builder.comment("Maximum entries shown at search list.");
+        SEARCH_SUGGESTION_COUNT = builder.defineInRange("SearchSuggestionCount", 8.0d, 1.0d, 30.0d);
         BLUR_GUI = builder.define("BlurGui", true);
         builder.comment("Panel background transparency in percent. Zero makes the panels opaque.");
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
+        builder.comment("Visual style for all YSM user interfaces (DEFAULT, WHITE_ROUNDED white rounded style, or MODERN_TRANSLUCENT modern translucent style).");
+        UI_STYLE = builder.defineEnum("UiStyle", UiStyle.DEFAULT);
+        WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
         builder.comment("Move the camera to face your character when opening the full action wheel with its key.");
         WHEEL_CHANGE_CAMERA = builder.define("WheelChangeCamera", true);
         builder.comment("The amount of volume when the animation is played.");

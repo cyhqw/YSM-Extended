@@ -1,7 +1,5 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.gui.custom.AbstractConfig;
@@ -10,50 +8,39 @@ import com.elfmcys.yesstevemodel.client.gui.custom.configs.CheckboxConfig;
 import com.elfmcys.yesstevemodel.client.gui.custom.configs.RadioConfig;
 import com.elfmcys.yesstevemodel.client.gui.custom.configs.RangeConfig;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
+import com.elfmcys.yesstevemodel.client.renderer.CustomPlayerRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
-import com.elfmcys.yesstevemodel.client.renderer.CustomPlayerRenderer;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
-import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
-import org.jetbrains.annotations.Nullable;
-
 import com.elfmcys.yesstevemodel.gui.components.BooleanOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.RadioOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.groups.IdentifiedGroup;
 import com.elfmcys.yesstevemodel.gui.molang.MolangOption;
+import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class ModelSettingsScreen extends OptionScreen {
-
     private final ModelAssembly modelAssembly;
-
     private final AnimatableEntity<?> animatable;
-
     @Nullable
     private final String initialGroupId;
-
     private int previewLeft, previewTop, previewRight, previewBottom;
-
     private float yaw = 200.0f;
-
     private float pitch = 0.0f;
-
     private float zoom = 90.0f;
-
     private float offsetX = 0.0f;
-
     private float offsetY = 0.0f;
-
     private boolean draggingPreview;
-
     private int draggingButton = -1;
 
     public ModelSettingsScreen(ModelAssembly modelAssembly, AnimatableEntity<?> animatable, @Nullable Screen parent, @Nullable String initialGroupId) {
@@ -92,9 +79,9 @@ public class ModelSettingsScreen extends OptionScreen {
         removeWidget(applyBtn);
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
+        applyBtn.setVisible(false);
+        undoBtn.setVisible(false);
+        cancelBtn.setVisible(false);
         applyBtn.active = false;
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
@@ -164,7 +151,11 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop, 8.0f, 0, theme.cell(), theme.softEdge());
+        } else {
+            g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
+        }
         renderPreview(g, partialTick);
     }
 
@@ -173,10 +164,13 @@ public class ModelSettingsScreen extends OptionScreen {
         if (hoveredRow == null || hoveredRow.getOption() == null) return;
         int descLeft = rowAreaLeft;
         int descRight = rowAreaRight;
-        g.fill(descLeft, descY, descRight, descY + 28, theme.cell());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, descLeft, descY, descRight - descLeft, 28, 6.0f, 0, theme.cell(), theme.softEdge());
+        } else {
+            g.fill(descLeft, descY, descRight, descY + 28, theme.cell());
+        }
         Option<?> option = hoveredRow.getOption();
         g.text(this.font, option.getLabel(), descLeft + 6, descY + 4, theme.ink(), false);
-
         List<FormattedCharSequence> lines = this.font.split(option.getDescription(), descRight - descLeft - 12);
         if (!lines.isEmpty()) {
             g.text(this.font, lines.get(0), descLeft + 6, descY + 16, theme.muted(), false);
@@ -215,8 +209,6 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        double mouseX = event.x();
-        double mouseY = event.y();
         int button = event.button();
         if (draggingPreview && button == draggingButton) {
             draggingPreview = false;
@@ -228,14 +220,12 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
-        double mouseX = event.x();
-        double mouseY = event.y();
         int button = event.button();
         if (draggingPreview && button == draggingButton) {
-            if (button == 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
-            } else if (button == 1) {
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
+            } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
             }
@@ -247,7 +237,7 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         if (isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
@@ -256,5 +246,4 @@ public class ModelSettingsScreen extends OptionScreen {
     private boolean isInPreview(double mouseX, double mouseY) {
         return mouseX >= previewLeft && mouseX < previewRight && mouseY >= previewTop && mouseY < previewBottom;
     }
-
 }

@@ -6,15 +6,18 @@ import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.GallerySelection.Branch;
 import com.elfmcys.yesstevemodel.client.gui.GallerySelection.TreeRow;
+import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
 import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
 import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
-import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
+import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,18 +25,19 @@ import net.minecraft.client.gui.components.*;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.sdl.SDLScancode;
 
 import java.util.*;
 
 /** A mode of PlayerModelScreen, sharing its lifetime and navigation, never a separate Screen. */
 final class ModelDisableView implements AutoCloseable {
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
-    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}, {80, 0}};
+    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}};
     private static final int[] CHECK_ICON = {192, 0};
     private static final Component WATERMARK_BRAND = Component.literal("YSME");
     private static final int WATERMARK_ROW_STEP = 16;
@@ -50,7 +54,7 @@ final class ModelDisableView implements AutoCloseable {
     private final Map<String, UiMotion> locks = new HashMap<>();
     private final Map<String, PlayerPreviewEntity> previews = new HashMap<>();
     private final Map<String, CardTextures> cardTextures = new HashMap<>();
-    private final GalleryStyle style;
+    private GalleryStyle style;
     private GalleryStyle.Layout layout;
     private GalleryStyle.Frame frame;
     private Font font;
@@ -68,6 +72,7 @@ final class ModelDisableView implements AutoCloseable {
         this.owner = owner; this.style = style;
         if (initialModels == null) reload(); else selection.replace(initialModels);
     }
+    void setStyle(GalleryStyle style) { this.style = style; }
     boolean reload() {
         if (refreshing) return false;
         try {
@@ -97,7 +102,7 @@ final class ModelDisableView implements AutoCloseable {
         var bounds = style.rect("search");
         boolean focused = search != null && search.isFocused();
         int cursor = search == null ? selection.search.length() : search.getCursorPosition();
-        search = new EditBox(font, frame.x(bounds.x()), frame.y(bounds.y()), frame.size(bounds.width()), frame.size(bounds.height()), text("search"));
+        search = WhiteRoundedUi.createSearchBox(font, frame.x(bounds.x()), frame.y(bounds.y()), frame.size(bounds.width()), frame.size(bounds.height()), text("search"), true);
         search.setMaxLength(256); search.setValue(selection.search); search.setFocused(focused);
         search.moveCursorTo(Math.min(cursor, selection.search.length()), false);
         search.setResponder(value -> { selection.search = value; selection.page = 0; rebuild(); });
@@ -108,7 +113,7 @@ final class ModelDisableView implements AutoCloseable {
         int treeLeft = frame.x(directory.x() + padding), treeWidth = frame.size(directory.width() - padding * 2);
         var all = new ActionButton(treeLeft, frame.y(directory.y() + style.number("treeAllY")), treeWidth, frame.size(row),
                 text("all", selection.size()), () -> navigate(Branch.ALL)) {
-            @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            @Override public void extractContents(GuiGraphicsExtractor graphics) {
                 drawTreeRowBackground(graphics, this);
                 int middle = getY() + getHeight() / 2;
                 GalleryTreeArt.library(graphics, getX() + 3, middle - 4, style.color("treeSource"));
@@ -150,11 +155,14 @@ final class ModelDisableView implements AutoCloseable {
             if (icon == 1) button.active = !selection.selected.isEmpty();
             add(button);
         }
-        var folderButton = style.rect("folder");
-        ActionButton up = button(folderButton.x(), folderButton.y(), folderButton.width(), folderButton.height(),
-                Component.translatable("gui.yes_steve_model.config.model_blacklist.parent"),
-                () -> navigate(selection.current().parent()), false);
-        up.icon = 4; up.active = !selection.current().equals(Branch.ALL);
+        AbstractWidget disabledOnly = WhiteRoundedUi.createCheckbox(font, cardGrid.x(), Math.max(1, layout.region("showId").top()), cardGrid.width(),
+                text("show_disabled_only"), selection.showDisabledOnly, true, checked -> {
+                    selection.showDisabledOnly = checked;
+                    selection.page = 0;
+                    rebuild();
+                });
+        disabledOnly.setX(cardGrid.right() - disabledOnly.getWidth());
+        add(disabledOnly);
         pageSize = cardGrid.pageSize();
         var visible = selection.page(pageSize);
         Set<String> visibleIds = new HashSet<>();
@@ -213,13 +221,19 @@ final class ModelDisableView implements AutoCloseable {
     }
     void renderControls(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         for (AbstractWidget widget : widgets) {
-            if (!(widget instanceof ModelCard) && !treeWidgets.contains(widget)) widget.extractRenderState(g, mouseX, mouseY, partialTick);
+            if (!(widget instanceof ModelCard) && !treeWidgets.contains(widget)) widget.extractRenderState(g);
         }
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            var r = style.rect("search"); g.text(font, text("search"), frame.x(r.x() + 4), frame.y(r.y() + 4), style.color("muted"), false);
+            var r = style.rect("search");
+            g.text(font, text("search"), frame.x(r.x() + (WhiteRoundedUi.active() ? 6 : 4)), frame.y(r.y() + 4), style.color("muted"), false);
         }
         var footer = style.rect("footer");
-        g.centeredText(font, Component.literal((selection.page + 1) + "/" + selection.pages(pageSize)), frame.x(footer.x() + 135), frame.y(footer.y() + 3), style.color("text"));
+        String pageStr = (selection.page + 1) + "/" + selection.pages(pageSize);
+        if (WhiteRoundedUi.active()) {
+            g.text(font, pageStr, frame.x(footer.x() + 135.0F) - font.width(pageStr) / 2, frame.y(footer.y() + 3.0F), WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), false);
+        } else {
+            g.centeredText(font, Component.literal(pageStr), frame.x(footer.x() + 135.0F), frame.y(footer.y() + 3.0F), style.color("text"));
+        }
         if (status != null) {
             var lines = font.split(status, frame.size(style.number("width")));
             int y = frame.y(style.number("height") + 5);
@@ -249,12 +263,12 @@ final class ModelDisableView implements AutoCloseable {
     }
     void renderCards(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, int clipBottom) {
         for (ModelCard card : cards) {
-            if (card.getY() < clipBottom) card.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            if (card.getY() < clipBottom) card.extractRenderState(graphics);
         }
         if (cards.isEmpty()) {
             var grid = style.rect("grid");
             graphics.centeredText(font, text(selection.search.isEmpty() ? "empty" : "no_results"),
-                    frame.x(grid.x() + grid.width() / 2), frame.y(grid.y() + 24), style.color("muted"));
+                    frame.x(grid.x() + grid.width() / 2.0F), frame.y(grid.y() + 24), style.color("muted"));
         }
     }
     boolean scroll(double x, double y, double delta) {
@@ -272,17 +286,17 @@ final class ModelDisableView implements AutoCloseable {
             else if (owner.getFocused() instanceof TreeMenuItem item) item.keyPressed(event);
             return true;
         }
-        if ((event.key() == GLFW.GLFW_KEY_MENU || (event.key() == GLFW.GLFW_KEY_F10 && event.hasShiftDown()))
+        if ((event.key() == SDLScancode.SDL_SCANCODE_APPLICATION || (event.key() == InputConstants.KEY_F10 && event.hasShiftDown()))
                 && owner.getFocused() instanceof AbstractWidget row && treeWidgets.contains(row)) {
             openTreeMenu(row, row.getX(), row.getBottom());
             treeMenu.cycleFocus(false);
             return true;
         }
-        if (event.key() == 256) { owner.leaveModelDisableMode(); return true; }
-        if (event.hasControlDownWithQuirk() && event.key() == 70) { owner.setFocused(search); search.setFocused(true); return true; }
-        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.key() == 65) { selection.selectVisible(); rebuild(); return true; }
-        if (!search.isFocused() && (event.key() == 266 || event.key() == 267)) {
-            selection.page += event.key() == 266 ? -1 : 1; rebuild(); return true;
+        if (event.isEscape()) { owner.leaveModelDisableMode(); return true; }
+        if (event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_F) { owner.setFocused(search); search.setFocused(true); return true; }
+        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_A) { selection.selectVisible(); rebuild(); return true; }
+        if (!search.isFocused() && (event.key() == InputConstants.KEY_PAGEUP || event.key() == InputConstants.KEY_PAGEDOWN)) {
+            selection.page += event.key() == InputConstants.KEY_PAGEUP ? -1 : 1; rebuild(); return true;
         }
         if (owner.getFocused() instanceof TreeButton tree && tree.entry.expandable() && (event.isLeft() || event.isRight())) {
             tree.expand(event.isRight()); return true;
@@ -357,15 +371,52 @@ final class ModelDisableView implements AutoCloseable {
             super(x, y, width, height, label, button -> action.run(), DEFAULT_NARRATION);
             setTooltip(Tooltip.create(label));
         }
-        @Override public void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-            hover.to(isHoveredOrFocused() ? 1 : 0, style.duration("hover"), Util.getMillis());
+        @Override public void extractContents(GuiGraphicsExtractor g) {
+            hover.to(isHighlighted() ? 1 : 0, style.duration("hover"), Util.getMillis());
+            if (WhiteRoundedUi.active()) drawRounded(g);
+            else drawDefault(g);
+        }
+        private void drawRounded(GuiGraphicsExtractor g) {
+            float hoverAmount = (float) hover.value(Util.getMillis());
+            float radius = Math.min(getWidth(), getHeight()) <= 22 ? Math.min(getWidth(), getHeight()) * 0.5F : 6.0F;
+            int fill, border, ink;
+            if (!active) {
+                fill = WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER);
+                border = WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH);
+                ink = WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
+            } else if (danger) {
+                fill = blend(WhiteRoundedUi.color(WhiteRoundedUi.DANGER), WhiteRoundedUi.color(WhiteRoundedUi.DANGER_HOVER), hoverAmount);
+                border = fill; ink = WhiteRoundedUi.ON_PRIMARY;
+            } else if (selected) {
+                fill = blend(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY), WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_HOVER), hoverAmount);
+                border = fill; ink = WhiteRoundedUi.ON_PRIMARY;
+            } else {
+                fill = blend(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER), WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER), hoverAmount);
+                border = isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE);
+                ink = isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : WhiteRoundedUi.color(WhiteRoundedUi.INK);
+            }
+            RoundedRect.fill(g, getX(), getY(), getWidth(), getHeight(), radius, fill);
+            RoundedRect.outline(g, getX(), getY(), getWidth(), getHeight(), radius, 1.0F, border);
+            if (icon >= 0) {
+                int[] uv = ACTION_ICONS[icon];
+                int tint = !active ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED)
+                        : !danger && !selected ? (isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY))
+                        : WhiteRoundedUi.ON_PRIMARY;
+                g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2,
+                        uv[0], uv[1], 16, 16, 16, 16, 256, 256, tint);
+            } else {
+                String label = font.plainSubstrByWidth(danger && getWidth() < 44 ? text("disable_short").getString() : getMessage().getString(), Math.max(1, getWidth() - 6));
+                g.text(font, label, getX() + (getWidth() - font.width(label)) / 2, getY() + (getHeight() - 8) / 2, ink, false);
+            }
+        }
+        private void drawDefault(GuiGraphicsExtractor g) {
             int base = style.color(danger ? "danger" : selected ? "selected" : "button");
             int color = blend(base, style.color(danger ? "danger" : "hover"), (float) hover.value(Util.getMillis()));
             g.fill(getX(), getY(), getRight(), getBottom(), color);
-            if (isHoveredOrFocused()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color(danger ? "dangerFocus" : "focus"));
+            if (isHighlighted()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color(danger ? "dangerFocus" : "focus"));
             if (icon >= 0) {
                 int[] uv = ACTION_ICONS[icon];
-                g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2,
+                g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2,
                         getY() + (getHeight() - 16) / 2, uv[0], uv[1], 16, 16, 16, 16, 256, 256);
             } else g.centeredText(font, font.plainSubstrByWidth(danger && getWidth() < 44 ? text("disable_short").getString() : getMessage().getString(), Math.max(1, getWidth() - 4)), getX() + getWidth() / 2,
                     getY() + (getHeight() - 8) / 2, style.color(active ? "text" : "disabled"));
@@ -378,13 +429,13 @@ final class ModelDisableView implements AutoCloseable {
         if (wasOpen) {
             for (TreeMenuItem item : treeMenu.items) {
                 if (item.getRectangle().containsPoint((int) event.x(), (int) event.y())) {
-                    if (event.button() == GLFW.GLFW_MOUSE_BUTTON_LEFT) item.mouseClicked(event, doubleClick);
+                    if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) item.mouseClicked(event, doubleClick);
                     return true;
                 }
             }
             closeTreeMenu();
         }
-        if (event.button() == GLFW.GLFW_MOUSE_BUTTON_RIGHT) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             for (AbstractWidget row : treeWidgets) {
                 if (row.isMouseOver(event.x(), event.y())) {
                     openTreeMenu(row, (int) event.x(), (int) event.y());
@@ -412,8 +463,11 @@ final class ModelDisableView implements AutoCloseable {
         graphics.nextStratum();
         var first = treeMenu.items.getFirst();
         var last = treeMenu.items.getLast();
-        graphics.fill(first.getX() - 1, first.getY() - 1, last.getRight() + 1, last.getBottom() + 1, style.color("muted"));
-        for (TreeMenuItem item : treeMenu.items) item.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        if (WhiteRoundedUi.active()) {
+            WhiteRoundedUi.drawCard(graphics, first.getX() - 2, first.getY() - 2, last.getRight() - first.getX() + 4, last.getBottom() - first.getY() + 4,
+                    6.0F, 2, WhiteRoundedUi.SURFACE_CARD, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+        } else graphics.fill(first.getX() - 1, first.getY() - 1, last.getRight() + 1, last.getBottom() + 1, style.color("muted"));
+        for (TreeMenuItem item : treeMenu.items) item.extractRenderState(graphics);
     }
 
     private final class TreeMenu {
@@ -449,16 +503,29 @@ final class ModelDisableView implements AutoCloseable {
         TreeMenuItem(int x, int y, int width, int height, Component label, Runnable action) {
             super(x, y, width, height, label, button -> { closeTreeMenu(); action.run(); }, DEFAULT_NARRATION);
         }
-        @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-            graphics.fill(getX(), getY(), getRight(), getBottom(), style.color(active && isHoveredOrFocused() ? "selected" : "browser"));
-            if (isFocused()) outline(graphics, getX(), getY(), getWidth(), getHeight(), style.color("focus"));
-            graphics.text(font, getMessage(), getX() + 8, getY() + (getHeight() - font.lineHeight) / 2, style.color(active ? "text" : "muted"), false);
+        @Override public void extractContents(GuiGraphicsExtractor graphics) {
+            if (WhiteRoundedUi.active()) {
+                if (active && isHighlighted()) RoundedRect.fill(graphics, getX(), getY(), getWidth(), getHeight(), 4.0F, WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER));
+                if (isFocused()) RoundedRect.outline(graphics, getX(), getY(), getWidth(), getHeight(), 4.0F, 1.0F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                graphics.text(font, getMessage(), getX() + 8, getY() + (getHeight() - font.lineHeight) / 2,
+                        active ? (isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED), false);
+            } else {
+                graphics.fill(getX(), getY(), getRight(), getBottom(), style.color(active && isHighlighted() ? "selected" : "browser"));
+                if (isFocused()) outline(graphics, getX(), getY(), getWidth(), getHeight(), style.color("focus"));
+                graphics.text(font, getMessage(), getX() + 8, getY() + (getHeight() - font.lineHeight) / 2, style.color(active ? "text" : "muted"), false);
+            }
         }
     }
 
     private void drawTreeRowBackground(GuiGraphicsExtractor graphics, ActionButton row) {
-        graphics.fill(row.getX(), row.getY(), row.getRight(), row.getBottom(), style.color(row.selected ? "selected" : row.isHovered() ? "hover" : "directory"));
-        if (row.isFocused()) outline(graphics, row.getX(), row.getY(), row.getWidth(), row.getHeight(), style.color("focus"));
+        if (WhiteRoundedUi.active()) {
+            int bg = row.selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : row.isHovered() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : 0;
+            if (bg != 0) RoundedRect.pill(graphics, row.getX(), row.getY() + 1, row.getWidth(), Math.max(1, row.getHeight() - 2), bg);
+            if (row.isFocused()) RoundedRect.pillOutline(graphics, row.getX(), row.getY() + 1, row.getWidth(), Math.max(1, row.getHeight() - 2), 1.0F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+        } else {
+            graphics.fill(row.getX(), row.getY(), row.getRight(), row.getBottom(), style.color(row.selected ? "selected" : row.isHovered() ? "hover" : "directory"));
+            if (row.isFocused()) outline(graphics, row.getX(), row.getY(), row.getWidth(), row.getHeight(), style.color("focus"));
+        }
     }
     private String treeLabel(Component label, int width) {
         String name = label.getString();
@@ -497,7 +564,7 @@ final class ModelDisableView implements AutoCloseable {
             else navigate(entry.branch());
         }
         @Override public void onPress(InputWithModifiers input) { navigate(entry.branch()); }
-        @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        @Override public void extractContents(GuiGraphicsExtractor graphics) {
             drawTreeRowBackground(graphics, this);
             int middle = getY() + getHeight() / 2;
             var siblings = entry.followingSiblings();
@@ -546,7 +613,7 @@ final class ModelDisableView implements AutoCloseable {
             thumbnails.requestCapture(model.id(), getX() + 1, getY() + 1, getWidth() - 2,
                     getHeight() - labelHeight() - 1);
         }
-        @Override public void extractContents(GuiGraphicsExtractor g, int mx, int my, float pt) {
+        @Override public void extractContents(GuiGraphicsExtractor g) {
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
             long now = Util.getMillis();
             float amount = (float) lock.value(now);
@@ -555,17 +622,24 @@ final class ModelDisableView implements AutoCloseable {
                 textureAssembly = assembly;
                 if (assembly != null) cacheCardTextures(model.id(), assembly);
             }
-            g.fill(x, y, x + w, y + h, style.color("card"));
+            boolean rounded = WhiteRoundedUi.active();
+            boolean checked = selection.selected.contains(model.id());
+            if (rounded) {
+                int cardFill = checked ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)
+                        : isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : style.color("card");
+                int cardBorder = !checked && !isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT) : WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY);
+                WhiteRoundedUi.drawCard(g, x, y, w, h, 7.0F, !checked && !isHighlighted() ? 0 : 1, cardFill, cardBorder);
+            } else g.fill(x, y, x + w, y + h, style.color("card"));
             CardTextures textures = cardTextures.get(model.id());
             if (textures != null && textures.background != null && textures.background.getResourceLocation().isPresent())
-                g.blit(RenderPipelines.GUI_TEXTURED, textures.background.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
+                g.blit(GuiPipeline.TEXTURED, textures.background.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
             var thumbnail = thumbnails.get(model.id(), model.disabled());
             int labelHeight = labelHeight();
             int previewBottom = y + h - labelHeight - 1;
             boolean hasThumbnail = thumbnail != null && thumbnail.getResourceLocation().isPresent();
             if (assembly != null) {
                 PlayerPreviewEntity preview = previews.computeIfAbsent(model.id(), id -> {
-                    PlayerPreviewEntity entity = new PlayerPreviewEntity();
+                    PlayerPreviewEntity entity = PlayerPreviewEntity.forCard();
                     entity.initModelWithTexture(id, assembly.getAnimationBundle().getDefaultTextureName());
                     entity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
                     return entity;
@@ -576,7 +650,7 @@ final class ModelDisableView implements AutoCloseable {
                         RendererManager.getPlayerRenderer(), assembly.getModelData().getModelProperties().isDisablePreviewRotation(), true);
                 g.disableScissor();
             } else if (hasThumbnail) {
-                g.blit(RenderPipelines.GUI_TEXTURED, thumbnail.getResourceLocation().get(), x + 1, y + 1, 0, 0, w - 2, h - labelHeight - 1, w - 2, h - labelHeight - 1);
+                g.blit(GuiPipeline.TEXTURED, thumbnail.getResourceLocation().get(), x + 1, y + 1, 0, 0, w - 2, h - labelHeight - 1, w - 2, h - labelHeight - 1);
             } else if (!model.disabled()) {
                 if (!ClientModelManager.hasCatalogEntry(model.id()))
                     g.centeredText(font, text("unavailable"), x + w / 2, (y + previewBottom - font.lineHeight) / 2, style.color("muted"));
@@ -584,37 +658,44 @@ final class ModelDisableView implements AutoCloseable {
             }
             if (textures != null && textures.foreground != null && textures.foreground.getResourceLocation().isPresent()) {
                 g.nextStratum();
-                g.blit(RenderPipelines.GUI_TEXTURED, textures.foreground.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
+                g.blit(GuiPipeline.TEXTURED, textures.foreground.getResourceLocation().get(), x, y, 0, 0, w, h, w, h);
             }
             if (model.disabled() && amount > .001f && w > 2 && previewBottom > y + 1) {
-                g.fill(x + 1, y + 1, x + w - 1, previewBottom, Math.round(97 * amount) << 24 | 0x111113);
+                int scrim = rounded ? Math.round(140 * amount) << 24 | WhiteRoundedUi.color(0x00F1F3F4) : Math.round(97 * amount) << 24 | 0x111113;
+                g.fill(x + 1, y + 1, x + w - 1, previewBottom, scrim);
                 drawDisabledWatermarks(g, x + 1, y + 1, x + w - 1, previewBottom, amount, now);
             }
             String name = GeneralConfig.SHOW_MODEL_ID_FIRST.get() ? ModelDisableCatalog.basename(model.id()) : model.name();
             Font cardFont = Minecraft.getInstance().font;
             ModelButton.drawDisplayName(g, cardFont, Component.literal(name), x, y, w, h,
                     style.color(model.disabled() ? "disabled" : "text"));
-            if (amount > .001f) {
-                if (isHoveredOrFocused() && model.disabled()) {
-                    var hint = font.split(text("restore"), Math.max(1, w - 4));
-                    for (int i = 0; i < Math.min(2, hint.size()); i++)
-                        g.centeredText(font, hint.get(i), x + w / 2, y + h - 30 - (Math.min(2, hint.size()) - 1 - i) * 9, style.color("text"));
+            if (amount > .001f && isHighlighted() && model.disabled()) {
+                var hint = font.split(text("restore"), Math.max(1, w - 4));
+                for (int i = 0; i < Math.min(2, hint.size()); i++) {
+                    int lineY = y + h - 30 - (Math.min(2, hint.size()) - 1 - i) * 9;
+                    g.text(font, hint.get(i), x + (w - font.width(hint.get(i))) / 2, lineY, rounded ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : style.color("text"), !rounded);
                 }
             }
             if (!model.disabled() && model.protectedModel()) {
                 g.text(font, font.plainSubstrByWidth(text("required").getString(), Math.max(1, w - 6)), x + 3, y + 4, style.color("muted"), false);
             } else if (!model.disabled()) {
                 int size = frame.size(9), bx = x + w - size - 3, by = y + 3;
-                g.fill(bx, by, bx + size, by + size, style.color(selection.selected.contains(model.id()) ? "selected" : "card"));
-                outline(g, bx, by, size, size, style.color("muted"));
-                if (selection.selected.contains(model.id()))
-                    g.blit(RenderPipelines.GUI_TEXTURED, ICON_TEXTURE, bx, by, CHECK_ICON[0], CHECK_ICON[1], size, size, 16, 16, 256, 256);
+                if (rounded) {
+                    WhiteRoundedUi.drawCheckboxMark(g, bx, by, Math.max(9, size), checked, isHighlighted(), active, 1.0F);
+                } else {
+                    g.fill(bx, by, bx + size, by + size, style.color(checked ? "selected" : "card"));
+                    outline(g, bx, by, size, size, style.color("muted"));
+                    if (checked) g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, bx, by, CHECK_ICON[0], CHECK_ICON[1], size, size, 16, 16, 256, 256);
+                }
             }
-            if (selection.selected.contains(model.id()) || isHoveredOrFocused()) outline(g, x, y, w, h, style.color("focus"));
+            if (checked || isHighlighted()) {
+                if (rounded) RoundedRect.outline(g, x, y, w, h, 7.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                else outline(g, x, y, w, h, style.color("focus"));
+            }
         }
     }
     private void cacheCardTextures(String modelId, ModelAssembly assembly) {
-        var registry = assembly.getTextureRegistry();
+        ModelDisplayAssets registry = assembly.getTextureRegistry();
         IResourceLocatable background = registry.getGuiBackground() == null ? null
                 : UploadManager.getOrCreateLocatableWithSize(registry.getGuiBackground(), false, 200);
         IResourceLocatable foreground = registry.getGuiForeground() == null ? null
@@ -655,14 +736,16 @@ final class ModelDisableView implements AutoCloseable {
                     boolean isStatus = ((row + column) & 1) == 0;
                     int alpha = isStatus ? statusAlpha : brandAlpha;
                     if (alpha < 4) continue;
-                    int drawWidth = isStatus ? statusDrawWidth : brandDrawWidth;
                     int textWidth = isStatus ? statusWidth : brandWidth;
                     int textCenterX = column * columnStep + stagger;
-                    int color = alpha << 24 | (isStatus ? 0xF3ECE1 : 0xE7DED0);
+                    // Rounded themes remap these RGB keys to their own watermark colors.
+                    int rgb = WhiteRoundedUi.active()
+                            ? (isStatus ? WhiteRoundedUi.color(0x00D93025) : WhiteRoundedUi.color(0x005F6368))
+                            : (isStatus ? 0xF3ECE1 : 0xE7DED0);
+                    int color = alpha << 24 | rgb;
                     graphics.pose().pushMatrix();
                     try {
-                        graphics.pose().translate(textCenterX - textWidth / 2f,
-                                textCenterY - font.lineHeight * WATERMARK_TEXT_SCALE / 2f);
+                        graphics.pose().translate(textCenterX - textWidth / 2f, textCenterY - font.lineHeight * WATERMARK_TEXT_SCALE / 2f);
                         graphics.pose().scale(WATERMARK_TEXT_SCALE, WATERMARK_TEXT_SCALE);
                         graphics.text(font, isStatus ? status : brand, 0, 0, color, false);
                     } finally {

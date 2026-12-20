@@ -5,24 +5,34 @@ import com.elfmcys.yesstevemodel.client.ClientModelSettings;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.gui.button.AnimationSlider;
 import com.elfmcys.yesstevemodel.client.gui.button.ConfigCheckBox;
-import com.elfmcys.yesstevemodel.client.gui.custom.configs.*;
+import com.elfmcys.yesstevemodel.client.gui.custom.configs.CheckboxConfig;
+import com.elfmcys.yesstevemodel.client.gui.custom.configs.RadioConfig;
+import com.elfmcys.yesstevemodel.client.gui.custom.configs.RangeConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.DoubleConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-
-import java.math.BigDecimal;
-import java.util.*;
-import java.util.function.DoubleConsumer;
 
 final class ClassicActionConfigPanel {
     private record Form(Component heading, List<? extends AbstractWidget> controls) {}
     private record Row(FormattedCharSequence heading, List<? extends AbstractWidget> controls, int columns) {}
     private record Binding(IValue read, DoubleConsumer display) {}
+
     private final WheelScreen owner;
     private final String group;
     final int sourceSlot;
@@ -123,7 +133,7 @@ final class ClassicActionConfigPanel {
     }
     private static double number(Object value) {
         if (value instanceof Number numeric) return numeric.doubleValue();
-        if (value instanceof Boolean flag) return flag ? 1 : 0;
+        if (value instanceof Boolean bool) return bool ? 1 : 0;
         if (value instanceof String text) {
             if ("true".equalsIgnoreCase(text)) return 1;
             try { return Double.parseDouble(text); } catch (NumberFormatException ignored) { return 0; }
@@ -167,14 +177,16 @@ final class ClassicActionConfigPanel {
         int header = 10 + Math.max(1, titleLabel.lines().size()) * Minecraft.getInstance().font.lineHeight;
         layout = ConfigPopupLayout.fit(owner.width, owner.height, wheel, anchorY, header, rows.size(), scroll);
         scroll = layout.scroll();
-        up.visible = down.visible = rows.size() > layout.rows();
+        boolean scrollable = rows.size() > layout.rows();
+        up.setVisible(scrollable);
+        down.setVisible(scrollable);
         up.active = scroll > 0; down.active = scroll + layout.rows() < rows.size();
         for (int index = scroll; index < end(); index++) {
             var row = rows.get(index);
             for (var widget : row.controls) { widget.setWidth(contentWidth / row.columns); owner.panelWidget(widget); }
         }
-        if (up.visible) { owner.panelWidget(up); owner.panelWidget(down); }
-        back.setWidth(contentWidth - (up.visible ? 40 : 0)); owner.panelWidget(back);
+        if (up.isVisible()) { owner.panelWidget(up); owner.panelWidget(down); }
+        back.setWidth(contentWidth - (up.isVisible() ? 40 : 0)); owner.panelWidget(back);
         positionedAt = -1; position(progress());
         if (needsRead) { needsRead = false; readValues(); }
     }
@@ -226,14 +238,21 @@ final class ClassicActionConfigPanel {
         int right = left + layout.width(), bottom = top + layout.height(), bodyTop = top + layout.header();
         var font = Minecraft.getInstance().font;
         graphics.nextStratum();
-        ExpressionWheelSkin.outerPlate(graphics, left, top, right, bottom, fade(ExpressionWheelSkin.EDGE, progress));
-        ExpressionWheelSkin.outerPlate(graphics, left + 1, top + 1, right - 1, bottom - 1, fade(ExpressionWheelSkin.SURFACE, progress));
-        graphics.fill(left + 3, top + 1, right - 3, top + 2, fade(ExpressionWheelSkin.CELL, progress));
-        graphics.fill(left + 1, top + 2, right - 1, bodyTop - 1, fade(ExpressionWheelSkin.CELL, progress));
-        ExpressionWheelSkin.faders(graphics, left + ConfigPopupLayout.INSET + 5, top + layout.header() / 2, fade(ExpressionWheelSkin.ACCENT, progress));
+        boolean whiteRounded = ExpressionWheelSkin.isWhiteRounded();
+        if (whiteRounded) {
+            WhiteRoundedUi.drawCard(graphics, left, top, layout.width(), layout.height(), 10.0F, 3,
+                    fade(WhiteRoundedUi.frosted(-1), progress), fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), progress));
+            graphics.fill(left + 1, bodyTop - 1, right - 1, bodyTop, fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT), progress));
+        } else {
+            ExpressionWheelSkin.outerPlate(graphics, left, top, right, bottom, fade(ExpressionWheelSkin.edge(), progress));
+            ExpressionWheelSkin.outerPlate(graphics, left + 1, top + 1, right - 1, bottom - 1, fade(ExpressionWheelSkin.surface(), progress));
+            graphics.fill(left + 3, top + 1, right - 3, top + 2, fade(ExpressionWheelSkin.cell(), progress));
+            graphics.fill(left + 1, top + 2, right - 1, bodyTop - 1, fade(ExpressionWheelSkin.cell(), progress));
+        }
+        ExpressionWheelSkin.faders(graphics, left + ConfigPopupLayout.INSET + 5, top + layout.header() / 2, fade(ExpressionWheelSkin.accent(), progress));
         int titleY = top + 5;
         for (var line : titleLabel.lines()) {
-            graphics.text(font, line, left + ConfigPopupLayout.INSET + 16, titleY, fade(ExpressionWheelSkin.INK, progress), false);
+            graphics.text(font, line, left + ConfigPopupLayout.INSET + 16, titleY, fade(ExpressionWheelSkin.ink(), progress), false);
             titleY += font.lineHeight;
         }
         if (titleLabel.truncated() && mouseX >= left && mouseX < right && mouseY >= top && mouseY < bodyTop)
@@ -242,21 +261,32 @@ final class ClassicActionConfigPanel {
         for (int index = scroll; index < end(); index++) {
             Row row = rows.get(index);
             int rowTop = bodyTop + (index - scroll) * ConfigPopupLayout.ROW;
-            if (row.heading != null) graphics.text(font, row.heading, left + ConfigPopupLayout.INSET, rowTop + 5, fade(ExpressionWheelSkin.ACCENT, progress), false);
+            if (row.heading != null) graphics.text(font, row.heading, left + ConfigPopupLayout.INSET, rowTop + 5, fade(ExpressionWheelSkin.accent(), progress), false);
             for (var widget : row.controls) {
-                if (widget instanceof AnimationSlider && (widget.isFocused() || widget.isMouseOver(mouseX, mouseY))) graphics.fill(widget.getX(), rowTop + 1, widget.getRight(), rowTop + ConfigPopupLayout.ROW - 1, fade(ExpressionWheelSkin.CELL, progress));
-                widget.extractRenderState(graphics, mouseX, mouseY, partial);
+                if (widget instanceof AnimationSlider && (widget.isFocused() || widget.isMouseOver(mouseX, mouseY))) {
+                    if (whiteRounded) {
+                        RoundedRect.fill(graphics, widget.getX(), rowTop + 1, widget.getWidth(), 15.0F, 5.0F, fade(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER), progress));
+                    } else {
+                        graphics.fill(widget.getX(), rowTop + 1, widget.getRight(), rowTop + ConfigPopupLayout.ROW - 1, fade(ExpressionWheelSkin.cell(), progress));
+                    }
+                }
+                widget.extractRenderState(graphics);
             }
         }
-        if (rows.isEmpty()) graphics.text(font, WheelScreen.text("no_controls"), left + 10, bodyTop + 6, fade(ExpressionWheelSkin.MUTED, progress), false);
+        if (rows.isEmpty()) graphics.text(font, WheelScreen.text("no_controls"), left + 10, bodyTop + 6, fade(ExpressionWheelSkin.muted(), progress), false);
         graphics.disableScissor();
-        if (up.visible) {
+        if (up.isVisible()) {
             int track = layout.rows() * ConfigPopupLayout.ROW, thumb = Math.max(6, track * layout.rows() / rows.size());
             int thumbY = bodyTop + scroll * (track - thumb) / (rows.size() - layout.rows());
-            graphics.fill(right - 5, bodyTop, right - 3, bodyTop + track, fade(ExpressionWheelSkin.CELL, progress));
-            graphics.fill(right - 5, thumbY, right - 3, thumbY + thumb, fade(ExpressionWheelSkin.ACCENT, progress));
-            up.extractRenderState(graphics, mouseX, mouseY, partial); down.extractRenderState(graphics, mouseX, mouseY, partial);
+            if (whiteRounded) {
+                RoundedRect.pill(graphics, right - 5, bodyTop, 2.0F, track, fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT), progress));
+                RoundedRect.pill(graphics, right - 5, thumbY, 2.0F, thumb, fade(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY), progress));
+            } else {
+                graphics.fill(right - 5, bodyTop, right - 3, bodyTop + track, fade(ExpressionWheelSkin.cell(), progress));
+                graphics.fill(right - 5, thumbY, right - 3, thumbY + thumb, fade(ExpressionWheelSkin.accent(), progress));
+            }
+            up.extractRenderState(graphics); down.extractRenderState(graphics);
         }
-        back.extractRenderState(graphics, mouseX, mouseY, partial);
+        back.extractRenderState(graphics);
     }
 }

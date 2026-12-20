@@ -3,17 +3,16 @@ package com.elfmcys.yesstevemodel.client.gui;
 import com.elfmcys.yesstevemodel.config.ExtraPlayerRenderConfig;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.config.LoadingStateConfig;
-import net.minecraft.network.chat.Component;
-import org.jetbrains.annotations.Nullable;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionGroup;
 import com.elfmcys.yesstevemodel.gui.OptionScreen;
 import com.elfmcys.yesstevemodel.gui.components.BooleanOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.EnumOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 public class ExtraPlayerConfigScreen extends OptionScreen {
-
     public ExtraPlayerConfigScreen(@Nullable PlayerModelScreen modelScreen) {
         super(Component.literal("YSM-Extended"), modelScreen);
     }
@@ -25,7 +24,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
 
     @Override
     public void removed() {
-        // Disconnects and other screen replacements bypass onClose. Explicit Cancel has already undone drafts.
+        // Disconnects and other screen replacements bypass onClose.
         onApply();
         super.removed();
     }
@@ -33,6 +32,12 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
     @Override
     protected void registerGroups() {
         OptionGroup general = new OptionGroup("general")
+                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("ui_style", GeneralConfig.UI_STYLE), GeneralConfig.UiStyle.values(),
+                        style -> Component.translatable(switch (style) {
+                            case DEFAULT -> "gui.yes_steve_model.config.ui_style.default";
+                            case WHITE_ROUNDED -> "gui.yes_steve_model.config.ui_style.white_rounded";
+                            case MODERN_TRANSLUCENT -> "gui.yes_steve_model.config.ui_style.modern_translucent";
+                        })))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("default_ui_mode", GeneralConfig.DEFAULT_UI_MODE),
                         GeneralConfig.DefaultUiMode.values(), mode -> Component.translatable(switch (mode) {
                             case WINDOWED -> "gui.yes_steve_model.config.default_ui_mode.windowed";

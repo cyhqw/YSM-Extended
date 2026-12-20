@@ -1,21 +1,23 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
+import com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen;
+import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
-import com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen;
-import com.elfmcys.yesstevemodel.gui.OptionRow;
+import net.minecraft.util.FormattedCharSequence;
 
 public final class LinkRow extends OptionRow<Object> {
     private final ModernModelInfoScreen owner;
     private final String label;
     private final String url;
-    private java.util.List<net.minecraft.util.FormattedCharSequence> urlLines = java.util.List.of();
+    private List<FormattedCharSequence> urlLines = List.of();
     private Component nameComponent;
 
     public LinkRow(ModernModelInfoScreen owner, String label, String url) {
@@ -30,22 +32,35 @@ public final class LinkRow extends OptionRow<Object> {
         super.setWidth(width);
         String key = "gui.yes_steve_model.url." + label;
         nameComponent = Language.getInstance().has(key) ? Component.translatable(key) : Component.literal(label);
-        var font = Minecraft.getInstance().font;
-        urlLines = font.width(nameComponent) + font.width(url) + 28 > width ? font.split(Component.literal(url), Math.max(1, width - 16)) : java.util.List.of();
+        Font font = Minecraft.getInstance().font;
+        urlLines = font.width(nameComponent) + font.width(url) + 28 > width ? font.split(Component.literal(url), Math.max(1, width - 16)) : List.of();
         height = urlLines.isEmpty() ? 20 : 10 + (1 + urlLines.size()) * (font.lineHeight + 1);
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         boolean hover = isHovered();
-        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(false, hover));
+        boolean rounded = theme.isRounded();
+        if (rounded) {
+            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0F, 0,
+                    hover ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : theme.cell(),
+                    hover ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.softEdge());
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(false, hover));
+        }
+
         Font font = Minecraft.getInstance().font;
         int textY = getY() + (urlLines.isEmpty() ? (height - 8) / 2 : 5);
-        g.text(font, nameComponent.copy().withStyle(ChatFormatting.UNDERLINE), getX() + 8, textY, theme.ink(), false);
+        g.text(font, nameComponent.copy().withStyle(ChatFormatting.UNDERLINE), getX() + 8, textY,
+                rounded ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.ink(), false);
         if (!urlLines.isEmpty()) {
-            for (var line : urlLines) { textY += font.lineHeight + 1; g.text(font, line, getX() + 8, textY, theme.muted(), false); }
+            for (FormattedCharSequence line : urlLines) {
+                textY += font.lineHeight + 1;
+                g.text(font, line, getX() + 8, textY, theme.muted(), false);
+            }
             return;
         }
+
         Component urlComp = Component.literal(url);
         int urlW = font.width(urlComp);
         int urlX = Math.max(getX() + 8 + font.width(nameComponent) + 12, getX() + width - urlW - 8);
@@ -58,8 +73,6 @@ public final class LinkRow extends OptionRow<Object> {
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
         owner.openUrlWithConfirm(url);
     }
 }

@@ -2,7 +2,10 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
-import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
 import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
@@ -11,10 +14,9 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import org.apache.commons.lang3.StringUtils;
-import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
 
 import java.util.*;
 
@@ -110,11 +112,11 @@ public class SearchSuggestions {
             if (index < 0) {
                 index = indexOf(fileName, query);
                 if (index >= 0) {
-                    add(new Entry(display, display, StringPool.EMPTY, 0, 0));
+                    add(new Entry(display, display, "", 0, 0));
                 }
                 continue;
             }
-            add(new Entry(display, display, StringPool.EMPTY, index, query.length()));
+            add(new Entry(display, display, "", index, query.length()));
         }
     }
 
@@ -152,7 +154,7 @@ public class SearchSuggestions {
             }
             int index = indexOf(name, query);
             if (index >= 0) {
-                add(new Entry("#" + name, name, StringPool.EMPTY, index, query.length(), entry.getKey()));
+                add(new Entry("#" + name, name, "", index, query.length(), entry.getKey()));
             }
         }
     }
@@ -165,7 +167,12 @@ public class SearchSuggestions {
         return PinyinMatcher.indexOf(value, query);
     }
 
-    private static final int MAX_VISIBLE = 8;
+    private static int maxVisible() {
+        if (GeneralConfig.SEARCH_SUGGESTION_COUNT == null) {
+            return 8;
+        }
+        return (int) Math.round(GeneralConfig.SEARCH_SUGGESTION_COUNT.get());
+    }
 
     public boolean isVisible() {
         if (suppressed || !searchBox.isFocused()) return false;
@@ -182,27 +189,27 @@ public class SearchSuggestions {
         }
         int left = getLeft();
         int top = getTop();
-        int height = Math.min(entries.size(), MAX_VISIBLE) * 12;
+        int height = Math.min(entries.size(), maxVisible()) * 12;
         return mouseX >= left && mouseX <= left + getWidth() && mouseY >= top && mouseY <= top + height;
     }
 
-    public boolean keyPressed(int keyCode) {
+    public boolean keyPressed(KeyEvent event) {
         if (!isVisible()) {
             return false;
         }
-        if (keyCode == 264) {
+        if (event.isDown()) {
             move(1);
             return true;
         }
-        if (keyCode == 265) {
+        if (event.isUp()) {
             move(-1);
             return true;
         }
-        if (keyCode == 258 || keyCode == 257) {
+        if (event.isCycleFocus() || event.isConfirmation()) {
             pendingPackPath = applySelected();
             return true;
         }
-        if (keyCode == 256) {
+        if (event.isEscape()) {
             suppress();
             return true;
         }
@@ -213,8 +220,8 @@ public class SearchSuggestions {
         selected = Math.floorMod(selected + delta, entries.size());
         if (selected < scrollOffset) {
             scrollOffset = selected;
-        } else if (selected >= scrollOffset + MAX_VISIBLE) {
-            scrollOffset = selected - MAX_VISIBLE + 1;
+        } else if (selected >= scrollOffset + maxVisible()) {
+            scrollOffset = selected - maxVisible() + 1;
         }
     }
 
@@ -241,13 +248,13 @@ public class SearchSuggestions {
         if (!isVisible() || indexAt(mouseX, mouseY) < 0) {
             return false;
         }
-        int max = Math.max(0, entries.size() - MAX_VISIBLE);
-        scrollOffset = Mth.clamp(scrollOffset - (int) Math.signum(delta), 0, max);
+        int max = Math.max(0, entries.size() - maxVisible());
+        scrollOffset = Math.clamp(scrollOffset - (int) Math.signum(delta), 0, max);
         return true;
     }
 
     private int indexAt(double mouseX, double mouseY) {
-        int visibleCount = Math.min(entries.size(), MAX_VISIBLE);
+        int visibleCount = Math.min(entries.size(), maxVisible());
         int left = getLeft();
         int top = getTop();
         if (mouseX < left || mouseX > left + getWidth() || mouseY < top || mouseY > top + visibleCount * 12) {
@@ -264,7 +271,7 @@ public class SearchSuggestions {
         }
         Entry entry = entries.get(selected);
         if (entry.packPath != null) {
-            searchBox.setValue(StringPool.EMPTY);
+            searchBox.setValue("");
             searchBox.setFocused(false);
         } else {
             searchBox.setValue(entry.insertion);
@@ -290,7 +297,7 @@ public class SearchSuggestions {
                 int hintWidth = entry.hint.isEmpty() ? 0 : font.width(entry.hint) + 8;
                 cachedWidth = Math.max(cachedWidth, font.width(entry.text) + hintWidth + 14);
             }
-            cachedWidth = Math.min(cachedWidth, 220); // 最大宽度220。
+            cachedWidth = Math.min(cachedWidth, 220);
         }
         return cachedWidth;
     }
@@ -312,22 +319,32 @@ public class SearchSuggestions {
         selectionDisplay += (selected - selectionDisplay) * (1.0f - (float) Math.exp(-dt * 25.0f));
         scrollDisplay += (scrollOffset - scrollDisplay) * (1.0f - (float) Math.exp(-dt * 20.0f));
 
-        int visibleCount = Math.min(entries.size(), MAX_VISIBLE);
+        int visibleCount = Math.min(entries.size(), maxVisible());
         int left = getLeft();
         int top = getTop();
         int width = getWidth();
         int fullHeight = visibleCount * 12;
         int height = Math.max(1, Math.round(fullHeight * openDisplay));
+        boolean rounded = WhiteRoundedUi.active();
 
         guiGraphics.nextStratum();
-        guiGraphics.fill(left, top, left + width, top + height, 0xE6100010);
+        if (rounded) {
+            WhiteRoundedUi.drawCard(guiGraphics, left, top, width, height, 6.0f, 2, -1, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+        } else {
+            guiGraphics.fill(left, top, left + width, top + height, 0xE6100010);
+        }
 
         guiGraphics.enableScissor(left, top, left + width, top + height);
         float selectionY = top + (selectionDisplay - scrollDisplay) * 12;
         if (selectionY + 12 > top && selectionY < top + height) {
-            guiGraphics.fill(left, Math.round(selectionY), left + width, Math.round(selectionY) + 12, 0xFF3C3C50);
+            if (rounded) {
+                RoundedRect.fill(guiGraphics, left + 2, Math.round(selectionY) + 1, width - 4, 10.0f, 4.0f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER));
+            } else {
+                guiGraphics.fill(left, Math.round(selectionY), left + width, Math.round(selectionY) + 12, 0xFF3C3C50);
+            }
         }
 
+        int textX = left + (rounded ? 6 : 4);
         for (int i = 0; i < entries.size(); i++) {
             float rowY = top + (i - scrollDisplay) * 12;
             if (rowY + 12 < top || rowY > top + height) {
@@ -335,26 +352,32 @@ public class SearchSuggestions {
             }
             Entry entry = entries.get(i);
             int textY = Math.round(rowY) + 2;
-            int textX = left + 4;
             boolean isSelected = i == selected;
             int hintWidth = StringUtils.isNotBlank(entry.hint) ? font.width(entry.hint) + 8 : 0;
-            renderHighlighted(guiGraphics, entry, textX, textY, isSelected, width - 8 - hintWidth);
+            renderHighlighted(guiGraphics, entry, textX, textY, isSelected, width - (rounded ? 10 : 8) - hintWidth);
             if (hintWidth > 0) {
-                guiGraphics.text(font, Component.literal(entry.hint).withStyle(ChatFormatting.ITALIC), left + width - hintWidth + 4, textY, 0xFF5F5F6F, false);
+                guiGraphics.text(font, Component.literal(entry.hint).withStyle(ChatFormatting.ITALIC), left + width - hintWidth + 4, textY,
+                        rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFF5F5F6F, false);
             }
         }
         guiGraphics.disableScissor();
 
-        if (entries.size() > MAX_VISIBLE) {
+        if (entries.size() > maxVisible()) {
             int barHeight = Math.max(8, height * visibleCount / entries.size());
             int maxScroll = Math.max(1, entries.size() - visibleCount);
             int barY = top + Math.round((height - barHeight) * (scrollDisplay / maxScroll));
-            guiGraphics.fill(left + width - 2, barY, left + width - 1, barY + barHeight, 0xFF7F7F9F);
+            if (rounded) {
+                RoundedRect.pill(guiGraphics, left + width - 3, barY, 2.0f, barHeight, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG));
+            } else {
+                guiGraphics.fill(left + width - 2, barY, left + width - 1, barY + barHeight, 0xFF7F7F9F);
+            }
         }
     }
 
     private void renderHighlighted(GuiGraphicsExtractor guiGraphics, Entry entry, int x, int y, boolean isSelected, int maxWidth) {
-        int baseColor = isSelected ? 0xFFFFFF55 : -1;
+        boolean rounded = WhiteRoundedUi.active();
+        int baseColor = rounded ? (isSelected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : (isSelected ? 0xFFFFFF55 : -1);
+        int matchColor = rounded ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : 0xFF55FF55;
         String text = entry.text;
         if (font.width(text) > maxWidth) {
             text = font.plainSubstrByWidth(text, maxWidth - font.width("...")) + "...";
@@ -369,7 +392,7 @@ public class SearchSuggestions {
         int cursor = x;
         guiGraphics.text(font, before, cursor, y, baseColor, false);
         cursor += font.width(before);
-        guiGraphics.text(font, match, cursor, y, 0xFF55FF55, false);
+        guiGraphics.text(font, match, cursor, y, matchColor, false);
         cursor += font.width(match);
         guiGraphics.text(font, after, cursor, y, baseColor, false);
     }
@@ -400,7 +423,7 @@ public class SearchSuggestions {
         private Entry(String insertion, String text, String hint, int matchIndex, int matchLength, String packPath) {
             this.insertion = insertion;
             this.text = text;
-            this.hint = hint == null ? StringPool.EMPTY : hint;
+            this.hint = hint == null ? "" : hint;
             this.matchIndex = matchIndex;
             this.matchLength = matchLength;
             this.packPath = packPath;

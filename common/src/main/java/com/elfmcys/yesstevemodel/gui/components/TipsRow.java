@@ -1,13 +1,13 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
+import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
-import com.elfmcys.yesstevemodel.gui.OptionRow;
-
-import java.util.List;
 
 public final class TipsRow extends OptionRow<Object> {
     private final String text;
@@ -24,7 +24,7 @@ public final class TipsRow extends OptionRow<Object> {
         Font font = Minecraft.getInstance().font;
         cachedLines = font.split(Component.literal(text), Math.max(20, width - 16));
         cachedWidth = width;
-        this.height = Math.max(18, cachedLines.size() * 10 + 8);
+        height = Math.max(18, cachedLines.size() * 10 + 8);
     }
 
     @Override
@@ -36,9 +36,14 @@ public final class TipsRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         recomputeLines();
-        g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0F, 0, theme.cell(), theme.softEdge());
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell());
+        }
+
         Font font = Minecraft.getInstance().font;
         int y = getY() + 4;
         for (FormattedCharSequence line : cachedLines) {

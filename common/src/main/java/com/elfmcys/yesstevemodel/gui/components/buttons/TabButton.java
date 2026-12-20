@@ -1,19 +1,19 @@
 package com.elfmcys.yesstevemodel.gui.components.buttons;
 
-import net.minecraft.client.input.MouseButtonEvent;
-
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
+import com.elfmcys.yesstevemodel.gui.OptionGroup;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
-import com.elfmcys.yesstevemodel.gui.OptionGroup;
-import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
-
-import java.util.function.Consumer;
+import net.minecraft.client.input.MouseButtonEvent;
 
 public class TabButton extends AbstractWidget {
     private final DefaultUiTheme theme;
-
     private final OptionGroup group;
     private final Consumer<OptionGroup> onSelect;
     private boolean selected;
@@ -39,32 +39,54 @@ public class TabButton extends AbstractWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        boolean highlight = isHoveredOrFocused();
-        g.fill(getX(), getY(), getRight(), getBottom(), theme.cell(selected, highlight));
-        if (isFocused()) g.outline(getX(), getY(), width, height, theme.muted());
-        if (selected && !horizontal) {
-            int tip = getRight() - 9, middle = getY() + height / 2;
-            for (int step = 0; step < 3; step++) {
-                g.fill(tip - step, middle - step, tip - step + 1, middle - step + 1, theme.ink());
-                g.fill(tip - step, middle + step, tip - step + 1, middle + step + 1, theme.ink());
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+        boolean highlight = isHighlighted();
+        int ink;
+        int textY;
+        if (theme.isRounded()) {
+            int fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : (highlight ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : 0);
+            if (fill != 0) {
+                RoundedRect.pill(g, getX(), getY(), width, height, fill);
             }
-        }
-        int ink = selected || highlight ? theme.ink() : theme.muted();
-        int textY = getY() + (height - 8) / 2;
-        if (horizontal) {
-            int tw = Minecraft.getInstance().font.width(getMessage());
-            int textX = getX() + Math.max(6, (width - tw) / 2);
-            g.text(Minecraft.getInstance().font, getMessage(), textX, textY, ink, false);
+            if (isFocused()) {
+                RoundedRect.pillOutline(g, getX(), getY(), width, height, 1.0F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            }
+            if (selected && horizontal) {
+                int barW = Math.max(16, width - 20);
+                RoundedRect.pill(g, getX() + (width - barW) / 2.0F, getBottom() - 2.5F, barW, 2.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            } else if (selected) {
+                RoundedRect.pill(g, getX() + 3, getY() + 5, 2.5F, height - 10, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+            }
+            ink = selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER)
+                    : (highlight ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY));
+            textY = getY() + (height - 9) / 2 + 1;
         } else {
-            g.text(Minecraft.getInstance().font, getMessage(), getX() + 10, textY, ink, false);
+            g.fill(getX(), getY(), getRight(), getBottom(), theme.cell(selected, highlight));
+            if (isFocused()) g.outline(getX(), getY(), width, height, theme.muted());
+            if (selected && !horizontal) {
+                int tip = getRight() - 9, middle = getY() + height / 2;
+                for (int step = 0; step < 3; step++) {
+                    g.fill(tip - step, middle - step, tip - step + 1, middle - step + 1, theme.ink());
+                    g.fill(tip - step, middle + step, tip - step + 1, middle + step + 1, theme.ink());
+                }
+            }
+            ink = selected || highlight ? theme.ink() : theme.muted();
+            textY = getY() + (height - 8) / 2;
         }
+
+        Font font = Minecraft.getInstance().font;
+        int textX;
+        if (horizontal) {
+            int tw = font.width(getMessage());
+            textX = getX() + Math.max(6, (width - tw) / 2);
+        } else {
+            textX = getX() + (theme.isRounded() ? 12 : 10);
+        }
+        g.text(font, getMessage(), textX, textY, ink, false);
     }
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
-        double mouseX = event.x();
-        double mouseY = event.y();
         onSelect.accept(group);
     }
 

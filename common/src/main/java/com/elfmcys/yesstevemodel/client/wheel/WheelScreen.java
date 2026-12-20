@@ -2,15 +2,20 @@ package com.elfmcys.yesstevemodel.client.wheel;
 
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.event.AnimationLockEvent;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
+
 import java.util.*;
+import java.util.function.Supplier;
 
 final class WheelScreen extends Screen {
     final WheelActionExecutor executor;
@@ -36,7 +41,7 @@ final class WheelScreen extends Screen {
     WheelScreen(WheelActionExecutor executor, boolean quick, String initialCategory) {
         super(text(quick ? "quick" : "title"));
         this.executor = executor; catalog = executor.catalog; this.quick = quick;
-        if (!initialCategory.isEmpty()) { back.push(new Place("",0)); category=initialCategory; }
+        if (!initialCategory.isEmpty()) { back.push(new Place("", 0)); category = initialCategory; }
     }
     List<WheelPreset> currentSlots() {
         var saved = ClientOnlySelection.wheel(executor.modelId);
@@ -62,11 +67,13 @@ final class WheelScreen extends Screen {
         var lockTitle = text(AnimationLockEvent.isLocked() ? "locked" : "free");
         Runnable toggle = () -> { AnimationLockEvent.toggleLock(); init(); };
         int hub = (int)Math.ceil(layout.hubRadius());
-        lock = addRenderableWidget(new Button(layout.x() - hub, layout.y() - hub, hub * 2, hub * 2, lockTitle, ignored -> toggle.run(), java.util.function.Supplier::get) {
+        lock = addRenderableWidget(new Button(layout.x() - hub, layout.y() - hub, hub * 2, hub * 2, lockTitle, ignored -> toggle.run(), Supplier::get) {
             @Override public boolean isMouseOver(double mouseX, double mouseY) { return isActive() && layout.inHub(mouseX, mouseY); }
-            @Override protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) { isHovered = isMouseOver(mouseX, mouseY); }
+            @Override protected void extractContents(GuiGraphicsExtractor graphics) {
+                isHovered = isMouseOver(graphics.mouseX(), graphics.mouseY());
+            }
         });
-        lock.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.translatable("gui.yes_steve_model.roulette." + (AnimationLockEvent.isLocked() ? "lock_on" : "lock_off"))));
+        lock.setTooltip(Tooltip.create(Component.translatable("gui.yes_steve_model.roulette." + (AnimationLockEvent.isLocked() ? "lock_on" : "lock_off"))));
     }
     private Button button(int x, int y, int width, Component title, Runnable action) {
         return addRenderableWidget(ExpressionWheelSkin.button(x, y, width, title, action, false));
@@ -86,8 +93,11 @@ final class WheelScreen extends Screen {
             sectorLabels[slot] = WheelLabel.fit(font, labels[slot], Math.max(10, (int)(layout.radius() * .44)), Math.clamp((int)(layout.radius() * .28) / font.lineHeight, 1, 3));
         }
     }
-    @Override public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {}
-    @Override public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial) {
+    @Override public void extractBackground(GuiGraphicsExtractor graphics) {}
+    @Override public void extractRenderState(GuiGraphicsExtractor graphics) {
+        int mouseX = graphics.mouseX();
+        int mouseY = graphics.mouseY();
+        float partial = graphics.partialTicks();
         float popupProgress = panel == null ? 0 : panel.progress();
         if (panel != null && panel.closing() && popupProgress == 0) finishPanel();
         float wheelOpacity = panel == null ? 1 : 1 - popupProgress * (panel.overlaps() ? 1 : .50f);
@@ -97,9 +107,10 @@ final class WheelScreen extends Screen {
     private void drawWheel(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partial, float opacity) {
         int centerX = layout.x(), centerY = layout.y(), selected = panel != null ? panel.sourceSlot : gearFocus >= 0 ? gearFocus : layout.sector(mouseX, mouseY);
         float progress = (float)Math.clamp((System.nanoTime() - opened) / 140_000_000d, 0, 1);
-        float radius = layout.radius() * (1 - .10f * (1-progress)*(1-progress));
+        float radius = layout.radius() * (1 - .10f * (1 - progress) * (1 - progress));
         double heading = panel != null || gearFocus >= 0 ? (selected + .5) * WheelLayout.ANGLE : Math.atan2(mouseY - centerY, mouseX - centerX);
         boolean focus = panel == null && (layout.inHub(mouseX, mouseY) || !quick && lock.isFocused() && minecraft.getLastInputType().isKeyboard());
+        boolean whiteRounded = ExpressionWheelSkin.isWhiteRounded();
         ExpressionWheelSkin.hub(graphics, layout, quick ? CANCEL : lock.getMessage(), heading, selected >= 0 && enabled[selected], focus, opacity);
         for (int slot = 0; slot < 8; slot++) {
             float start = (float)(slot * WheelLayout.ANGLE + .016), end = (float)((slot + 1) * WheelLayout.ANGLE - .016);
@@ -116,29 +127,49 @@ final class WheelScreen extends Screen {
                 lineY += 7;
                 ExpressionWheelSkin.slotIcon(graphics, labelX, lineY - 9, quick ? null : catalog.entries(category).get(index), quick && !slots.get(index).steps().isEmpty(), slot, opacity);
             }
-            int labelColor = enabled[slot] ? ExpressionWheelSkin.INK : ExpressionWheelSkin.MUTED;
+            int labelColor = enabled[slot] ? ExpressionWheelSkin.ink() : ExpressionWheelSkin.muted();
+            if (whiteRounded && active) labelColor = WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER);
             for (var line : lines) {
-                graphics.centeredText(font, line, labelX, lineY, ClassicActionConfigPanel.fade(labelColor, opacity));
+                graphics.text(font, line, labelX - font.width(line) / 2, lineY, ClassicActionConfigPanel.fade(labelColor, opacity), !whiteRounded);
                 lineY += font.lineHeight;
             }
-            if (gear) graphics.centeredText(font, "⚙", centerX + (int)(Math.cos(angle)*radius*.39), centerY + (int)(Math.sin(angle)*radius*.39) - 4, ClassicActionConfigPanel.fade(0xFFFFFFFF, opacity));
+            if (gear) {
+                int gearInk = whiteRounded && !gearSelected ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFFFFFFF;
+                graphics.text(font, "⚙", centerX + (int)(Math.cos(angle) * radius * .39) - font.width("⚙") / 2, centerY + (int)(Math.sin(angle) * radius * .39) - 4,
+                        ClassicActionConfigPanel.fade(gearInk, opacity), !whiteRounded);
+            }
         }
         String pageLabel = (page + 1) + " / " + WheelLayout.pages(count());
         int top = centerY - layout.radius();
-        if (WheelLayout.pages(count()) > 1) graphics.centeredText(font, pageLabel, centerX, top - 26, ClassicActionConfigPanel.fade(ExpressionWheelSkin.ACCENT, opacity));
+        if (WheelLayout.pages(count()) > 1) {
+            if (whiteRounded) {
+                int pw = font.width(pageLabel) + 12;
+                RoundedRect.pill(graphics, centerX - pw / 2.0F, top - 29, pw, 12.0F, ClassicActionConfigPanel.fade(WhiteRoundedUi.card(), opacity));
+                graphics.text(font, pageLabel, centerX - font.width(pageLabel) / 2, top - 27, ClassicActionConfigPanel.fade(ExpressionWheelSkin.accent(), opacity), false);
+            } else {
+                graphics.centeredText(font, pageLabel, centerX, top - 26, ClassicActionConfigPanel.fade(ExpressionWheelSkin.accent(), opacity));
+            }
+        }
         boolean hovered = selected >= 0 && page * 8 + selected < count();
         String label = hovered ? headerLabels[selected] : category.isEmpty() ? getTitle().getString() : font.plainSubstrByWidth(WheelLabel.normalize(category).replace('\n', ' '), layout.radius() * 2);
         int half = Math.min(layout.radius() + 3, font.width(label) / 2 + 8);
-        ExpressionWheelSkin.outerPlate(graphics, centerX - half, top - 16, centerX + half, top - 2, ClassicActionConfigPanel.fade(ExpressionWheelSkin.SURFACE, opacity));
-        graphics.centeredText(font, label, centerX, top - 13, ClassicActionConfigPanel.fade(0xFFFFFFFF, opacity));
+        if (whiteRounded) {
+            WhiteRoundedUi.drawCard(graphics, centerX - half, top - 16, half * 2, 14, 7.0F, 1,
+                    ClassicActionConfigPanel.fade(WhiteRoundedUi.card(), opacity),
+                    ClassicActionConfigPanel.fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), opacity));
+            graphics.text(font, label, centerX - font.width(label) / 2, top - 13, ClassicActionConfigPanel.fade(WhiteRoundedUi.color(WhiteRoundedUi.INK), opacity), false);
+        } else {
+            ExpressionWheelSkin.outerPlate(graphics, centerX - half, top - 16, centerX + half, top - 2, ClassicActionConfigPanel.fade(ExpressionWheelSkin.surface(), opacity));
+            graphics.centeredText(font, label, centerX, top - 13, ClassicActionConfigPanel.fade(0xFFFFFFFF, opacity));
+        }
         if (!quick && panel == null) {
-            super.extractRenderState(graphics, mouseX, mouseY, partial);
+            super.extractRenderState(graphics);
         }
         if (panel == null && hovered) {
             var entry = quick ? null : catalog.entries(category).get(page * 8 + selected);
-            String detail = entry == null ? "" : entry.configOnly() || entry.group() != null && layout.inner(mouseX,mouseY) ? text("configure_action").getString() : entry.description();
+            String detail = entry == null ? "" : entry.configOnly() || entry.group() != null && layout.inner(mouseX, mouseY) ? text("configure_action").getString() : entry.description();
             if (quick && !enabled[selected] && !slots.get(page * 8 + selected).empty()) detail = text("invalid").getString();
-            if (!detail.isBlank() || sectorLabels[selected].truncated()) graphics.setTooltipForNextFrame(font, font.split(Component.literal(labels[selected] + (detail.isBlank() ? "" : "\n" + detail)), Math.min(220, width/2)), mouseX, mouseY);
+            if (!detail.isBlank() || sectorLabels[selected].truncated()) graphics.setTooltipForNextFrame(font, font.split(Component.literal(labels[selected] + (detail.isBlank() ? "" : "\n" + detail)), Math.min(220, width / 2)), mouseX, mouseY);
         }
     }
     WheelPreset pointedPreset() {
@@ -193,12 +224,12 @@ final class WheelScreen extends Screen {
                 if (layout.sector(event.x(), event.y()) == panel.sourceSlot && (catalog.entries(category).get(page * 8 + panel.sourceSlot).configOnly() || layout.inner(event.x(), event.y()))) panel.reopen();
                 swallowRelease = true;
             } else if (!panel.contains(event.x(), event.y())) { panel.close(); swallowRelease = true; }
-            else if (event.button() == 0) super.mouseClicked(event, twice);
+            else if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) super.mouseClicked(event, twice);
             return true;
         }
         if (super.mouseClicked(event, twice)) return true;
         int slot = layout.sector(event.x(), event.y());
-        if (slot < 0 || event.button() != 0) return false;
+        if (slot < 0 || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         choose(slot, layout.inner(event.x(), event.y())); swallowRelease = panel != null; return true;
     }
     @Override public boolean mouseReleased(MouseButtonEvent event) {
@@ -220,15 +251,15 @@ final class WheelScreen extends Screen {
     @Override public boolean keyPressed(KeyEvent event) {
         if (panel != null) {
             if (!panel.closing()) {
-                if (event.key() == GLFW.GLFW_KEY_PAGE_DOWN || event.key() == GLFW.GLFW_KEY_PAGE_UP) panel.scroll(event.key() == GLFW.GLFW_KEY_PAGE_DOWN ? 5 : -5);
+                if (event.key() == InputConstants.KEY_PAGEDOWN || event.key() == InputConstants.KEY_PAGEUP) panel.scroll(event.key() == InputConstants.KEY_PAGEDOWN ? 5 : -5);
                 else super.keyPressed(event);
             }
             return true;
         }
-        if (!quick && gearFocus >= 0 && event.key() == GLFW.GLFW_KEY_ENTER && getFocused() == null) { choose(gearFocus, true); return true; }
-        if (!quick && event.key() >= GLFW.GLFW_KEY_1 && event.key() <= GLFW.GLFW_KEY_8) {
-            int slot = event.key() - GLFW.GLFW_KEY_1;
-            boolean gear = (event.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (!quick && gearFocus >= 0 && event.isConfirmation() && getFocused() == null) { choose(gearFocus, true); return true; }
+        if (!quick && event.key() >= InputConstants.KEY_1 && event.key() <= InputConstants.KEY_8) {
+            int slot = event.key() - InputConstants.KEY_1;
+            boolean gear = event.hasShiftDown();
             if (!gear || enabled[slot] && catalog.entries(category).get(page * 8 + slot).group() != null) choose(slot, gear);
             return true;
         }
