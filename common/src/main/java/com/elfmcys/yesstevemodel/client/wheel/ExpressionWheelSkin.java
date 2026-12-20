@@ -159,6 +159,8 @@ final class ExpressionWheelSkin {
 
     static ConfigCheckBox choice(Component label, Consumer<Boolean> action, boolean radio) {
         return new ConfigCheckBox(0, 0, label, action) {
+            @Override protected int labelOffset() { return radio ? 14 : super.labelOffset(); }
+
             @Override protected int disabledTextColor() { return muted() & 0xFFFFFF; }
 
             @Override protected int textColor() {

@@ -41,7 +41,7 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
         int tint = Math.round(alpha * 255.0F) << 24 | (active ? textColor() : disabledTextColor());
         drawIndicator(guiGraphics, isStateTriggered, tint);
         Font font = Minecraft.getInstance().font;
-        int labelOffset = WhiteRoundedUi.active() ? 19 : 14;
+        int labelOffset = labelOffset();
         int available = Math.max(1, getWidth() - (labelOffset + 2));
         if (available != labelWidth) {
             labelWidth = available;
@@ -53,6 +53,10 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
             displayLabel = Language.getInstance().getVisualOrder(text);
         }
         guiGraphics.text(font, displayLabel, getX() + labelOffset, getY() + 2, tint, false);
+    }
+
+    protected int labelOffset() {
+        return WhiteRoundedUi.active() ? 19 : 14;
     }
 
     protected int textColor() {

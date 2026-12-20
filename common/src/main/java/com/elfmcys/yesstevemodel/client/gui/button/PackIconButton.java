@@ -49,6 +49,10 @@ public class PackIconButton extends Button {
 
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
         guiGraphics.blit(GuiPipeline.TEXTURED, icon, getX(), getY(), 0.0F, 0.0F, width, height, width, height);
+        if (whiteRounded) {
+            // The texture can contain its own label background, independent of the current theme.
+            RoundedRect.fill(guiGraphics, getX() + 1, getY() + height - 21, width - 2, 20, 3.0F, WhiteRoundedUi.card() | 0xFF000000);
+        }
         int textColor = whiteRounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : 0xFF555555;
         List<FormattedCharSequence> lines = font.split(getMessage(), Math.max(1, width - 7));
         if (lines.size() > 1) {

@@ -20,6 +20,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -123,8 +124,11 @@ final class ModelSelectionView {
     }
 
     private void pageButton(String region, String label, int delta) {
-        addControl(new FlatColorButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region),
-                Component.translatable(label), ignored -> turnPage(delta, false)));
+        Component title = Component.translatable(label);
+        var button = new FlatColorButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region),
+                title, ignored -> turnPage(delta, false));
+        if (font.width(title) > button.getWidth() - 8) button.setTooltip(Tooltip.create(title));
+        addControl(button);
     }
 
     private void addControl(AbstractWidget widget) {
