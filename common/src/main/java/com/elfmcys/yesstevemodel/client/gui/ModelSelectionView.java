@@ -59,6 +59,8 @@ final class ModelSelectionView {
     private IconButton authorizationButton;
     private IconButton allModelsButton;
     private IconButton starModelsButton;
+    private FlatColorButton previousButton;
+    private FlatColorButton nextButton;
     private ModelListQuery.Catalog catalog;
     private boolean metadataStale;
     private List<ModelListQuery.Entry> matches = List.of();
@@ -102,8 +104,8 @@ final class ModelSelectionView {
         updateCategorySelection();
         icon("settings", 16, 16, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
         icon("folder", 80, 0, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
-        pageButton("previous", "gui.yes_steve_model.pre_page", -1);
-        pageButton("next", "gui.yes_steve_model.next_page", 1);
+        previousButton = pageButton("previous", "gui.yes_steve_model.pre_page", -1);
+        nextButton = pageButton("next", "gui.yes_steve_model.next_page", 1);
 
         readCatalog();
         queryCatalog();
@@ -123,12 +125,13 @@ final class ModelSelectionView {
         return button;
     }
 
-    private void pageButton(String region, String label, int delta) {
+    private FlatColorButton pageButton(String region, String label, int delta) {
         Component title = Component.translatable(label);
         var button = new FlatColorButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region),
                 title, ignored -> turnPage(delta, false));
         if (font.width(title) > button.getWidth() - 8) button.setTooltip(Tooltip.create(title));
         addControl(button);
+        return button;
     }
 
     private void addControl(AbstractWidget widget) {
@@ -187,6 +190,15 @@ final class ModelSelectionView {
         setRequestedPage(page.index());
         parentButton.setVisible(canNavigateUp());
         parentButton.active = parentButton.isVisible();
+        boolean multiPage = page.maxPage() > 0;
+        if (previousButton != null) {
+            previousButton.setVisible(multiPage);
+            previousButton.active = multiPage && page.index() > 0;
+        }
+        if (nextButton != null) {
+            nextButton.setVisible(multiPage);
+            nextButton.active = multiPage && page.index() < page.maxPage();
+        }
         cards.show(grid, page.entries(), registerAll);
     }
 
@@ -363,15 +375,27 @@ final class ModelSelectionView {
 
     void renderControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
         boolean rounded = WhiteRoundedUi.active();
+        if (rounded && allModelsButton != null && authButtonReady()) {
+            int trackL = Math.min(allModelsButton.getX(), Math.min(starModelsButton.getX(), authorizationButton.getX())) - 2;
+            int trackT = Math.min(allModelsButton.getY(), Math.min(starModelsButton.getY(), authorizationButton.getY())) - 2;
+            int trackR = Math.max(allModelsButton.getRight(), Math.max(starModelsButton.getRight(), authorizationButton.getRight())) + 2;
+            int trackB = Math.max(allModelsButton.getBottom(), Math.max(starModelsButton.getBottom(), authorizationButton.getBottom())) + 2;
+            com.elfmcys.yesstevemodel.gpu.RoundedRect.pill(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT,
+                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER), 0.75F));
+            com.elfmcys.yesstevemodel.gpu.RoundedRect.pillOutline(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT, 1.0F,
+                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.6F));
+        }
         int separatorX = uiX("separator"), separatorY = uiY("separator");
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
         search.extractRenderState(guiGraphics);
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search").withStyle(ChatFormatting.ITALIC), uiX("search") + (rounded ? 6 : 4), uiY("search") + 4, style.color("muted"), !rounded);
+            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search"), uiX("search") + (rounded ? 6 : 4), uiY("search") + 4, style.color("muted"), !rounded);
         }
-        String pageNumber = String.format("%d/%d", page.index() + 1, page.maxPage() + 1);
-        int pageX = uiX("pageNumber") + (uiWidth("pageNumber") - font.width(pageNumber)) / 2;
-        guiGraphics.text(font, pageNumber, pageX, uiY("pageNumber"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFF3EFE0, !rounded);
+        if (page != null && page.maxPage() > 0) {
+            String pageNumber = String.format("%d / %d", page.index() + 1, page.maxPage() + 1);
+            int pageX = uiX("pageNumber") + (uiWidth("pageNumber") - font.width(pageNumber)) / 2;
+            guiGraphics.text(font, pageNumber, pageX, uiY("pageNumber"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFF3EFE0, !rounded);
+        }
         renderBreadcrumb(guiGraphics, mouseX, mouseY);
         renderSyncStatus(guiGraphics);
         for (AbstractWidget widget : controls) {
@@ -387,6 +411,10 @@ final class ModelSelectionView {
             guiGraphics.nextStratum();
             guiGraphics.setTooltipForNextFrame(this.font, this.font.split(tip, 320), mouseX, mouseY);
         }
+    }
+
+    private boolean authButtonReady() {
+        return starModelsButton != null && authorizationButton != null;
     }
 
     private List<BreadcrumbSegment> buildBreadcrumb() {

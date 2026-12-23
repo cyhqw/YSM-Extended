@@ -1,9 +1,8 @@
 {
   "gui.yes_steve_model.config.ui_style": "UI 스타일",
-  "gui.yes_steve_model.config.ui_style.desc": "모든 YSM 화면의 비주얼 스타일을 전환합니다(기본 다크, 화이트 라운드 스타일 또는 모던 반투명 글래스 스타일).",
-  "gui.yes_steve_model.config.ui_style.default": "기본",
-  "gui.yes_steve_model.config.ui_style.white_rounded": "화이트 라운드 스타일",
-  "gui.yes_steve_model.config.ui_style.modern_translucent": "모던 반투명 스타일",
+  "gui.yes_steve_model.config.ui_style.desc": "모든 YSM 화면의 비주얼 스타일을 전환합니다(클래식 또는 라운드).",
+  "gui.yes_steve_model.config.ui_style.default": "클래식",
+  "gui.yes_steve_model.config.ui_style.rounded": "라운드",
   "gui.yes_steve_model.config.disable_projectile_model": "투사체 모델 렌더링 비활성화",
   "gui.yes_steve_model.config.disable_vehicle_model": "탈것 모델 렌더링 비활성화",
   "key.category.yes_steve_model.main": "YSM-Extended",

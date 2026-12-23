@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.renderer.state;
 
 import com.elfmcys.yesstevemodel.geckolib3.geo.PreparedModelMesh;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectSnapshot;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -19,6 +20,8 @@ public final class YsmLivingRenderState extends AvatarRenderState implements Ysm
     public boolean fireRenderEvents = true;
     public boolean cancelled;
     public boolean disableCulling;
+    public ModelSwitchEffectSnapshot switchEffect;
+    public float switchWhiteFlash;
 
     public YsmLivingRenderState(EntityRenderer<?, ?> renderer) {
         this.renderer = renderer;

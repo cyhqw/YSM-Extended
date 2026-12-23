@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.animation.AnimationTracker;
@@ -156,15 +157,19 @@ public class ModelButton extends Button {
         int previewHeight = Math.max(1, this.height - 20);
         boolean whiteRounded = WhiteRoundedUi.active();
         boolean highlighted = !this.isStarred && isHighlighted();
+        boolean equipped = minecraft.player != null && PlayerCapability.get(minecraft.player)
+                .map(cap -> this.targetModelId.equals(cap.getModelId())).orElse(false);
         if (whiteRounded) {
-            int cardBg = this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH) : (highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD));
-            int cardBorder = highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
-            WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 7.0f, highlighted ? 1 : 0, cardBg, cardBorder);
+            int cardBg = this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH)
+                    : (highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD));
+            int cardBorder = (highlighted || equipped) ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
+            WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 7.0f, (highlighted || equipped) ? 1 : 0, cardBg, cardBorder);
         } else {
             guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
         }
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
-            guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+            guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(),
+                    x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
             drawPending(guiGraphics, font, this.targetModelId, x, y, this.width, previewHeight, this.transferMotion);
@@ -178,19 +183,33 @@ public class ModelButton extends Button {
         }
         guiGraphics.nextStratum();
         if (this.foregroundTexture != null && this.foregroundTexture.getResourceLocation().isPresent()) {
-            guiGraphics.blit(GuiPipeline.TEXTURED, this.foregroundTexture.getResourceLocation().get(), x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
+            guiGraphics.blit(GuiPipeline.TEXTURED, this.foregroundTexture.getResourceLocation().get(),
+                    x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         boolean hasCustomBackground = this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent();
-        int nameColor = whiteRounded && !hasCustomBackground ? (this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : 0xFFF3EFE0;
+        if (hasCustomBackground) {
+            // Soft bottom scrim so single-line model names stay legible over any custom artwork.
+            guiGraphics.fillGradient(x, y + this.height - 22, x + this.width, y + this.height, 0x00000000, 0xB8090D16);
+        }
+        int nameColor = whiteRounded && !hasCustomBackground ? (this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : 0xFFF8FAFC;
         drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, nameColor);
-        if (highlighted) {
+        if (equipped || highlighted) {
             if (whiteRounded) {
-                RoundedRect.outline(guiGraphics, x, y, this.width, this.height, 7.0f, 1.5f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                RoundedRect.outline(guiGraphics, x, y, this.width, this.height, 7.0f, equipped ? 1.75f : 1.5f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {
-                guiGraphics.fillGradient(x, y + 1, x + 1, y + this.height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(x, y, x + this.width, y + 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(x + this.width - 1, y + 1, x + this.width, y + this.height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(x, y + this.height - 1, x + this.width, y + this.height, 0xFFF3EFE0, 0xFFF3EFE0);
+                int borderColor = equipped ? 0xFF60A5FA : 0xFFF3EFE0;
+                guiGraphics.fillGradient(x, y + 1, x + 1, y + this.height - 1, borderColor, borderColor);
+                guiGraphics.fillGradient(x, y, x + this.width, y + 1, borderColor, borderColor);
+                guiGraphics.fillGradient(x + this.width - 1, y + 1, x + this.width, y + this.height - 1, borderColor, borderColor);
+                guiGraphics.fillGradient(x, y + this.height - 1, x + this.width, y + this.height, borderColor, borderColor);
+            }
+        }
+        if (equipped) {
+            if (whiteRounded) {
+                RoundedRect.pill(guiGraphics, x + 4, y + 4, 6, 6, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                RoundedRect.pillOutline(guiGraphics, x + 4, y + 4, 6, 6, 1.0f, WhiteRoundedUi.ON_PRIMARY);
+            } else {
+                guiGraphics.fill(x + 3, y + 3, x + 7, y + 7, 0xFF60A5FA);
             }
         }
         if (this.isStarred) {
@@ -211,13 +230,12 @@ public class ModelButton extends Button {
 
     public static void drawDisplayName(GuiGraphicsExtractor guiGraphics, Font font, Component displayName, int x, int y, int width, int height, int color) {
         boolean shadow = !WhiteRoundedUi.active();
-        List<FormattedCharSequence> lines = font.split(displayName, Math.max(1, width - 7));
-        if (lines.size() > 1) {
-            guiGraphics.text(font, lines.get(0), x + (width - font.width(lines.get(0))) / 2, y + height - 19, color, shadow);
-            guiGraphics.text(font, lines.get(1), x + (width - font.width(lines.get(1))) / 2, y + height - 10, color, shadow);
-        } else {
-            guiGraphics.text(font, displayName, x + (width - font.width(displayName)) / 2, y + height - 15, color, shadow);
-        }
+        String raw = displayName.getString();
+        int maxW = Math.max(1, width - 6);
+        String fitted = font.width(raw) > maxW
+                ? font.plainSubstrByWidth(raw, Math.max(1, maxW - font.width("…"))) + "…"
+                : raw;
+        guiGraphics.text(font, fitted, x + (width - font.width(fitted)) / 2, y + height - 14, color, shadow);
     }
 
     public static void drawPending(GuiGraphicsExtractor graphics, Font font, String id, int x, int y, int width, int height, boolean motion) {

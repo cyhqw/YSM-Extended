@@ -8,12 +8,7 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
     public static final DefaultUiTheme DARK = new DefaultUiTheme(GeneralConfig.UiStyle.DEFAULT,
             0xFF141414, 0xFF2A2A2A, 0xFF202020, 0xFF393939, 0xFF515151, 0xFF111111,
             0xFF737373, 0xFF565656, 0xFFF2F2F2, 0xFFBDBDBD, 0xFFFFFFFF, 0xFFD2D2D2, 0xFF141414, 0xFF929292);
-    public static final DefaultUiTheme WHITE_ROUNDED = new DefaultUiTheme(GeneralConfig.UiStyle.WHITE_ROUNDED,
-            WhiteRoundedUi.SURFACE, WhiteRoundedUi.SURFACE_CARD, WhiteRoundedUi.SURFACE_CONTAINER, WhiteRoundedUi.SURFACE_CONTAINER_HIGH,
-            WhiteRoundedUi.PRIMARY_CONTAINER, WhiteRoundedUi.SURFACE_CARD, WhiteRoundedUi.OUTLINE, WhiteRoundedUi.OUTLINE_VARIANT,
-            WhiteRoundedUi.INK, WhiteRoundedUi.INK_SECONDARY, WhiteRoundedUi.PRIMARY, WhiteRoundedUi.PRIMARY,
-            WhiteRoundedUi.ON_PRIMARY, WhiteRoundedUi.INK_DISABLED);
-    public static final DefaultUiTheme MODERN_TRANSLUCENT = new DefaultUiTheme(GeneralConfig.UiStyle.MODERN_TRANSLUCENT,
+    public static final DefaultUiTheme ROUNDED = new DefaultUiTheme(GeneralConfig.UiStyle.ROUNDED,
             WhiteRoundedUi.MODERN_SURFACE, WhiteRoundedUi.MODERN_SURFACE_CARD, WhiteRoundedUi.MODERN_SURFACE_CONTAINER,
             WhiteRoundedUi.MODERN_SURFACE_CONTAINER, WhiteRoundedUi.MODERN_PRIMARY_CONTAINER, WhiteRoundedUi.MODERN_SURFACE_CARD,
             WhiteRoundedUi.MODERN_OUTLINE, 0x3D94A3B8, WhiteRoundedUi.MODERN_INK, WhiteRoundedUi.MODERN_INK_SECONDARY,
@@ -21,20 +16,12 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
             WhiteRoundedUi.MODERN_INK_DISABLED);
 
     public boolean isRounded() {
-        return style != GeneralConfig.UiStyle.DEFAULT;
-    }
-
-    public boolean isModernTranslucent() {
-        return style == GeneralConfig.UiStyle.MODERN_TRANSLUCENT;
+        return style == GeneralConfig.UiStyle.ROUNDED;
     }
 
     public static DefaultUiTheme configured() {
         double transparency = GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
-        DefaultUiTheme base = switch (GeneralConfig.uiStyle()) {
-            case WHITE_ROUNDED -> WHITE_ROUNDED;
-            case MODERN_TRANSLUCENT -> MODERN_TRANSLUCENT;
-            default -> DARK;
-        };
+        DefaultUiTheme base = GeneralConfig.isRoundedUi() ? ROUNDED : DARK;
         return base.withTransparency(transparency);
     }
 
@@ -48,7 +35,7 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
         int selected = this.selected;
         int popup = this.popup;
         int muted = this.muted;
-        if (this.isModernTranslucent()) {
+        if (isRounded()) {
             double cellFade = Math.min(0.7, amount * 0.35);
             surface = fadeAlpha(surface, Math.min(0.8, amount * 0.5));
             cell = fadeAlpha(cell, cellFade);
@@ -56,13 +43,6 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
             control = fadeAlpha(control, cellFade);
             selected = fadeAlpha(selected, Math.min(0.7, amount * 0.25));
             popup = fadeAlpha(popup, cellFade);
-        } else if (this.isRounded()) {
-            double cellFade = amount * 0.12;
-            surface = fade(surface, amount * 0.28);
-            cell = fade(cell, cellFade);
-            toolbar = fade(toolbar, amount * 0.2);
-            control = fade(control, cellFade);
-            selected = fade(selected, cellFade * 0.6);
         } else {
             double rowAmount = Math.min(0.44, amount * 1.15);
             surface = fade(surface, amount);
@@ -88,7 +68,6 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
     public int cell(boolean isSelected, boolean hover) {
         if (isSelected) return selected;
         if (!hover) return cell;
-        if (this.isModernTranslucent()) return WhiteRoundedUi.MODERN_SURFACE_HOVER;
-        return this.isRounded() ? WhiteRoundedUi.SURFACE_HOVER : control;
+        return isRounded() ? WhiteRoundedUi.MODERN_SURFACE_HOVER : control;
     }
 }

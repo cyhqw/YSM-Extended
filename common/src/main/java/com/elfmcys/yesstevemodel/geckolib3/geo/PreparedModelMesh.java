@@ -26,6 +26,7 @@ public final class PreparedModelMesh {
     private final float red, green, blue, alpha;
     private final int vertexCount;
     private final int alphaPasses;
+    private volatile Bounds bounds;
 
     private PreparedModelMesh(List<Chunk> chunks, int overlay, float red, float green, float blue, float alpha,
             int alphaPasses) {
@@ -47,6 +48,16 @@ public final class PreparedModelMesh {
 
     public int vertexCount() {
         return vertexCount;
+    }
+
+    /** Model-space bounds of the frozen vertices, computed on first use and cached. */
+    public Bounds bounds() {
+        Bounds result = bounds;
+        if (result == null) {
+            result = Bounds.of(chunks);
+            bounds = result;
+        }
+        return result;
     }
 
     int alphaPasses() {
@@ -140,6 +151,56 @@ public final class PreparedModelMesh {
     }
 
     private record Chunk(float[] vertices, int[] lights, byte[] flags, int count) {}
+
+    public record Bounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+        private static final Bounds EMPTY = new Bounds(0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+
+        private static Bounds of(List<Chunk> chunks) {
+            float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+            float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
+            for (Chunk chunk : chunks) {
+                float[] vertices = chunk.vertices();
+                for (int quad = 0, base = 0; quad < chunk.count() / 4; quad++, base += QUAD_FLOATS) {
+                    for (int corner = 0; corner < 4; corner++) {
+                        int offset = base + corner * VERTEX_FLOATS;
+                        float x = vertices[offset], y = vertices[offset + 1], z = vertices[offset + 2];
+                        minX = Math.min(minX, x);
+                        minY = Math.min(minY, y);
+                        minZ = Math.min(minZ, z);
+                        maxX = Math.max(maxX, x);
+                        maxY = Math.max(maxY, y);
+                        maxZ = Math.max(maxZ, z);
+                    }
+                }
+            }
+            if (!Float.isFinite(minX) || !Float.isFinite(maxX)) return EMPTY;
+            return new Bounds(minX, minY, minZ, maxX, maxY, maxZ);
+        }
+
+        public boolean isValid() {
+            return Float.isFinite(minX) && Float.isFinite(minY) && Float.isFinite(minZ)
+                    && Float.isFinite(maxX) && Float.isFinite(maxY) && Float.isFinite(maxZ)
+                    && maxX >= minX && maxY >= minY && maxZ >= minZ;
+        }
+
+        public float centerX() {
+            return (minX + maxX) * 0.5f;
+        }
+
+        public float centerZ() {
+            return (minZ + maxZ) * 0.5f;
+        }
+
+        public float height() {
+            return maxY - minY;
+        }
+
+        public float horizontalRadius() {
+            float centerX = centerX(), centerZ = centerZ();
+            float dx = (maxX - minX) * 0.5f, dz = (maxZ - minZ) * 0.5f;
+            return (float) Math.sqrt(dx * dx + dz * dz);
+        }
+    }
 
     static final class Builder implements JavaModelRenderer.VertexSink {
         private final List<Chunk> chunks = new ArrayList<>();

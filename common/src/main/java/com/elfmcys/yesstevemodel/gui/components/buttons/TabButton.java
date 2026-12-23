@@ -18,6 +18,11 @@ public class TabButton extends AbstractWidget {
     private final Consumer<OptionGroup> onSelect;
     private boolean selected;
     private boolean horizontal;
+    private boolean flat;
+
+    public void setFlat(boolean flat) {
+        this.flat = flat;
+    }
 
     public TabButton(int x, int y, int width, int height, DefaultUiTheme theme, OptionGroup group, Consumer<OptionGroup> onSelect) {
         super(x, y, width, height, group.getTitle());
@@ -43,7 +48,16 @@ public class TabButton extends AbstractWidget {
         boolean highlight = isHighlighted();
         int ink;
         int textY;
-        if (theme.isRounded()) {
+        if (flat) {
+            if (highlight) g.fill(getX(), getY(), getRight(), getBottom(), theme.control());
+            if (selected && horizontal) {
+                g.fill(getX() + 6, getBottom() - 5, getRight() - 6, getBottom() - 3, theme.accent());
+            } else if (selected) {
+                g.fill(getX() + 2, getY() + 4, getX() + 4, getBottom() - 4, theme.accent());
+            }
+            ink = selected ? WhiteRoundedUi.MODERN_ACCENT_BLUE : highlight ? theme.ink() : theme.muted();
+            textY = getY() + (height - 9) / 2;
+        } else if (theme.isRounded()) {
             int fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : (highlight ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : 0);
             if (fill != 0) {
                 RoundedRect.pill(g, getX(), getY(), width, height, fill);
@@ -82,7 +96,12 @@ public class TabButton extends AbstractWidget {
         } else {
             textX = getX() + (theme.isRounded() ? 12 : 10);
         }
-        g.text(font, getMessage(), textX, textY, ink, false);
+        if (flat) {
+            String label = WhiteRoundedUi.fitText(font, getMessage().getString(), getRight() - textX - 5);
+            g.text(font, label, textX, textY, ink, false);
+        } else {
+            g.text(font, getMessage(), textX, textY, ink, false);
+        }
     }
 
     @Override

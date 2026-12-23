@@ -1,9 +1,8 @@
 {
   "gui.yes_steve_model.config.ui_style": "Arayüz Stili",
-  "gui.yes_steve_model.config.ui_style.desc": "Tüm YSM arayüzlerinin görsel stilini seçin (varsayılan koyu, beyaz yuvarlak stil veya modern yarı saydam cam stili).",
-  "gui.yes_steve_model.config.ui_style.default": "Varsayılan",
-  "gui.yes_steve_model.config.ui_style.white_rounded": "Beyaz Yuvarlak Stil",
-  "gui.yes_steve_model.config.ui_style.modern_translucent": "Modern Yarı Saydam Stil",
+  "gui.yes_steve_model.config.ui_style.desc": "Tüm YSM arayüzlerinin görsel stilini seçin (klasik veya yuvarlak).",
+  "gui.yes_steve_model.config.ui_style.default": "Klasik",
+  "gui.yes_steve_model.config.ui_style.rounded": "Yuvarlak",
   "gui.yes_steve_model.close": "Kapat",
   "gui.yes_steve_model.pre_page": "Önceki Sayfa",
   "gui.yes_steve_model.next_page": "Sonraki Sayfa",

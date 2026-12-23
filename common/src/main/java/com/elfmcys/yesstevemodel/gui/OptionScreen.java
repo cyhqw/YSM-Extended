@@ -90,8 +90,8 @@ public abstract class OptionScreen extends ModelMenuScreen {
         if (groups.isEmpty()) registerGroups();
 
         windowed = GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED;
-        int frameWidth = windowed ? Math.clamp(width * 7 / 8, 1, 800) : width;
-        int frameHeight = windowed ? Math.clamp(height * 7 / 8, 1, 420) : height;
+        int frameWidth = windowed ? Math.clamp(width * 7 / 8, 1, maxFrameWidth()) : width;
+        int frameHeight = windowed ? Math.clamp(height * 7 / 8, 1, maxFrameHeight()) : height;
         frame = new ScreenRectangle((width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
         int inset = frameWidth < 500 ? 6 : 10;
         panelLeft = frame.left() + inset;
@@ -109,7 +109,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
             tabAreaTop = panelTop + 6 + 18;
             tabAreaBottom = tabAreaTop;
 
-            rowAreaLeft = panelLeft;
+            rowAreaLeft = computeRowAreaLeft();
             rowAreaTop = panelTop + 6 + 18;
             rowAreaRight = computeRowAreaRight();
         } else if (compactTabs) {
@@ -191,6 +191,18 @@ public abstract class OptionScreen extends ModelMenuScreen {
         }
     }
 
+    protected int maxFrameWidth() {
+        return 800;
+    }
+
+    protected int maxFrameHeight() {
+        return 420;
+    }
+
+    protected int computeRowAreaLeft() {
+        return panelLeft;
+    }
+
     protected int computeRowAreaRight() {
         return panelRight;
     }
@@ -235,14 +247,18 @@ public abstract class OptionScreen extends ModelMenuScreen {
             tabScrollOffset = Math.clamp(tabScrollOffset, 0, maxTabScroll);
         }
 
+        activeRows.addAll(group.getRows());
+        layoutActiveRows();
+    }
+
+    final void layoutActiveRows() {
         int rowY = rowAreaTop;
         int rowW = rowAreaRight - rowAreaLeft;
-        for (OptionRow<?> template : group.getRows()) {
+        for (OptionRow<?> template : activeRows) {
             template.theme = theme;
             template.setX(rowAreaLeft);
             template.setY(rowY);
             template.setWidth(rowW);
-            activeRows.add(template);
             rowY += template.getHeight() + 2;
         }
         rowContentHeight = rowY - rowAreaTop;
