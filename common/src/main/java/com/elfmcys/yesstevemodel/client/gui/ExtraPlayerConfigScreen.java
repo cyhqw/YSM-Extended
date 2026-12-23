@@ -32,11 +32,11 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
     @Override
     protected void registerGroups() {
         OptionGroup general = new OptionGroup("general")
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("ui_style", GeneralConfig.UI_STYLE), GeneralConfig.UiStyle.values(),
+                .add(new EnumOptionRow<>(0, 0, 0, 22, new Option<>("ui_style", GeneralConfig::uiStyle, GeneralConfig::setUiStyle),
+                        GeneralConfig.UiStyle.values(),
                         style -> Component.translatable(switch (style) {
                             case DEFAULT -> "gui.yes_steve_model.config.ui_style.default";
-                            case WHITE_ROUNDED -> "gui.yes_steve_model.config.ui_style.white_rounded";
-                            case MODERN_TRANSLUCENT -> "gui.yes_steve_model.config.ui_style.modern_translucent";
+                            case ROUNDED -> "gui.yes_steve_model.config.ui_style.rounded";
                         })))
                 .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("default_ui_mode", GeneralConfig.DEFAULT_UI_MODE),
                         GeneralConfig.DefaultUiMode.values(), mode -> Component.translatable(switch (mode) {
@@ -56,6 +56,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_player_render_third_person", ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER_THIRD_PERSON)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_projectile_model", GeneralConfig.DISABLE_PROJECTILE_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_vehicle_model", GeneralConfig.DISABLE_VEHICLE_MODEL)))
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("model_switch_effect", GeneralConfig.MODEL_SWITCH_EFFECT)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_external_first_person_anim", GeneralConfig.DISABLE_EXTERNAL_FP_ANIM)));
 
         OptionGroup misc = new OptionGroup("misc")

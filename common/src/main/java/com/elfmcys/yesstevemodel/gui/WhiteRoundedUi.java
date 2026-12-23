@@ -84,17 +84,13 @@ public final class WhiteRoundedUi {
         return GeneralConfig.isRoundedUi();
     }
 
-    public static boolean modern() {
-        return GeneralConfig.isModernTranslucentUi();
-    }
-
     public static int card() {
-        return modern() ? MODERN_SURFACE_CARD : SURFACE_CARD;
+        return MODERN_SURFACE_CARD;
     }
 
-    /** Maps a white-rounded palette color to the active theme; unknown colors are returned unchanged. */
+    /** Maps legacy widget colors to the rounded palette. */
     public static int color(int color) {
-        if (!modern()) {
+        if (!active()) {
             return color;
         }
 
@@ -141,14 +137,9 @@ public final class WhiteRoundedUi {
     public static int frosted(int rgbColor) {
         double raw = GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
         double transparency = Math.clamp(raw, 0.0, 70.0) / 100.0;
-        if (modern()) {
-            int base = color(rgbColor == SURFACE_CARD ? MODERN_SURFACE_CARD : rgbColor);
-            int alpha = (int)Math.round((base >>> 24) * (1.0 - transparency * 0.5));
-            return Math.clamp(alpha, 0, 255) << 24 | base & 0xFFFFFF;
-        }
-
-        int alpha = (int)Math.round(255.0 * (1.0 - transparency * 0.28));
-        return alpha << 24 | rgbColor & 0xFFFFFF;
+        int base = color(rgbColor == SURFACE_CARD ? MODERN_SURFACE_CARD : rgbColor);
+        int alpha = (int)Math.round((base >>> 24) * (1.0 - transparency * 0.5));
+        return Math.clamp(alpha, 0, 255) << 24 | base & 0xFFFFFF;
     }
 
     public static int withAlpha(int color, float opacity) {
@@ -161,7 +152,7 @@ public final class WhiteRoundedUi {
     }
 
     public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border, float opacity) {
-        if (modern()) {
+        if (active()) {
             fill = fill == SURFACE_CARD ? MODERN_SURFACE_CARD : color(fill);
             border = border == SURFACE_CARD ? MODERN_SURFACE_CARD : color(border);
         }
@@ -227,7 +218,7 @@ public final class WhiteRoundedUi {
         float cx = on ? left + width - r : left + r;
         float cy = top + r;
         if (highlighted && active) {
-            disc(g, cx, cy, r + 2.0F, withAlpha(modern() ? MODERN_HOVER_HALO : 0x281A73E8, alpha));
+            disc(g, cx, cy, r + 2.0F, withAlpha(MODERN_HOVER_HALO, alpha));
         }
 
         int thumbColor = on ? ON_PRIMARY : (active ? color(INK_SECONDARY) : color(INK_DISABLED));
@@ -237,7 +228,7 @@ public final class WhiteRoundedUi {
     public static void drawRadio(GuiGraphicsExtractor g, float cx, float cy, float radius, boolean selected, boolean highlighted, boolean active, float alpha) {
         int ringColor = !active ? color(INK_DISABLED) : (!selected && !highlighted ? color(INK_SECONDARY) : color(PRIMARY));
         if (highlighted && active) {
-            disc(g, cx, cy, radius + 2.5F, withAlpha(modern() ? MODERN_RADIO_HALO : 0x241A73E8, alpha));
+            disc(g, cx, cy, radius + 2.5F, withAlpha(MODERN_RADIO_HALO, alpha));
         }
 
         Pie.draw(g, cx, cy, radius - 1.3F, radius, 0.0F, (float) (Math.PI * 2), withAlpha(ringColor, alpha));
@@ -274,7 +265,7 @@ public final class WhiteRoundedUi {
         }
 
         if (highlighted && active) {
-            disc(g, thumbX, middle, 7.0F, withAlpha(modern() ? MODERN_HOVER_HALO : 0x281A73E8, alpha));
+            disc(g, thumbX, middle, 7.0F, withAlpha(MODERN_HOVER_HALO, alpha));
         }
 
         disc(g, thumbX, middle, highlighted ? 4.8F : 4.2F, withAlpha(color(active ? PRIMARY : INK_DISABLED), alpha));
@@ -325,7 +316,12 @@ public final class WhiteRoundedUi {
         }
 
         int textW = font.width(label);
-        int width = Math.min(maxWidth > 0 ? maxWidth : Integer.MAX_VALUE, textW + (floatingPill ? 28 : 22));
+        // The label starts after the mark (2 + 11 + 5); keep a small right inset and never cut the label short.
+        int width = textW + (floatingPill ? 27 : 22);
+        if (maxWidth > 0) {
+            width = Math.max(width, maxWidth);
+        }
+
         return new RoundedCheckbox(x, y, width, 18, font, label, initial, floatingPill, onChange);
     }
 
@@ -407,7 +403,7 @@ public final class WhiteRoundedUi {
         return Math.round(a + (b - a) * t);
     }
 
-    private static String fitText(Font font, String text, int maxWidth) {
+    public static String fitText(Font font, String text, int maxWidth) {
         if (font.width(text) <= maxWidth) {
             return text;
         }

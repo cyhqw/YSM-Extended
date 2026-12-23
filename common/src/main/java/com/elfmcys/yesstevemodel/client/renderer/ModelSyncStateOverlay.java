@@ -229,34 +229,26 @@ public class ModelSyncStateOverlay implements HudOverlay {
 
         int line1Width = font.width(title) + font.width(badge);
         int contentWidth = Math.max(BAR_WIDTH, Math.max(line1Width, font.width(subLine)));
-        int cardWidth = contentWidth + 16;
-        int cardHeight = (subLine.isEmpty() ? 22 : 32) + (!showSyncBar && !showLoadingBar ? 4 : 12);
-        int cardX = switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
-            case TOP_LEFT, BOTTOM_LEFT -> Math.max(6, barX - 4);
-            case TOP_CENTER, BOTTOM_CENTER -> (screenWidth - cardWidth) / 2;
-            case TOP_RIGHT, BOTTOM_RIGHT -> Math.min(screenWidth - cardWidth - 6, barX + BAR_WIDTH - cardWidth + 4);
+        int contentX = switch (LoadingStateConfig.LOADING_STATE_POSITION.get()) {
+            case TOP_LEFT, BOTTOM_LEFT -> barX;
+            case TOP_CENTER, BOTTOM_CENTER -> (screenWidth - contentWidth) / 2;
+            case TOP_RIGHT, BOTTOM_RIGHT -> screenWidth - 10 - contentWidth;
         };
-        int cardY = Math.max(6, textY - 5);
-        WhiteRoundedUi.drawCard(guiGraphics, cardX, cardY, cardWidth, cardHeight, 8.0f, 2,
-                WhiteRoundedUi.withAlpha(WhiteRoundedUi.frosted(-1), opacity),
-                WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), opacity));
-
-        int contentX = cardX + 8;
-        int contentY = cardY + 7;
-        guiGraphics.text(font, title, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK), opacity), false);
-        guiGraphics.text(font, badge, contentX + font.width(title), contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(badgeColor), opacity), false);
+        int contentY = textY;
+        guiGraphics.text(font, title, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK), opacity), true);
+        guiGraphics.text(font, badge, contentX + font.width(title), contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(badgeColor), opacity), true);
         contentY += 11;
         if (!subLine.isEmpty()) {
-            guiGraphics.text(font, subLine, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), opacity), false);
+            guiGraphics.text(font, subLine, contentX, contentY, WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), opacity), true);
             contentY += 10;
         }
 
         if (showSyncBar) {
-            syncProgressBar.render(guiGraphics, contentX, contentY + 2, cardWidth - 16, 6, progress, transfer, state == SyncState.IDLE, true);
+            syncProgressBar.render(guiGraphics, contentX, contentY + 2, contentWidth, 6, progress, transfer, state == SyncState.IDLE, true);
         } else {
             syncProgressBar.reset();
             if (showLoadingBar) {
-                WhiteRoundedUi.drawIndeterminateBar(guiGraphics, contentX, contentY + 2, cardWidth - 16, 5, TimeUnit.NANOSECONDS.toMillis(visibleNanos), opacity);
+                WhiteRoundedUi.drawIndeterminateBar(guiGraphics, contentX, contentY + 2, contentWidth, 5, TimeUnit.NANOSECONDS.toMillis(visibleNanos), opacity);
             }
         }
     }

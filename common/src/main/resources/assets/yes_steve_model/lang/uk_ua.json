@@ -1,9 +1,8 @@
 {
   "gui.yes_steve_model.config.ui_style": "Стиль інтерфейсу",
-  "gui.yes_steve_model.config.ui_style.desc": "Оберіть візуальний стиль усіх інтерфейсів YSM (темний за замовчуванням, білий заокруглений стиль або сучасний напівпрозорий скляний стиль).",
-  "gui.yes_steve_model.config.ui_style.default": "За замовчуванням",
-  "gui.yes_steve_model.config.ui_style.white_rounded": "Білий заокруглений стиль",
-  "gui.yes_steve_model.config.ui_style.modern_translucent": "Сучасний напівпрозорий стиль",
+  "gui.yes_steve_model.config.ui_style.desc": "Оберіть візуальний стиль усіх інтерфейсів YSM (класичний або заокруглений).",
+  "gui.yes_steve_model.config.ui_style.default": "Класичний",
+  "gui.yes_steve_model.config.ui_style.rounded": "Заокруглений",
   "gui.yes_steve_model.close": "Закрити",
   "gui.yes_steve_model.pre_page": "Попередня сторінка",
   "gui.yes_steve_model.next_page": "Наступна сторінка",
