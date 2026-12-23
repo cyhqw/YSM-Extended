@@ -8,7 +8,6 @@ import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
@@ -82,11 +81,7 @@ public final class TextureGrid extends OptionRow<Object> {
         String currentTex = currentTextureName();
         boolean selected = name.equals(currentTex);
         boolean hover = mx >= x && mx < x + TEX_BTN_W && my >= y && my < y + TEX_BTN_H;
-        if (theme.isRounded()) {
-            int bg = selected ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : theme.cell());
-            int border = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG) : theme.softEdge());
-            WhiteRoundedUi.drawCard(g, x, y, TEX_BTN_W, TEX_BTN_H, 8.0F, !hover && !selected ? 0 : 1, bg, border);
-        } else {
+        if (!theme.isRounded() || selected || hover) {
             g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, theme.cell(selected, hover));
         }
 
@@ -94,12 +89,15 @@ public final class TextureGrid extends OptionRow<Object> {
         g.nextStratum();
         Component label = Component.literal(ModelMetadataPresenter.getLocalizedModelString(owner.renderContext, "files.player.texture.%s".formatted(name), name));
         int textY = y + TEX_BTN_H - 12;
-        int tw = Minecraft.getInstance().font.width(label);
-        g.text(Minecraft.getInstance().font, label, x + (TEX_BTN_W - tw) / 2, textY,
-                theme.isRounded() && selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink(), false);
+        var font = Minecraft.getInstance().font;
         if (theme.isRounded()) {
-            if (selected) RoundedRect.outline(g, x, y, TEX_BTN_W, TEX_BTN_H, 8.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
-        } else if (selected || hover) {
+            String text = WhiteRoundedUi.fitText(font, label.getString(), TEX_BTN_W - 4);
+            g.text(font, text, x + (TEX_BTN_W - font.width(text)) / 2, textY - 2, theme.ink(), false);
+            if (selected) g.fill(x, y + TEX_BTN_H - 2, x + TEX_BTN_W, y + TEX_BTN_H, theme.accent());
+            return;
+        }
+        g.text(font, label, x + (TEX_BTN_W - font.width(label)) / 2, textY, theme.ink(), false);
+        if (selected || hover) {
             int border = selected ? theme.accent() : theme.muted();
             g.fill(x, y, x + TEX_BTN_W, y + 1, border);
             g.fill(x, y + TEX_BTN_H - 1, x + TEX_BTN_W, y + TEX_BTN_H, border);

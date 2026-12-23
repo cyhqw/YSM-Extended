@@ -60,11 +60,11 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
     }
 
     protected int textColor() {
-        return WhiteRoundedUi.active() ? (WhiteRoundedUi.modern() ? 0xF8FAFC : 0x202124) : 0xFFFFFF;
+        return WhiteRoundedUi.active() ? 0xF8FAFC : 0xFFFFFF;
     }
 
     protected int disabledTextColor() {
-        return WhiteRoundedUi.active() ? (WhiteRoundedUi.modern() ? 0x64748B : 0x9AA0A6) : 0xA1ABAF;
+        return WhiteRoundedUi.active() ? 0x64748B : 0xA1ABAF;
     }
 
     protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {

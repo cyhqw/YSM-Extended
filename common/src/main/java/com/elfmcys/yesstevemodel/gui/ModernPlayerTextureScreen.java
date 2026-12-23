@@ -9,7 +9,6 @@ import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
 import com.elfmcys.yesstevemodel.gui.components.TextureGrid;
 import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
@@ -67,11 +66,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected int computeRowAreaRight() {
-        return panelRight - previewWidth() - 6;
+        return panelRight - previewWidth() - (theme.isRounded() ? 12 : 6);
     }
 
     private int previewWidth() {
-        return (panelRight - panelLeft - (compactTabs ? 0 : 116)) * 46 / 100;
+        return (panelRight - rowAreaLeft) * (theme.isRounded() ? 54 : 46) / 100;
     }
 
     @Override
@@ -123,12 +122,17 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         undoBtn.active = false;
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
         saveBtn.setX(panelRight - saveBtn.getWidth());
+        if (theme.isRounded()) {
+            saveBtn.setFlat(true);
+            tabButtons.forEach(tab -> tab.setFlat(true));
+        }
 
         previewLeft = panelRight - previewWidth();
         previewTop = rowAreaTop;
         previewRight = panelRight;
         previewBottom = rowAreaBottom - 20;
-        int span = previewRight - previewLeft, third = (span - 4) / 3;
+        int span = previewRight - previewLeft;
+        int third = (span - 4) / 3;
         tool(previewLeft, third, "stop", () -> selectAnimation("idle"));
         tool(previewLeft + third + 2, third, "reset", this::resetView);
         groundButton = tool(previewLeft + 2 * third + 4, span - 2 * third - 4, showGround ? "ground_on" : "ground_off", () -> {
@@ -136,7 +140,8 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             groundButton.setMessage(previewText(showGround ? "ground_on" : "ground_off"));
         });
 
-        int searchW = Math.clamp(panelRight - panelLeft - 3 * 18 - 2 * 2 - 200, 80, 140);
+        int searchW = theme.isRounded() ? Math.min(160, (panelRight - panelLeft) / 2)
+                : Math.clamp(panelRight - panelLeft - 258, 80, 140);
         int searchX = panelRight - 2 - searchW;
         String oldQuery = searchBox != null ? searchBox.getValue() : "";
         searchBox = new WhiteRoundedUi.RoundedEditBox(this.font, searchX, panelTop, searchW, 18, previewText("search")) {
@@ -148,16 +153,13 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
             @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
                 if (theme.isRounded()) {
-                    float r = getHeight() * 0.5f;
-                    boolean focused = isFocused();
-                    RoundedRect.fill(graphics, getX(), getY(), getWidth(), getHeight(), r, focused ? WhiteRoundedUi.card() : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER));
-                    RoundedRect.outline(graphics, getX(), getY(), getWidth(), getHeight(), r, focused ? 1.4f : 1.0f, focused ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
-                    super.extractWidgetRenderState(graphics);
+                    int line = isFocused() ? theme.accent() : isHovered() ? theme.muted() : theme.edge();
+                    graphics.fill(getX(), getBottom() - 2, getRight(), getBottom() - 1, line);
                 } else {
                     graphics.fill(getX(), getY(), getRight(), getBottom(), theme.control());
                     graphics.outline(getX(), getY(), getWidth(), getHeight(), isFocused() ? theme.accent() : theme.edge());
-                    super.extractWidgetRenderState(graphics);
                 }
+                super.extractWidgetRenderState(graphics);
             }
         };
         searchBox.setTextShadow(false);
@@ -167,20 +169,24 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         searchBox.setValue(oldQuery);
         searchBox.setResponder(s -> applySearchFilter());
         addRenderableWidget(searchBox);
-        searchBox.setVisible(activeGroup instanceof CategoryGroup);
+        searchBox.setVisible(activeGroup != null && !(activeGroup instanceof TextureGroup));
     }
 
     private static Component previewText(String key) { return Component.translatable("gui.yes_steve_model.preview." + key); }
 
     private FooterButton tool(int left, int width, String key, Runnable action) {
         var button = new FooterButton(left, previewBottom + 3, width, 17, theme, previewText(key), action);
+        button.setFlat(theme.isRounded());
         return addRenderableWidget(button);
     }
 
     @Override
     protected void selectGroup(OptionGroup group) {
         super.selectGroup(group);
-        if (searchBox != null) searchBox.setVisible(group instanceof CategoryGroup);
+        if (searchBox != null) {
+            searchBox.setVisible(!(group instanceof TextureGroup));
+            if (group instanceof TextureGroup && getFocused() == searchBox) setFocused(null);
+        }
         applySearchFilter();
     }
 
@@ -189,20 +195,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         String s = searchBox != null ? searchBox.getValue().toLowerCase().trim() : "";
         for (OptionRow<?> r : activeRows) r.closeOverlay();
         activeRows.clear();
-        int rowY = rowAreaTop;
-        int rowW = rowAreaRight - rowAreaLeft;
         for (OptionRow<?> template : activeGroup.getRows()) {
             if (!s.isEmpty() && template instanceof AnimationRow ar && !ar.matches(s)) continue;
-            template.setX(rowAreaLeft);
-            template.setY(rowY);
-            template.setWidth(rowW);
             activeRows.add(template);
-            rowY += template.getHeight() + 2;
         }
-        rowContentHeight = rowY - rowAreaTop;
-        maxRowScroll = Math.max(0, rowContentHeight - (rowAreaBottom - rowAreaTop));
-        rowScrollOffset = Math.min(rowScrollOffset, maxRowScroll);
-        rowScrollDisplay = Math.min(rowScrollDisplay, maxRowScroll);
+        layoutActiveRows();
     }
 
     private void resetView() {
@@ -232,7 +229,17 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         if (theme.isRounded()) {
-            WhiteRoundedUi.drawCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop, 8.0f, 0, theme.cell(), theme.softEdge());
+            int top = compactTabs ? tabAreaBottom + 1 : panelTop + 18;
+            int bottom = panelBottom - 23;
+            int divider = (rowAreaRight + previewLeft) / 2;
+            if (compactTabs) {
+                g.fill(panelLeft, top - 1, panelRight, top, theme.softEdge());
+            } else {
+                int left = (tabAreaRight + rowAreaLeft) / 2;
+                g.fill(left, top, left + 1, bottom, theme.softEdge());
+            }
+            g.fill(divider, top, divider + 1, bottom, theme.softEdge());
+            g.fill(divider + 1, previewBottom, previewRight, previewBottom + 1, theme.softEdge());
         } else {
             g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
         }
@@ -243,9 +250,10 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void renderDescription(GuiGraphicsExtractor g, int descY) {
         Component label = hoveredRow instanceof AnimationRow row ? row.getMessage().copy().append(" · " + row.animKey) : previewText("gestures");
-        int lineY = saveBtn.getY();
-        for (var line : font.split(label, saveBtn.getX() - panelLeft - 10)) {
-            g.text(font, line, panelLeft + 4, lineY + 1, theme.muted(), false);
+        var lines = font.split(label, saveBtn.getX() - panelLeft - 10);
+        int lineY = saveBtn.getY() + (lines.size() == 1 ? 5 : 0);
+        for (var line : lines) {
+            g.text(font, line, panelLeft + 4, lineY, theme.muted(), false);
             lineY += font.lineHeight;
             if (lineY + font.lineHeight > panelBottom) break;
         }

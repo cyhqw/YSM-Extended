@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
+import com.elfmcys.yesstevemodel.client.gui.button.FlatColorButton;
 import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
 import com.elfmcys.yesstevemodel.client.gui.button.ModIconButton;
 import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
@@ -13,6 +14,7 @@ import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
@@ -29,8 +31,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
 import org.apache.commons.lang3.StringUtils;
 
@@ -41,6 +41,7 @@ import java.util.Map;
 public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     private final ModelSelectionView selection = new ModelSelectionView(this);
     private final List<AbstractWidget> sharedWidgets = new ArrayList<>();
+    private final List<AbstractWidget> stageWidgets = new ArrayList<>();
     private GalleryStyle galleryStyle;
     private GeneralConfig.UiStyle appliedUiStyle;
     private GalleryStyle.Layout layout;
@@ -119,6 +120,16 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
                 galleryStyle.color(region), WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
     }
 
+    private void drawStageCard(GuiGraphicsExtractor graphics, double disableProgress) {
+        int baseFill = galleryStyle.color("directory");
+        int baseAlpha = baseFill >>> 24;
+        // Lighter ambient stage surface in normal mode; transitions seamlessly to full directory panel in disable mode.
+        int stageAlpha = Math.round(baseAlpha * (float) (0.72 + 0.28 * disableProgress));
+        int fill = (Math.clamp(stageAlpha, 0, 255) << 24) | (baseFill & 0xFFFFFF);
+        int border = WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), (float) (0.55 + 0.45 * disableProgress));
+        WhiteRoundedUi.drawCard(graphics, uiX("directory"), uiY("directory"), uiWidth("directory"), uiHeight("directory"), 10.0F, 2, fill, border);
+    }
+
     @Override
     public void onClose() {
         if (disableMode) leaveModelDisableMode();
@@ -173,34 +184,47 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         addRenderableWidget(widget);
     }
 
+    private void addStageWidget(AbstractWidget widget) {
+        stageWidgets.add(widget);
+        addRenderableWidget(widget);
+    }
+
     private void initSharedWidgets() {
         sharedWidgets.clear();
-        addSharedWidget(new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), 80, 16, button -> {
-            if (Minecraft.getInstance().player != null) {
-                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                    ModelAssembly modelAssembly = cap.getModelAssembly();
-                    if (modelAssembly.getModelData().getExtraInfo() != null) {
-                        Minecraft.getInstance().gui.setScreen(createModelInfoScreen(this, modelAssembly));
-                    }
-                });
-            }
-        }).setTooltipText("gui.yes_steve_model.model.info"));
-        addSharedWidget(new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), 32, 16, button -> {
-            if (Minecraft.getInstance().player != null) {
-                PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                    Minecraft.getInstance().gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
-                });
-            }
-        }).setTooltipText("gui.yes_steve_model.model.texture"));
-        ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"), this::onFavoritesChanged);
-        modIcon.setWidth(uiWidth("mod"));
-        modIcon.setHeight(uiHeight("mod"));
-        addSharedWidget(modIcon);
-        addSharedWidget(WhiteRoundedUi.createCheckbox(this.font, uiX("showId"), uiY("showId"), 200,
-                Component.translatable("gui.yes_steve_model.show_model_id_first"), GeneralConfig.SHOW_MODEL_ID_FIRST.get(), true, selected -> {
-                    GeneralConfig.SHOW_MODEL_ID_FIRST.set(selected);
-                    GeneralConfig.SHOW_MODEL_ID_FIRST.save();
-                }));
+        stageWidgets.clear();
+        if (!disableMode) {
+            IconButton infoBtn = new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), 80, 16, button -> {
+                if (Minecraft.getInstance().player != null) {
+                    PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
+                        ModelAssembly modelAssembly = cap.getModelAssembly();
+                        if (modelAssembly.getModelData().getExtraInfo() != null) {
+                            Minecraft.getInstance().gui.setScreen(createModelInfoScreen(this, modelAssembly));
+                        }
+                    });
+                }
+            });
+            infoBtn.setTooltipText("gui.yes_steve_model.model.info");
+            addStageWidget(infoBtn);
+            IconButton textureBtn = new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), 32, 16,
+                    Component.translatable("gui.yes_steve_model.model.texture"), button -> {
+                if (Minecraft.getInstance().player != null) {
+                    PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
+                        Minecraft.getInstance().gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
+                    });
+                }
+            });
+            textureBtn.setTooltipText("gui.yes_steve_model.model.texture");
+            addStageWidget(textureBtn);
+            ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"), this::onFavoritesChanged);
+            modIcon.setWidth(uiWidth("mod"));
+            modIcon.setHeight(uiHeight("mod"));
+            addStageWidget(modIcon);
+            addStageWidget(WhiteRoundedUi.createCheckbox(this.font, uiX("showId"), uiY("showId"), uiWidth("showId"),
+                    Component.translatable("gui.yes_steve_model.show_model_id_first"), GeneralConfig.SHOW_MODEL_ID_FIRST.get(), false, selected -> {
+                        GeneralConfig.SHOW_MODEL_ID_FIRST.set(selected);
+                        GeneralConfig.SHOW_MODEL_ID_FIRST.save();
+                    }));
+        }
         modeButton = new ModelDisableModeButton(uiX("disableMode"), uiY("disableMode"), uiWidth("disableMode"), uiHeight("disableMode"),
                 button -> setDisableMode(!disableMode), disableMode, galleryStyle);
         addSharedWidget(modeButton);
@@ -227,7 +251,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         boolean switching = progress != (disableMode ? 1 : 0);
         if (!switching) releaseInactiveMode();
         if (WhiteRoundedUi.active()) {
-            drawRegionCard(guiGraphics, "directory");
+            drawStageCard(guiGraphics, progress);
             drawRegionCard(guiGraphics, "browser");
         } else {
             fillRegion(guiGraphics, "directory", "directory");
@@ -250,12 +274,27 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         else renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
 
         guiGraphics.nextStratum();
-        String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion();
-        guiGraphics.text(this.font, version + " (Java)", uiX("version") + (WhiteRoundedUi.active() ? 6 : 0), uiY("version"), galleryStyle.color("muted"), !WhiteRoundedUi.active());
+        if (!disableMode) {
+            String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion() + " (Java)";
+            int versionX = uiX("version") + (uiWidth("version") - this.font.width(version)) / 2;
+            guiGraphics.text(this.font, version, versionX, uiY("version"), galleryStyle.color("muted"), !WhiteRoundedUi.active());
+        }
+        for (AbstractWidget widget : stageWidgets) {
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            else {
+                widget.extractRenderState(guiGraphics);
+                if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
+            }
+        }
         for (AbstractWidget widget : sharedWidgets) {
-            if (widget == modeButton && !occluded) widget.extractRenderState(guiGraphics);
-            else if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
-            else widget.extractRenderState(guiGraphics);
+            if (widget == modeButton && !occluded) {
+                widget.extractRenderState(guiGraphics);
+                modeButton.renderTooltip(guiGraphics, this, mouseX, mouseY);
+            } else if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            else {
+                widget.extractRenderState(guiGraphics);
+                if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
+            }
         }
         if (disableMode) {
             ModelDisableView activeView = disableView;
@@ -297,27 +336,50 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     public void renderModelPreview(GuiGraphicsExtractor guiGraphics, float partialTick) {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
+            int px = uiX("playerPreview");
+            int py = uiY("playerPreview");
+            int pw = uiWidth("playerPreview");
+            int ph = uiHeight("playerPreview");
             guiGraphics.nextStratum();
+            renderStageFloor(guiGraphics, px, py, pw, ph);
             EntityPortraitWidget.extractEntityInInventoryFollowsMouse(guiGraphics,
-                    uiX("playerPreview"), uiY("playerPreview"), uiX("playerPreview") + uiWidth("playerPreview"), uiY("playerPreview") + uiHeight("playerPreview"),
-                    70, 0.0625f, localPlayer);
+                    px, py, px + pw, py + ph,
+                    72, 0.0625f, localPlayer);
             guiGraphics.nextStratum();
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
-                List<FormattedCharSequence> nameLines = this.font.split(FormattedText.of(ClientModelManager.getModelContext(cap.getModelId()).map(it -> {
+                String rawName = ClientModelManager.getModelContext(cap.getModelId()).map(it -> {
                     Metadata metadata = it.getModelData().getExtraInfo();
                     if (metadata != null) {
                         return ModelMetadataPresenter.getLocalizedModelString(it, "metadata.name", metadata.getName());
                     }
                     return StringPool.EMPTY;
-                }).filter(charSequence -> {
-                    return StringUtils.isNoneBlank(charSequence);
-                }).orElse(FileTypeUtil.getNameWithoutArchiveExtension(cap.getModelId()))), uiWidth("playerName"));
-                int lineY = uiY("playerName");
-                for (FormattedCharSequence line : nameLines) {
-                    guiGraphics.text(this.font, line, uiX("playerName") + ((uiWidth("playerName") - this.font.width(line)) / 2), lineY, galleryStyle.color("text"), !WhiteRoundedUi.active());
-                    lineY += 10;
-                }
+                }).filter(StringUtils::isNoneBlank).orElse(FileTypeUtil.getNameWithoutArchiveExtension(cap.getModelId()));
+                int maxW = Math.max(1, uiWidth("playerName"));
+                String fitted = this.font.width(rawName) > maxW
+                        ? this.font.plainSubstrByWidth(rawName, Math.max(1, maxW - this.font.width("…"))) + "…"
+                        : rawName;
+                guiGraphics.text(this.font, fitted, uiX("playerName") + (maxW - this.font.width(fitted)) / 2,
+                        uiY("playerName") + 3, galleryStyle.color("text"), !WhiteRoundedUi.active());
             });
+        }
+    }
+
+    private void renderStageFloor(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
+        float floorW = w * 0.56f;
+        float floorH = 11.0f;
+        float floorX = x + (w - floorW) * 0.5f;
+        float floorY = y + h - 17.0f;
+        if (WhiteRoundedUi.active()) {
+            int shadow = 0x38020617;
+            int ring = 0x2E60A5FA;
+            RoundedRect.fill(graphics, floorX, floorY, floorW, floorH, floorH * 0.5f, shadow, 3.0f);
+            RoundedRect.outline(graphics, floorX + 3.0f, floorY + 2.0f, floorW - 6.0f, floorH - 4.0f, (floorH - 4.0f) * 0.5f, 1.0f, ring);
+        } else {
+            int cx = x + w / 2;
+            int cy = y + h - 12;
+            int halfW = Math.round(floorW * 0.5f);
+            graphics.fill(cx - halfW, cy - 3, cx + halfW, cy + 3, 0x36000000);
+            graphics.fill(cx - halfW + 8, cy - 1, cx + halfW - 8, cy + 1, 0x24F3EFE0);
         }
     }
 

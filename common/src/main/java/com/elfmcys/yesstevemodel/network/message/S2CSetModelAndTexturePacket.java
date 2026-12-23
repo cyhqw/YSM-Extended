@@ -59,6 +59,7 @@ public class S2CSetModelAndTexturePacket {
             boolean keepLocalModel = ClientOnlyMode.isForced() && entity == Minecraft.getInstance().player;
             PlayerCapability.get(entity).ifPresent(cap -> {
                 if (!keepLocalModel) {
+                    cap.noteServerModelAssignment(other.modelId);
                     cap.initModelWithTexture(other.modelId, other.textureId);
                     cap.setForceDisabled(other.disabled);
                 }

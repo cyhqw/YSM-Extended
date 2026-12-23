@@ -1,9 +1,8 @@
 {
   "gui.yes_steve_model.config.ui_style": "Estilo de interfaz",
-  "gui.yes_steve_model.config.ui_style.desc": "Elige el tema visual de todas las interfaces de YSM (oscuro predeterminado, estilo blanco redondeado o estilo cristal translúcido moderno).",
-  "gui.yes_steve_model.config.ui_style.default": "Predeterminado",
-  "gui.yes_steve_model.config.ui_style.white_rounded": "Estilo blanco redondeado",
-  "gui.yes_steve_model.config.ui_style.modern_translucent": "Estilo translúcido moderno",
+  "gui.yes_steve_model.config.ui_style.desc": "Elige el tema visual de todas las interfaces de YSM (clásico o redondeado).",
+  "gui.yes_steve_model.config.ui_style.default": "Clásico",
+  "gui.yes_steve_model.config.ui_style.rounded": "Redondeado",
   "gui.yes_steve_model.close": "Cerrar",
   "gui.yes_steve_model.pre_page": "Atrás",
   "gui.yes_steve_model.next_page": "Siguiente",

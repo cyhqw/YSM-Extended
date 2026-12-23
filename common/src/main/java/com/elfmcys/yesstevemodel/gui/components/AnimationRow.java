@@ -29,19 +29,20 @@ public final class AnimationRow extends OptionRow<Object> {
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         boolean selected = animKey.equals(owner.currentAnimation());
-        int ink = theme.ink();
+        var font = Minecraft.getInstance().font;
+        int textY = getY() + (height - 8) / 2;
         if (theme.isRounded()) {
-            int fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER)
-                    : (isHovered() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : theme.cell());
-            int border = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.softEdge();
-            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0F, 0, fill, border);
-            if (selected) ink = WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER);
+            if (selected || isHovered()) {
+                g.fill(getX(), getY(), getRight() - 4, getBottom(), theme.cell(selected, isHovered()));
+            }
+            if (selected) g.fill(getX(), getY(), getX() + 2, getBottom(), theme.accent());
+            String label = WhiteRoundedUi.fitText(font, getMessage().getString(), width - 16);
+            g.text(font, label, getX() + 8, textY, theme.ink(), false);
         } else {
             g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
             if (selected) g.outline(getX(), getY(), width, height, theme.accent());
+            g.text(font, getMessage(), getX() + 8, textY, theme.ink(), false);
         }
-
-        g.text(Minecraft.getInstance().font, getMessage(), getX() + 8, getY() + (height - 8) / 2, ink, false);
     }
 
     @Override

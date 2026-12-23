@@ -22,6 +22,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue DISABLE_EXTERNAL_FP_ANIM;
 
+    public static ModConfigSpec.BooleanValue MODEL_SWITCH_EFFECT;
+
     public static ModConfigSpec.DoubleValue SOUND_VOLUME;
 
     public static ModConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
@@ -52,24 +54,27 @@ public class GeneralConfig {
 
     public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
-    public enum UiStyle { DEFAULT, WHITE_ROUNDED, MODERN_TRANSLUCENT }
+    public enum UiStyle { DEFAULT, ROUNDED }
 
-    public static ModConfigSpec.EnumValue<UiStyle> UI_STYLE;
+    private static ModConfigSpec.ConfigValue<String> UI_STYLE;
+
+    private static boolean isRoundedStyle(String name) {
+        // Accept saved names from both previous rounded themes.
+        return UiStyle.ROUNDED.name().equalsIgnoreCase(name) || "MODERN_TRANSLUCENT".equalsIgnoreCase(name)
+                || "WHITE_ROUNDED".equalsIgnoreCase(name);
+    }
 
     public static UiStyle uiStyle() {
-        return UI_STYLE == null ? UiStyle.DEFAULT : UI_STYLE.get();
+        return UI_STYLE != null && isRoundedStyle(UI_STYLE.get()) ? UiStyle.ROUNDED : UiStyle.DEFAULT;
+    }
+
+    public static void setUiStyle(UiStyle style) {
+        UI_STYLE.set(style.name());
+        UI_STYLE.save();
     }
 
     public static boolean isRoundedUi() {
-        return uiStyle() != UiStyle.DEFAULT;
-    }
-
-    public static boolean isWhiteRoundedUi() {
-        return uiStyle() == UiStyle.WHITE_ROUNDED;
-    }
-
-    public static boolean isModernTranslucentUi() {
-        return uiStyle() == UiStyle.MODERN_TRANSLUCENT;
+        return uiStyle() == UiStyle.ROUNDED;
     }
 
     public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
@@ -119,6 +124,8 @@ public class GeneralConfig {
         DISABLE_VEHICLE_MODEL = builder.define("DisableVehicleModel", false);
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
+        builder.comment("Play a short column of light and drifting motes when a player's YSM model changes.");
+        MODEL_SWITCH_EFFECT = builder.define("ModelSwitchEffect", true);
         builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
         ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
@@ -147,8 +154,9 @@ public class GeneralConfig {
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
-        builder.comment("Visual style for all YSM user interfaces (DEFAULT, WHITE_ROUNDED white rounded style, or MODERN_TRANSLUCENT modern translucent style).");
-        UI_STYLE = builder.defineEnum("UiStyle", UiStyle.DEFAULT);
+        builder.comment("Visual style for all YSM user interfaces (DEFAULT classic dark style or ROUNDED style).");
+        UI_STYLE = builder.define("UiStyle", UiStyle.ROUNDED.name(), value -> value instanceof String name
+                && (UiStyle.DEFAULT.name().equalsIgnoreCase(name) || isRoundedStyle(name)));
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
         builder.comment("Move the camera to face your character when opening the full action wheel with its key.");
         WHEEL_CHANGE_CAMERA = builder.define("WheelChangeCamera", true);

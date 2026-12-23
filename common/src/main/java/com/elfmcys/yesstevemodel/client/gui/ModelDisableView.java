@@ -155,7 +155,7 @@ final class ModelDisableView implements AutoCloseable {
             if (icon == 1) button.active = !selection.selected.isEmpty();
             add(button);
         }
-        AbstractWidget disabledOnly = WhiteRoundedUi.createCheckbox(font, cardGrid.x(), Math.max(1, layout.region("showId").top()), cardGrid.width(),
+        AbstractWidget disabledOnly = WhiteRoundedUi.createCheckbox(font, cardGrid.x(), Math.max(2, layout.region("browser").top() - 18), cardGrid.width(),
                 text("show_disabled_only"), selection.showDisabledOnly, true, checked -> {
                     selection.showDisabledOnly = checked;
                     selection.page = 0;
@@ -227,12 +227,14 @@ final class ModelDisableView implements AutoCloseable {
             var r = style.rect("search");
             g.text(font, text("search"), frame.x(r.x() + (WhiteRoundedUi.active() ? 6 : 4)), frame.y(r.y() + 4), style.color("muted"), false);
         }
-        var footer = style.rect("footer");
         String pageStr = (selection.page + 1) + "/" + selection.pages(pageSize);
+        var pageNumber = style.rect("pageNumber");
+        int pageX = frame.x(pageNumber.x() + (pageNumber.width() - font.width(pageStr)) / 2.0F);
+        int pageY = frame.y(pageNumber.y());
         if (WhiteRoundedUi.active()) {
-            g.text(font, pageStr, frame.x(footer.x() + 135.0F) - font.width(pageStr) / 2, frame.y(footer.y() + 3.0F), WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), false);
+            g.text(font, pageStr, pageX, pageY, WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY), false);
         } else {
-            g.centeredText(font, Component.literal(pageStr), frame.x(footer.x() + 135.0F), frame.y(footer.y() + 3.0F), style.color("text"));
+            g.centeredText(font, Component.literal(pageStr), frame.x(pageNumber.x() + pageNumber.width() / 2.0F), pageY, style.color("text"));
         }
         if (status != null) {
             var lines = font.split(status, frame.size(style.number("width")));

@@ -40,6 +40,9 @@ public class PackIconButton extends Button {
         Font font = minecraft.font;
         boolean whiteRounded = WhiteRoundedUi.active();
         if (whiteRounded) {
+            // Subtle top stack cue distinguishes model packs/folders from single models while keeping the same card geometry.
+            RoundedRect.fill(guiGraphics, getX() + 6, getY() - 2, Math.max(1, width - 12), 3, 1.5F,
+                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.7F));
             WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 7.0F, isHighlighted() ? 1 : 0,
                     isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER),
                     isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
@@ -49,18 +52,13 @@ public class PackIconButton extends Button {
 
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
         guiGraphics.blit(GuiPipeline.TEXTURED, icon, getX(), getY(), 0.0F, 0.0F, width, height, width, height);
-        if (whiteRounded) {
-            // The texture can contain its own label background, independent of the current theme.
-            RoundedRect.fill(guiGraphics, getX() + 1, getY() + height - 21, width - 2, 20, 3.0F, WhiteRoundedUi.card() | 0xFF000000);
-        }
         int textColor = whiteRounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : 0xFF555555;
-        List<FormattedCharSequence> lines = font.split(getMessage(), Math.max(1, width - 7));
-        if (lines.size() > 1) {
-            drawCenteredString(guiGraphics, font, lines.get(0), getX() + width / 2, getY() + height - 19, textColor);
-            drawCenteredString(guiGraphics, font, lines.get(1), getX() + width / 2, getY() + height - 10, textColor);
-        } else {
-            drawCenteredString(guiGraphics, font, getMessage(), getX() + width / 2, getY() + height - 15, textColor);
-        }
+        String raw = getMessage().getString();
+        int maxW = Math.max(1, width - 6);
+        String fitted = font.width(raw) > maxW
+                ? font.plainSubstrByWidth(raw, Math.max(1, maxW - font.width("…"))) + "…"
+                : raw;
+        guiGraphics.text(font, fitted, getX() + (width - font.width(fitted)) / 2, getY() + height - 14, textColor, false);
 
         if (isHighlighted()) {
             if (whiteRounded) {

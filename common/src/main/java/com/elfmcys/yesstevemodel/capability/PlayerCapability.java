@@ -14,6 +14,8 @@ import com.elfmcys.yesstevemodel.client.entity.PlayerEntityFrameState;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectState;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectTimeline;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
@@ -56,6 +58,8 @@ public final class PlayerCapability extends CustomPlayerEntity {
     private Struct serverVarContainer;
 
     private String profileContext;
+
+    private final ModelSwitchEffectState modelSwitchEffect = new ModelSwitchEffectState();
 
     public PlayerCapability(Player player) {
         super(player, player instanceof LocalPlayer, true);
@@ -123,6 +127,34 @@ public final class PlayerCapability extends CustomPlayerEntity {
                 }, true, false, null);
             }
         }
+        observeModelSwitch();
+    }
+
+    private void observeModelSwitch() {
+        if (!this.entity.level().isClientSide() || !isRenderShapeReady()) return;
+        var shape = getRenderShape();
+        String modelId = getModelId();
+        if (shape == null || modelId == null || modelId.isBlank()) return;
+        // The built-in model can be a real selection; it is only a placeholder for any other ID.
+        if (shape.isDefault && !"default".equals(modelId)) return;
+        long gameTick = this.entity.level().getGameTime();
+        long seed = ModelSwitchEffectTimeline.mix64((((long) this.entity.getId()) << 32)
+                ^ gameTick ^ ((long) modelId.hashCode() << 1));
+        this.modelSwitchEffect.observeReadyModel(modelId, gameTick, seed);
+    }
+
+    /** Called before a server assignment is applied. */
+    public void noteServerModelAssignment(String modelId) {
+        this.modelSwitchEffect.noteServerModelAssignment(modelId);
+    }
+
+    @Nullable
+    public ModelSwitchEffectState.Active activeSwitchEffect(float gameTicks) {
+        return this.modelSwitchEffect.activeAt(gameTicks);
+    }
+
+    public void clearSwitchEffect() {
+        this.modelSwitchEffect.clearActive();
     }
 
     /** Binds a fresh player to the profile opened before the local model catalog is loaded. */
@@ -195,7 +227,14 @@ public final class PlayerCapability extends CustomPlayerEntity {
         this.profileContext = isLocalPlayerModel() ? ClientOnlySelection.contextKey() : null;
         this.molangVarsMap.clear();
         this.serverVarContainer = null;
+        this.modelSwitchEffect.resetForModelReinit();
         clearAnimationControllers();
+    }
+
+    @Override
+    public void resetModel() {
+        super.resetModel();
+        this.modelSwitchEffect.reset();
     }
 
     @Override
@@ -300,6 +339,8 @@ public final class PlayerCapability extends CustomPlayerEntity {
     public void copyFrom(PlayerCapability playerCapability) {
         this.profileContext = playerCapability.profileContext;
         this.molangVarsMap.putAll(playerCapability.molangVarsMap);
+        this.modelSwitchEffect.resetForModelReinit();
+        this.modelSwitchEffect.copyServerAssignmentFrom(playerCapability.modelSwitchEffect);
         if (playerCapability.getModelAssembly() != null) {
             initModelWithTexture(playerCapability.getModelId(), playerCapability.currentTextureName);
         }
