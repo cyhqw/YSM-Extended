@@ -27,12 +27,15 @@ public class OggOpusAudioStream implements IAudioStreamSupport {
 
     private final NativeAudioDecoder decoder = ObjectPool.acquire();
 
-    private final ByteBuf outputBuffer = PooledByteBufAllocator.DEFAULT.buffer(((int) AUDIO_FORMAT.getSampleRate()) * 2);
+    private final ByteBuf outputBuffer = PooledByteBufAllocator.DEFAULT.directBuffer(((int) AUDIO_FORMAT.getSampleRate()) * 2);
 
     public OggOpusAudioStream(ByteBuffer byteBuffer, @Nullable AudioCacheBuilder cacheBuilder2) throws UnsupportedAudioFileException {
         this.cacheBuilder = cacheBuilder2;
-        this.outputBuffer.retain();
-        this.decoder.openStream(byteBuffer);
+        if (!this.decoder.openStream(byteBuffer)) {
+            outputBuffer.release();
+            ObjectPool.release(decoder);
+            throw new UnsupportedAudioFileException("Cannot open Opus stream");
+        }
     }
 
     @NotNull
@@ -57,7 +60,7 @@ public class OggOpusAudioStream implements IAudioStreamSupport {
         }
         ByteBuffer byteBufferSlice = byteBufferNioBuffer.slice(0, i2);
         if (this.cacheBuilder != null) {
-            this.cacheBuilder.appendAudio(byteBufferSlice.slice());
+            this.cacheBuilder.appendAudio(byteBufferSlice);
         }
         return byteBufferSlice;
     }
@@ -69,6 +72,7 @@ public class OggOpusAudioStream implements IAudioStreamSupport {
 
     public void close() throws IOException {
         if (!this.closed) {
+            if (cacheBuilder != null) cacheBuilder.close();
             this.outputBuffer.release();
             ObjectPool.release(this.decoder);
             this.closed = true;

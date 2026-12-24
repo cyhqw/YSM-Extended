@@ -31,6 +31,7 @@ public class OggVorbisAudioStream implements IAudioStreamSupport {
     public OggVorbisAudioStream(ByteBuffer byteBuffer, @Nullable AudioCacheBuilder cacheBuilder) throws UnsupportedAudioFileException, IOException {
         this.oggStream = new JOrbisAudioStream(new ByteBufInputStream(Unpooled.wrappedBuffer(byteBuffer)));
         if (this.oggStream.getFormat().getChannels() != 1 && this.oggStream.getFormat().getChannels() != 2) {
+            this.oggStream.close();
             throw new UnsupportedAudioFileException();
         }
         this.audioFormat = new AudioFormat(this.oggStream.getFormat().getSampleRate(), 16, 1, true, false);
@@ -69,15 +70,16 @@ public class OggVorbisAudioStream implements IAudioStreamSupport {
             } while (byteBufferOrder.hasRemaining());
         }
         if (this.cacheBuilder != null) {
-            this.cacheBuilder.appendAudio(byteBufferSlice.duplicate());
+            this.cacheBuilder.appendAudio(byteBufferSlice);
         }
         return byteBufferSlice;
     }
 
     public void close() throws IOException {
         if (!this.isClosed) {
-            this.oggStream.close();
             this.isClosed = true;
+            if (cacheBuilder != null) cacheBuilder.close();
+            this.oggStream.close();
         }
     }
 

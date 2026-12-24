@@ -95,48 +95,52 @@ final class FolderAnimationParser {
         JsonElement cElem = bObj.get(channel);
 
         if (!cElem.isJsonObject()) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
-            kf.timestamp = 0.0f;
-            kf.interpolationMode = 0; // linear
-            kf.hasPreData = false;
-            kf.postVector = jsonElementToMolangVector(cElem);
-            targetList.add(kf);
+            targetList.add(new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, jsonElementToMolangVector(cElem), false));
             return;
         }
 
         JsonObject kfsObj = cElem.getAsJsonObject();
-        List<Map.Entry<String, JsonElement>> sorted = new ArrayList<>(kfsObj.entrySet());
-        sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
+        if (targetList instanceof ArrayList<?> list) list.ensureCapacity(kfsObj.size());
+        float previous = Float.NEGATIVE_INFINITY;
+        for (var entry : kfsObj.entrySet()) {
+            float time = Float.parseFloat(entry.getKey());
+            if (!(time > previous)) {
+                // Preserve double-precision ordering even when two authored times round to one tick.
+                targetList.clear();
+                var sorted = new ArrayList<>(kfsObj.entrySet());
+                sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
+                for (var point : sorted) targetList.add(parseKeyframe(Float.parseFloat(point.getKey()), point.getValue()));
+                return;
+            }
+            targetList.add(parseKeyframe(time, entry.getValue()));
+            previous = time;
+        }
+    }
 
-        for (Map.Entry<String, JsonElement> entry : sorted) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
-            kf.timestamp = Float.parseFloat(entry.getKey());
-            kf.interpolationMode = 0;
+    private static RawYsmModel.RawKeyframe parseKeyframe(float time, JsonElement valElem) {
+        var kf = new RawYsmModel.RawKeyframe(time, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
+        if (valElem.isJsonObject()) {
+            JsonObject obj = valElem.getAsJsonObject();
+            if (obj.has("lerp_mode")) {
+                String lm = obj.get("lerp_mode").getAsString();
+                if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
+                else if ("step".equals(lm)) kf.interpolationMode = 1;
+            } else
+                kf.interpolationMode = 1;
 
-            JsonElement valElem = entry.getValue();
-            if (valElem.isJsonObject()) {
-                JsonObject obj = valElem.getAsJsonObject();
-                if (obj.has("lerp_mode")) {
-                    String lm = obj.get("lerp_mode").getAsString();
-                    if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
-                    else if ("step".equals(lm)) kf.interpolationMode = 1;
-                } else
-                    kf.interpolationMode = 1;
-
-                if (obj.has("pre") && obj.has("post")) {
-                    kf.hasPreData = true;
-                    kf.preVector = jsonElementToMolangVector(obj.get("pre"));
-                    kf.postVector = jsonElementToMolangVector(obj.get("post"));
-                } else {
-                    kf.hasPreData = false;
-                    kf.postVector = jsonElementToMolangVector(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
-                }
+            if (obj.has("pre") && obj.has("post")) {
+                kf.hasPreData = true;
+                kf.preVector = jsonElementToMolangVector(obj.get("pre"));
+                kf.postVector = jsonElementToMolangVector(obj.get("post"));
             } else {
                 kf.hasPreData = false;
-                kf.postVector = jsonElementToMolangVector(valElem);
+                kf.postVector = jsonElementToMolangVector(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
             }
-            targetList.add(kf);
+        } else {
+            kf.hasPreData = false;
+            kf.postVector = jsonElementToMolangVector(valElem);
         }
+        return kf;
     }
 
     private static RawMolangVector jsonElementToMolangVector(JsonElement elem) {
