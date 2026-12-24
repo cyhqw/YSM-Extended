@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.resource;
 
+import com.elfmcys.yesstevemodel.compat.CompatPolicy;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationState;
@@ -20,6 +21,7 @@ import com.elfmcys.yesstevemodel.geckolib3.util.TicksInterpolator;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,19 +32,23 @@ public final class ModelAnimationConverter {
     private ModelAnimationConverter() {}
 
     public static Map<String, Animation> buildAnimations(RawYsmModel.RawAnimationFile animFile, boolean mergeMultilineExpr) {
-        Map<String, Animation> result = new LinkedHashMap<>();
+        boolean deferBones = switch (animFile.animType) {
+            case 4 -> !CompatPolicy.TACZ;
+            case 7 -> !CompatPolicy.PARCOOL;
+            case 8 -> !CompatPolicy.SWEM;
+            case 9 -> !CompatPolicy.SLASHBLADE;
+            case 10 -> !CompatPolicy.TOUHOU_LITTLE_MAID;
+            case 13 -> !CompatPolicy.IRONS_SPELLBOOKS;
+            default -> false;
+        };
+        Map<String, Animation> result = LinkedHashMap.newLinkedHashMap(animFile.animations.size());
         for (RawYsmModel.RawAnimation ra : animFile.animations.values()) {
             ILoopType loopMode = ILoopType.EDefaultLoopTypes.PLAY_ONCE;
             if (ra.loopMode == 1) loopMode = ILoopType.EDefaultLoopTypes.LOOP;
             else if (ra.loopMode == 3) loopMode = ILoopType.EDefaultLoopTypes.HOLD_ON_LAST_FRAME;
 
-            List<BoneAnimation> boneAnims = new ArrayList<>(ra.boneAnimations.size());
-            for (RawYsmModel.RawBoneAnimation rba : ra.boneAnimations) {
-                List<BoneKeyFrame> rotFrames = parseKeyframes(rba.rotation, true);
-                List<BoneKeyFrame> posFrames = parseKeyframes(rba.position, false);
-                List<BoneKeyFrame> scaleFrames = parseKeyframes(rba.scale, false);
-                boneAnims.add(new BoneAnimation(rba.boneName, rotFrames, posFrames, scaleFrames));
-            }
+            List<BoneAnimation> boneAnims = deferBones && !ra.boneAnimations.isEmpty()
+                    ? new DeferredBones(ra.boneAnimations) : buildBones(ra.boneAnimations);
 
             List<EventKeyFrame<String>> soundEffects = new ArrayList<>();
             for (RawYsmModel.RawSoundEffect rse : ra.soundEffects) {
@@ -67,11 +73,50 @@ public final class ModelAnimationConverter {
             else blendWeight = null;
 
             Animation anim = new Animation(ra.name, ra.length * 20.0f, loopMode, null, null, blendWeight, null,
-                    boneAnims.toArray(new BoneAnimation[0]), soundEffects.toArray(new EventKeyFrame[0]),
+                    boneAnims, soundEffects.toArray(new EventKeyFrame[0]),
                     new ParticleEventKeyFrame[0], timelineEvents.toArray(new EventKeyFrame[0]));
             result.put(ra.name, anim);
         }
         return result;
+    }
+
+    private static List<BoneAnimation> buildBones(List<RawYsmModel.RawBoneAnimation> source) {
+        var bones = new ArrayList<BoneAnimation>(source.size());
+        for (var bone : source) {
+            bones.add(new BoneAnimation(bone.boneName, parseKeyframes(bone.rotation, true),
+                    parseKeyframes(bone.position, false), parseKeyframes(bone.scale, false)));
+        }
+        return bones;
+    }
+
+    /** Names, events and list sizes stay available for browsing. Each clip builds once on first use. */
+    private static final class DeferredBones extends AbstractList<BoneAnimation> {
+        private final int size;
+        private List<RawYsmModel.RawBoneAnimation> source;
+        private volatile List<BoneAnimation> prepared;
+
+        DeferredBones(List<RawYsmModel.RawBoneAnimation> source) {
+            this.source = source;
+            this.size = source.size();
+        }
+
+        @Override public int size() { return size; }
+
+        @Override public BoneAnimation get(int index) {
+            var bones = prepared;
+            return (bones != null ? bones : prepare()).get(index);
+        }
+
+        private synchronized List<BoneAnimation> prepare() {
+            if (prepared == null) {
+                // The model build's thread-local expression cache has already closed by playback.
+                try (var ignored = ModelExpressionParser.begin()) {
+                    prepared = buildBones(source);
+                    source = null;
+                }
+            }
+            return prepared;
+        }
     }
 
     private static List<BoneKeyFrame> parseKeyframes(List<RawYsmModel.RawKeyframe> frames, boolean isRotation) {

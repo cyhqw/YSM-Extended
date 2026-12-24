@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentMap;
 /** Source inventories are shared, never catalog permissions or world state. */
 public final class ModelSourceScanner {
     private ModelSourceScanner() {}
+    private static final ThreadLocal<byte[]> HASH_BUFFER = ThreadLocal.withInitial(() -> new byte[65536]);
     private static final Map<Path, SourceTree> SHARED_TREES = new LinkedHashMap<>(8, 0.75f, true);
 
     public static final class SourceSnapshot {
@@ -283,7 +284,7 @@ public final class ModelSourceScanner {
     }
     public static String hashFile(Path file) throws IOException {
         MessageDigest digest = newSha256();
-        byte[] buffer = new byte[65536];
+        byte[] buffer = HASH_BUFFER.get();
         try (InputStream input = Files.newInputStream(file)) {
             int read;
             while ((read = input.read(buffer)) >= 0) if (read > 0) digest.update(buffer, 0, read);

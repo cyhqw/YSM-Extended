@@ -30,7 +30,6 @@ import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
-import java.util.ArrayDeque;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -48,7 +47,7 @@ public class AnimationProcessor<TEntity extends Entity> {
 
     private Object2ReferenceMap<String, List<IValue>> initExpressions = Object2ReferenceMaps.emptyMap();
 
-    private final ArrayDeque<BoneTopLevelSnapshot> modelRendererList = new ArrayDeque<>();
+    private final ReferenceArrayList<BoneTopLevelSnapshot> modelRendererList = new ReferenceArrayList<>();
 
     private final VariableStorage animationStorage = new VariableStorage();
 
@@ -116,20 +115,23 @@ public class AnimationProcessor<TEntity extends Entity> {
             context.setPlaybackFlags(null);
         }
         this.needsInit = false;
-        Iterator<BoneTopLevelSnapshot> iterator = this.modelRendererList.iterator();
-        while (iterator.hasNext()) {
-            BoneTopLevelSnapshot topLevelSnapshot = iterator.next();
+        // Compact once in animation order when many bones finish on the same frame.
+        float resetSpeed = manager.getResetSpeed();
+        int retained = 0;
+        int count = modelRendererList.size();
+        for (int index = 0; index < count; index++) {
+            BoneTopLevelSnapshot topLevelSnapshot = modelRendererList.get(index);
             boolean runningAnimation = false;
             if (topLevelSnapshot.isCurrentlyRunningRotationAnimation) {
                 runningAnimation = true;
                 topLevelSnapshot.isCurrentlyRunningRotationAnimation = false;
                 topLevelSnapshot.prevRotation = null;
             } else {
-                if (topLevelSnapshot.prevRotation == null) {
-                    topLevelSnapshot.prevRotation = new Vector3f(topLevelSnapshot.rotation);
-                }
-                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetRotationTick) / manager.getResetSpeed();
+                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetRotationTick) / resetSpeed;
                 if (percentageReset < 1.0f) {
+                    if (topLevelSnapshot.prevRotation == null) {
+                        topLevelSnapshot.prevRotation = new Vector3f(topLevelSnapshot.rotation);
+                    }
                     runningAnimation = true;
                     MathUtil.nlerpEulerAngles(percentageReset, topLevelSnapshot.prevRotation, MathUtil.ZERO, topLevelSnapshot.bone.getInitialRotation(), topLevelSnapshot.rotation, this.rotScratch);
                 } else {
@@ -141,11 +143,11 @@ public class AnimationProcessor<TEntity extends Entity> {
                 topLevelSnapshot.isCurrentlyRunningPositionAnimation = false;
                 topLevelSnapshot.prevPosition = null;
             } else {
-                if (topLevelSnapshot.prevPosition == null) {
-                    topLevelSnapshot.prevPosition = new Vector3f(topLevelSnapshot.position);
-                }
-                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetPositionTick) / manager.getResetSpeed();
+                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetPositionTick) / resetSpeed;
                 if (percentageReset < 1.0f) {
+                    if (topLevelSnapshot.prevPosition == null) {
+                        topLevelSnapshot.prevPosition = new Vector3f(topLevelSnapshot.position);
+                    }
                     runningAnimation = true;
                     MathUtil.lerpValues(percentageReset, topLevelSnapshot.prevPosition, MathUtil.ZERO, topLevelSnapshot.position);
                 } else {
@@ -157,11 +159,11 @@ public class AnimationProcessor<TEntity extends Entity> {
                 topLevelSnapshot.isCurrentlyRunningScaleAnimation = false;
                 topLevelSnapshot.prevScale = null;
             } else {
-                if (topLevelSnapshot.prevScale == null) {
-                    topLevelSnapshot.prevScale = new Vector3f(topLevelSnapshot.scale);
-                }
-                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetScaleTick) / manager.getResetSpeed();
+                float percentageReset = (seekTime - topLevelSnapshot.mostRecentResetScaleTick) / resetSpeed;
                 if (percentageReset < 1.0f) {
+                    if (topLevelSnapshot.prevScale == null) {
+                        topLevelSnapshot.prevScale = new Vector3f(topLevelSnapshot.scale);
+                    }
                     runningAnimation = true;
                     MathUtil.lerpValues(percentageReset, topLevelSnapshot.prevScale, MathUtil.ONE, topLevelSnapshot.scale);
                 } else {
@@ -169,11 +171,14 @@ public class AnimationProcessor<TEntity extends Entity> {
                 }
             }
             topLevelSnapshot.reset();
-            if (!runningAnimation) {
+            if (runningAnimation) {
+                if (retained != index) modelRendererList.set(retained, topLevelSnapshot);
+                retained++;
+            } else {
                 topLevelSnapshot.isCurrentlyRunningAnimation = false;
-                iterator.remove();
             }
         }
+        if (retained < count) modelRendererList.removeElements(retained, count);
         postProcess(evaluator);
     }
 
@@ -275,6 +280,7 @@ public class AnimationProcessor<TEntity extends Entity> {
     }
 
     private void preProcess(ExpressionEvaluator<AnimationContext<?>> evaluator) {
+        if (pendingExpressions.isEmpty()) return;
         Iterator<PendingExpression> it = this.pendingExpressions.iterator();
         while (it.hasNext()) {
             PendingExpression next = it.next();
@@ -286,6 +292,7 @@ public class AnimationProcessor<TEntity extends Entity> {
     }
 
     private void postProcess(ExpressionEvaluator<AnimationContext<?>> evaluator) {
+        if (pendingExpressions.isEmpty()) return;
         Iterator<PendingExpression> it = this.pendingExpressions.iterator();
         while (it.hasNext()) {
             PendingExpression next = it.next();

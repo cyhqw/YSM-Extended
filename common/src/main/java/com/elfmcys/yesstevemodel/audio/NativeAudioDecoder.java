@@ -10,7 +10,6 @@ import org.concentus.OpusDecoder;
 import javax.sound.sampled.UnsupportedAudioFileException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.ShortBuffer;
 
 public class NativeAudioDecoder {
     private boolean inputSet = false;
@@ -18,13 +17,14 @@ public class NativeAudioDecoder {
     private OggFile oggFile;
     private OpusFile opusFile;
     private OpusDecoder opusDecoder;
-    private ByteBuffer opusPcmBuffer;
-    private ShortBuffer opusPcmShortBuffer;
+    private int sampleOffset;
+    private int sampleLimit;
     private short[] decodePcmArray;
 
     public boolean openStream(ByteBuffer input) {
+        if (inputSet) reset();
         try {
-            this.oggFile = new OggFile(new ByteBufInputStream(Unpooled.wrappedBuffer(input.slice())));
+            this.oggFile = new OggFile(new ByteBufInputStream(Unpooled.wrappedBuffer(input.slice()), true));
 
             try {
                 this.opusFile = new OpusFile(this.oggFile);
@@ -38,15 +38,11 @@ public class NativeAudioDecoder {
             }
 
             this.opusDecoder = new OpusDecoder(48000, this.channels);
-            this.decodePcmArray = new short[5760 * this.channels];
-
-            if (this.opusPcmBuffer == null || this.opusPcmBuffer.capacity() < this.decodePcmArray.length * 2) {
-                this.opusPcmBuffer = ByteBuffer.allocateDirect(this.decodePcmArray.length * 2).order(ByteOrder.nativeOrder());
-                this.opusPcmShortBuffer = this.opusPcmBuffer.asShortBuffer();
+            int samples = 5760 * channels;
+            if (decodePcmArray == null || decodePcmArray.length < samples) {
+                decodePcmArray = new short[samples];
             }
-            this.opusPcmBuffer.position(0);
-            this.opusPcmBuffer.limit(0);
-
+            sampleOffset = sampleLimit = 0;
             this.inputSet = true;
             return true;
 
@@ -63,29 +59,15 @@ public class NativeAudioDecoder {
 
         try {
             output.order(ByteOrder.LITTLE_ENDIAN);
-            int requestedMonoSamples = output.remaining() / 2;
-            if (requestedMonoSamples <= 0) return 0;
-
-            int monoSamplesGenerated = 0;
-
-            while (output.remaining() >= 2) {
-                if (opusPcmBuffer.hasRemaining()) {
-                    if (this.channels == 2) {
-                        while (opusPcmBuffer.remaining() >= 4 && output.remaining() >= 2) {
-                            short left = opusPcmBuffer.getShort();
-                            short right = opusPcmBuffer.getShort();
-                            short mixed = (short) ((left + right) / 2);
-                            output.putShort(mixed);
-                            monoSamplesGenerated++;
-                        }
-                    } else {
-                        while (opusPcmBuffer.hasRemaining() && output.remaining() >= 2) {
-                            output.putShort(opusPcmBuffer.getShort());
-                            monoSamplesGenerated++;
-                        }
-                    }
-                    if (output.remaining() < 2) break;
+            int start = output.position();
+            while (output.remaining() >= Short.BYTES) {
+                // Consume partial packets directly from the decoder's array across read calls.
+                while (sampleOffset < sampleLimit && output.remaining() >= Short.BYTES) {
+                    short sample = decodePcmArray[sampleOffset++];
+                    if (channels == 2) sample = (short) ((sample + decodePcmArray[sampleOffset++]) / 2);
+                    output.putShort(sample);
                 }
+                if (output.remaining() < Short.BYTES) break;
 
                 OpusAudioData audioData = opusFile.getNextAudioPacket();
                 if (audioData == null) {
@@ -98,19 +80,15 @@ public class NativeAudioDecoder {
                 try {
                     int decodedSamplesPerChannel = opusDecoder.decode(data, 0, data.length, decodePcmArray, 0, 5760, false);
                     if (decodedSamplesPerChannel > 0) {
-                        int totalShorts = decodedSamplesPerChannel * this.channels;
-                        opusPcmBuffer.clear();
-                        opusPcmShortBuffer.clear();
-                        opusPcmShortBuffer.put(decodePcmArray, 0, totalShorts);
-                        opusPcmBuffer.position(0);
-                        opusPcmBuffer.limit(totalShorts * 2);
+                        sampleOffset = 0;
+                        sampleLimit = decodedSamplesPerChannel * channels;
                     }
                 } catch (Exception ex) {
                     System.err.println("Opus decode error on valid payload: " + ex.getMessage());
                 }
             }
 
-            return monoSamplesGenerated * 2;
+            return output.position() - start;
 
         } catch (Exception e) {
             e.printStackTrace();
@@ -124,21 +102,18 @@ public class NativeAudioDecoder {
     }
 
     public void destroy() {
-        this.inputSet = false;
-        destroyEngines();
+        reset();
+        decodePcmArray = null;
     }
 
     private void destroyEngines() {
         try {
             if (this.opusFile != null) this.opusFile.close();
-            if (this.oggFile != null) this.oggFile.close();
+            else if (this.oggFile != null) this.oggFile.close();
         } catch (Throwable ex) {ex.printStackTrace();}
         this.opusDecoder = null;
         this.opusFile = null;
         this.oggFile = null;
-
-        if (this.opusPcmBuffer != null) {
-            this.opusPcmBuffer.clear();
-        }
+        sampleOffset = sampleLimit = 0;
     }
 }

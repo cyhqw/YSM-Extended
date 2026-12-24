@@ -39,10 +39,10 @@ public class AudioStreamWrapper implements IAudioStreamSupport {
 
     @NotNull
     public ByteBuffer read(int i) throws IOException {
+        if (i == 0) return EMPTY_BUFFER;
         if (this.currentStream != null) {
             ByteBuffer byteBuffer = this.currentStream.read(i);
             if (byteBuffer.remaining() == 0) {
-                this.currentStream = null;
                 try {
                     reset();
                     this.currentStream = this.streamFactory.openStream();
