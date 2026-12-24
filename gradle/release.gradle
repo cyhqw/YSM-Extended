@@ -1,0 +1,94 @@
+import java.util.zip.ZipFile
+
+// Refresh these byte counts after reviewing intentional growth at release time.
+def referenceSizes = [fabric: 17851978L, neoforge: 17267375L]
+def archives = referenceSizes.collectEntries { platform, ignored ->
+    def module = project(":$platform")
+    [(platform): providers.provider { module.tasks.named('shadowJar').get().archiveFile.get().asFile }]
+}
+
+def sizeReport = tasks.register('releaseSizeReport') {
+    group = 'verification'
+    description = 'Report compressed payloads and warn about release size growth.'
+    dependsOn ':fabric:shadowJar', ':neoforge:shadowJar'
+    def report = layout.buildDirectory.file('reports/release-size.txt')
+    doLast {
+        def lines = []
+        def warn = { label, bytes, limit ->
+            if (bytes > limit) {
+                String message = "$label exceeds budget ($bytes > $limit bytes)"
+                logger.warn(message)
+                lines.add("WARNING $message")
+            }
+        }
+        archives.each { platform, provider ->
+            File jar = provider.get()
+            long delta = jar.length() - referenceSizes[platform]
+            String summary = String.format(Locale.ROOT, '%s: %.2f MiB (%+d bytes vs baseline)',
+                    jar.name, jar.length() / 1048576.0d, delta)
+            logger.lifecycle(summary)
+            lines.add(summary)
+            warn(jar.name, jar.length(), 20 * 1024 * 1024)
+            warn("$platform growth", delta, 300 * 1024)
+            def sizes = [:].withDefault { 0L }
+            String prefix = 'assets/yes_steve_model/builtin/'
+            new ZipFile(jar).withCloseable { zip ->
+                zip.entries().each { entry ->
+                    if (entry.directory) return
+                    String name = entry.name
+                    long bytes = entry.compressedSize
+                    String group = 'other resources'
+                    if (name.startsWith(prefix)) {
+                        String path = name.substring(prefix.length())
+                        def parts = path.split('/', 3)
+                        if (parts[0] == 'default') group = 'model/default'
+                        else if (parts.length == 3) group = "model/${parts[0]}/${parts[1]}".toString()
+                        if (path.contains('/avatar/')) warn(path, bytes, 100 * 1024)
+                    } else if (name.endsWith('.jar')) {
+                        group = name
+                        if (!(name.tokenize('/').last() ==~ /(?:architectury-(?:fabric|neoforge)|avif-imageio-native-reader|forgeconfigapiport-fabric)-[0-9].*/)) {
+                            warn(name, bytes, 500 * 1024)
+                        }
+                    } else if (name.endsWith('.class')) {
+                        group = name.startsWith('org/concentus/') || name.startsWith('org/gagravarr/') ? 'audio libraries' : 'other classes'
+                    }
+                    sizes[group] += bytes
+                }
+            }
+            sizes.sort { -it.value }.each { group, bytes ->
+                lines.add(String.format(Locale.ROOT, '%10d  %s', bytes, group))
+                if (group.startsWith('model/')) warn(group, bytes, 1024 * 1024)
+            }
+        }
+        report.get().asFile.parentFile.mkdirs()
+        report.get().asFile.setText(lines.join('\n') + '\n', 'UTF-8')
+    }
+}
+
+tasks.register('stageRelease', Sync) {
+    group = 'build'
+    description = 'Build both platform JARs and replace dist with the current release.'
+    dependsOn sizeReport
+    into layout.projectDirectory.dir('dist')
+    from archives.values()
+}
+
+// Repackage the finished archives to keep loader metadata and nested libraries identical.
+def liteJars = archives.collect { platform, provider ->
+    tasks.register("${platform}LiteJar", Zip) {
+        dependsOn ":${platform}:shadowJar"
+        archiveFileName = provider.map { it.name.replaceFirst(/\.jar$/, '-lite.jar') }
+        destinationDirectory = layout.buildDirectory.dir('lite')
+        preserveFileTimestamps = false
+        reproducibleFileOrder = true
+        from zipTree(provider)
+        exclude 'assets/yes_steve_model/builtin/wine_fox/**'
+    }
+}
+
+tasks.register('stageLiteRelease', Sync) {
+    group = 'build'
+    description = 'Stage both Lite JARs with the default and misc models in build/dist-lite.'
+    from liteJars
+    into layout.buildDirectory.dir('dist-lite')
+}

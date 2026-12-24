@@ -6,6 +6,9 @@ recorded beside the model. This index covers every model shipped in this tree.
 Full license texts: `LICENSES/CC0-1.0.txt` and `LICENSES/CC-BY-NC-SA-4.0.txt`.
 
 Original model links and author contacts remain in each `ysm.json`.
+Release builds compact JSON whitespace and downsample the `wine_fox/16_tactics`
+avatar `avatar/qsdz.png` to 192 × 192. The Lite variant includes only `default`
+and `misc/` models.
 
 CC BY-NC-SA model adaptations are licensed under CC BY-NC-SA 4.0.
 

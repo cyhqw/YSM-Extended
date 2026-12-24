@@ -57,3 +57,5 @@ tasks.register('legacyCompatibilityTest', Test) {
 sourceSets.main.resources.exclude 'natives/**'
 // The former GL compute implementation is not part of the backend-neutral renderer.
 sourceSets.main.resources.exclude 'assets/yes_steve_model/shaders/compute/java_skinning.csh'
+
+apply from: rootProject.file('gradle/builtin-resources.gradle')

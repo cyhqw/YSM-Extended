@@ -1,0 +1,73 @@
+import groovy.transform.CompileStatic
+import javax.imageio.ImageIO
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+
+// Process only the copied resources. Source models and user-supplied files stay editable.
+@CompileStatic
+class BuiltinResources {
+    static void compact(File file) {
+        byte[] data = file.bytes
+        int length = 0
+        boolean quoted = false
+        for (int i = 0; i < data.length; i++) {
+            byte value = data[i]
+            if (quoted && value == 92) { // Escaped character in a JSON string.
+                if (++i == data.length) return
+                data[length++] = value
+                data[length++] = data[i]
+                continue
+            }
+            if (!quoted) {
+                if (value == 32 || value == 9 || value == 10 || value == 13) continue
+                // Preserve lenient JSON containing comments or single-quoted strings verbatim.
+                if (value == 47 || value == 35 || value == 39) return
+            }
+            if (value == 34) quoted = !quoted
+            data[length++] = value
+        }
+        if (!quoted && length < data.length) {
+            file.withOutputStream { OutputStream stream -> stream.write(data, 0, length) }
+        }
+    }
+
+    static void resizeIcon(File file, int limit) {
+        if (!file.isFile()) return
+        BufferedImage image = ImageIO.read(file)
+        if (image.width != image.height || image.width <= limit) return
+        while (image.width > limit) {
+            int size = Math.max(limit, image.width >> 1)
+            def scaled = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
+            def graphics = scaled.createGraphics()
+            try {
+                graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+                graphics.drawImage(image, 0, 0, size, size, null)
+            } finally {
+                graphics.dispose()
+            }
+            image = scaled
+        }
+        ImageIO.write(image, 'png', file)
+    }
+}
+
+def builtin = 'assets/yes_steve_model/builtin'
+sourceSets.main.resources {
+    exclude "$builtin/**/sounds/**"
+    ['09_hailuo', '10_zhiban', '17_mini'].each { model ->
+        exclude "$builtin/wine_fox/$model/**"
+    }
+}
+
+tasks.named('processResources') {
+    doLast {
+        File root = new File(destinationDir, builtin)
+        if (root.isDirectory()) {
+            root.eachFileRecurse(groovy.io.FileType.FILES) { file ->
+                if (file.name.endsWith('.json')) BuiltinResources.compact(file)
+            }
+        }
+        BuiltinResources.resizeIcon(new File(root, 'wine_fox/16_tactics/avatar/qsdz.png'), 192)
+        BuiltinResources.resizeIcon(new File(destinationDir, 'icon.png'), 256)
+    }
+}
