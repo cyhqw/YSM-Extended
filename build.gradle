@@ -4,18 +4,8 @@ plugins {
     id 'com.gradleup.shadow' version '9.4.3' apply false
 }
 
-// Keep the installable artifacts in one place; Sync removes older releases.
-tasks.register('stageRelease', Sync) {
-    group = 'build'
-    description = 'Build both platform JARs and replace dist with the current release.'
-    dependsOn ':fabric:shadowJar', ':neoforge:shadowJar'
-    into layout.projectDirectory.dir('dist')
-    ['fabric', 'neoforge'].each { platform ->
-        from providers.provider {
-            project(":${platform}").tasks.named('shadowJar').get().archiveFile.get()
-        }
-    }
-}
+apply from: 'gradle/release.gradle'
+
 architectury { minecraft = project.minecraft_version }
 allprojects {
     apply plugin: 'java-library'
