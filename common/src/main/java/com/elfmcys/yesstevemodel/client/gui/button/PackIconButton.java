@@ -39,11 +39,12 @@ public class PackIconButton extends Button {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         boolean whiteRounded = WhiteRoundedUi.active();
+        // Folder cards stay square even in the rounded UI theme.
         if (whiteRounded) {
             // Subtle top stack cue distinguishes model packs/folders from single models while keeping the same card geometry.
-            RoundedRect.fill(guiGraphics, getX() + 6, getY() - 2, Math.max(1, width - 12), 3, 1.5F,
+            RoundedRect.fill(guiGraphics, getX() + 6, getY() - 2, Math.max(1, width - 12), 3, 0.0F,
                     WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.7F));
-            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 7.0F, isHighlighted() ? 1 : 0,
+            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 0.0F, isHighlighted() ? 1 : 0,
                     isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER),
                     isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
         } else {
@@ -52,7 +53,8 @@ public class PackIconButton extends Button {
 
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
         guiGraphics.blit(GuiPipeline.TEXTURED, icon, getX(), getY(), 0.0F, 0.0F, width, height, width, height);
-        int textColor = whiteRounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : 0xFF555555;
+        // Folder labels sit on the pack artwork itself, so keep the classic dark ink in both themes.
+        int textColor = 0xFF555555;
         String raw = getMessage().getString();
         int maxW = Math.max(1, width - 6);
         String fitted = font.width(raw) > maxW
@@ -62,7 +64,7 @@ public class PackIconButton extends Button {
 
         if (isHighlighted()) {
             if (whiteRounded) {
-                RoundedRect.outline(guiGraphics, getX(), getY(), width, height, 7.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                RoundedRect.outline(guiGraphics, getX(), getY(), width, height, 0.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {
                 guiGraphics.fillGradient(getX(), getY() + 1, getX() + 1, getY() + height - 1, 0xFFE1BEE7, 0xFFE1BEE7);
                 guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + 1, 0xFFE1BEE7, 0xFFE1BEE7);

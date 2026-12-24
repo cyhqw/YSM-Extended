@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 final class ModelListQuery {
     private static final String AUTHOR_SEARCH_PREFIX = "@";
@@ -73,10 +74,13 @@ final class ModelListQuery {
     static List<Entry> query(Catalog catalog, Filters filters, PlayerAccess access) {
         List<Entry> entries = new ArrayList<>();
         if (filters.category() == Category.ALL) {
+            // The first ID at or after a prefix proves whether the folder has any descendants.
+            var disabled = new TreeSet<>(catalog.disabledModels());
+            var enabled = disabled.isEmpty() ? null : new TreeSet<>(catalog.models().keySet());
             catalog.packs().forEach((path, pack) -> {
-                if (catalog.disabledModels().stream().anyMatch(id -> id.startsWith(path))
-                        && catalog.models().keySet().stream().noneMatch(id -> id.startsWith(path))) return;
-                if (withinPath(path, filters.path()) && matchesPack(path, pack, filters)) {
+                if (!withinPath(path, filters.path())) return;
+                if (enabled != null && hasPrefix(disabled, path) && !hasPrefix(enabled, path)) return;
+                if (matchesPack(path, pack, filters)) {
                     entries.add(new PackEntry(path, pack));
                 }
             });
@@ -96,6 +100,11 @@ final class ModelListQuery {
             return entry instanceof PackEntry ? 1 : 2;
         }).thenComparing(Entry::id));
         return List.copyOf(entries);
+    }
+
+    private static boolean hasPrefix(TreeSet<String> ids, String prefix) {
+        String candidate = ids.ceiling(prefix);
+        return candidate != null && candidate.startsWith(prefix);
     }
 
     private static boolean withinPath(String id, String path) {

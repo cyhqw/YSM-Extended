@@ -45,6 +45,11 @@ import java.util.List;
 import java.util.Objects;
 
 public class ModelButton extends Button {
+    private static final String[] LOADING_LETTERS = {"Y", "S", "M", "E"};
+    private static final int[] LOADING_COLORS = {
+            WhiteRoundedUi.ACCENT_BLUE, WhiteRoundedUi.ACCENT_RED,
+            WhiteRoundedUi.ACCENT_YELLOW, WhiteRoundedUi.ACCENT_GREEN
+    };
     private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
 
     public final boolean isStarred;
@@ -159,11 +164,12 @@ public class ModelButton extends Button {
         boolean highlighted = !this.isStarred && isHighlighted();
         boolean equipped = minecraft.player != null && PlayerCapability.get(minecraft.player)
                 .map(cap -> this.targetModelId.equals(cap.getModelId())).orElse(false);
+        // Model cards stay square even in the rounded UI theme.
         if (whiteRounded) {
             int cardBg = this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH)
                     : (highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD));
             int cardBorder = (highlighted || equipped) ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
-            WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 7.0f, (highlighted || equipped) ? 1 : 0, cardBg, cardBorder);
+            WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 0.0f, (highlighted || equipped) ? 1 : 0, cardBg, cardBorder);
         } else {
             guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
         }
@@ -195,7 +201,7 @@ public class ModelButton extends Button {
         drawDisplayName(guiGraphics, font, getMessage(), x, y, this.width, this.height, nameColor);
         if (equipped || highlighted) {
             if (whiteRounded) {
-                RoundedRect.outline(guiGraphics, x, y, this.width, this.height, 7.0f, equipped ? 1.75f : 1.5f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                RoundedRect.outline(guiGraphics, x, y, this.width, this.height, 0.0f, equipped ? 1.75f : 1.5f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {
                 int borderColor = equipped ? 0xFF60A5FA : 0xFFF3EFE0;
                 guiGraphics.fillGradient(x, y + 1, x + 1, y + this.height - 1, borderColor, borderColor);
@@ -214,7 +220,7 @@ public class ModelButton extends Button {
         }
         if (this.isStarred) {
             if (whiteRounded) {
-                RoundedRect.fill(guiGraphics, x, y, this.width, this.height, 7.0f, WhiteRoundedUi.color(0x80F1F3F4));
+                RoundedRect.fill(guiGraphics, x, y, this.width, this.height, 0.0f, WhiteRoundedUi.color(0x80F1F3F4));
             } else {
                 guiGraphics.fillGradient(x, y, x + this.width, y + this.height, 0x9F222222, 0x9F222222);
             }
@@ -232,10 +238,13 @@ public class ModelButton extends Button {
         boolean shadow = !WhiteRoundedUi.active();
         String raw = displayName.getString();
         int maxW = Math.max(1, width - 6);
-        String fitted = font.width(raw) > maxW
-                ? font.plainSubstrByWidth(raw, Math.max(1, maxW - font.width("…"))) + "…"
-                : raw;
-        guiGraphics.text(font, fitted, x + (width - font.width(fitted)) / 2, y + height - 14, color, shadow);
+        int textWidth = font.width(raw);
+        if (textWidth > maxW) {
+            int ellipsis = font.width("…");
+            raw = ellipsis <= maxW ? font.plainSubstrByWidth(raw, maxW - ellipsis) + "…" : "";
+            textWidth = font.width(raw);
+        }
+        guiGraphics.text(font, raw, x + (width - textWidth) / 2, y + height - 14, color, shadow);
     }
 
     public static void drawPending(GuiGraphicsExtractor graphics, Font font, String id, int x, int y, int width, int height, boolean motion) {
@@ -257,31 +266,22 @@ public class ModelButton extends Button {
 
     public static void drawLoading(GuiGraphicsExtractor guiGraphics, float centerX, float centerY, float radius) {
         Font font = Minecraft.getInstance().font;
-        String letters = "YSME";
-        Component label = Component.literal(letters);
-        int labelWidth = font.width(label);
+        int labelWidth = font.width("YSME");
         int labelX = Math.round(centerX - labelWidth / 2.0f);
         int labelY = Math.round(centerY - 9.0f / 2.0f);
         float time = (float)(System.nanoTime() % 1_600_000_000L) / 1.6E9f;
         float sweepCenter = time * (labelWidth + 10.0f) - 5.0f;
         int cursorX = labelX;
         boolean whiteRounded = WhiteRoundedUi.active();
-        int[] accentColors = {
-                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_BLUE),
-                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_RED),
-                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_YELLOW),
-                WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_GREEN)
-        };
-        for (int index = 0; index < letters.length(); index++) {
-            String letter = letters.substring(index, index + 1);
-            Component styledLetter = Component.literal(letter);
-            int letterWidth = font.width(styledLetter);
+        for (int index = 0; index < LOADING_LETTERS.length; index++) {
+            String letter = LOADING_LETTERS[index];
+            int letterWidth = font.width(letter);
             float distance = Math.abs(cursorX + letterWidth / 2.0f - labelX - sweepCenter);
             float reflection = Math.max(0.0f, 1.0f - distance / 3.5f);
             int alpha = Mth.lerpInt(reflection, 0xB0, 0xFF);
-            int rgb = whiteRounded ? accentColors[index % accentColors.length] & 0xFFFFFF : 0xFFFFFF;
+            int rgb = whiteRounded ? WhiteRoundedUi.color(LOADING_COLORS[index]) & 0xFFFFFF : 0xFFFFFF;
             int color = alpha << 24 | rgb;
-            guiGraphics.text(font, styledLetter, cursorX, labelY, color, false);
+            guiGraphics.text(font, letter, cursorX, labelY, color, false);
             cursorX += letterWidth;
         }
     }

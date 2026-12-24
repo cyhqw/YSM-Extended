@@ -40,7 +40,7 @@ public final class ClientTickEvent {
         if (localPlayer != null) {
             PlayerCapability.get(localPlayer).ifPresent(cap -> cap.tickAnimations());
         }
-        if (GeneralConfig.MODEL_SWITCH_EFFECT != null && !GeneralConfig.MODEL_SWITCH_EFFECT.get()
+        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()
                 && client.level != null) {
             for (var player : client.level.players()) {
                 PlayerCapability.get(player).ifPresent(PlayerCapability::clearSwitchEffect);

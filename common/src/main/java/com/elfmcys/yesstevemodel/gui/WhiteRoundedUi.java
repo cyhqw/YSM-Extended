@@ -90,10 +90,10 @@ public final class WhiteRoundedUi {
 
     /** Maps legacy widget colors to the rounded palette. */
     public static int color(int color) {
-        if (!active()) {
-            return color;
-        }
+        return active() ? roundedColor(color) : color;
+    }
 
+    private static int roundedColor(int color) {
         return switch (color) {
             case SURFACE -> MODERN_SURFACE;
             case SURFACE_CONTAINER -> MODERN_SURFACE_CONTAINER;
@@ -136,7 +136,7 @@ public final class WhiteRoundedUi {
 
     public static int frosted(int rgbColor) {
         double raw = GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
-        double transparency = Math.clamp(raw, 0.0, 70.0) / 100.0;
+        double transparency = Math.clamp(raw, 0.0, GeneralConfig.MAX_PANEL_TRANSPARENCY) / 100.0;
         int base = color(rgbColor == SURFACE_CARD ? MODERN_SURFACE_CARD : rgbColor);
         int alpha = (int)Math.round((base >>> 24) * (1.0 - transparency * 0.5));
         return Math.clamp(alpha, 0, 255) << 24 | base & 0xFFFFFF;
@@ -153,8 +153,8 @@ public final class WhiteRoundedUi {
 
     public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border, float opacity) {
         if (active()) {
-            fill = fill == SURFACE_CARD ? MODERN_SURFACE_CARD : color(fill);
-            border = border == SURFACE_CARD ? MODERN_SURFACE_CARD : color(border);
+            fill = fill == SURFACE_CARD ? MODERN_SURFACE_CARD : roundedColor(fill);
+            border = border == SURFACE_CARD ? MODERN_SURFACE_CARD : roundedColor(border);
         }
 
         if (elevation > 0) {

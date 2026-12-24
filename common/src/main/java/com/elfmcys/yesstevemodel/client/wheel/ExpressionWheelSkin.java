@@ -29,31 +29,31 @@ final class ExpressionWheelSkin {
     }
 
     static int surface() {
-        return isWhiteRounded() ? WhiteRoundedUi.frosted(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE)) : DefaultUiTheme.DARK.surface();
+        return isWhiteRounded() ? WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE) : DefaultUiTheme.DARK.surface();
     }
 
     static int cell() {
-        return isWhiteRounded() ? WhiteRoundedUi.card() : DefaultUiTheme.DARK.cell();
+        return DefaultUiTheme.palette().cell();
     }
 
     static int edge() {
-        return isWhiteRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : DefaultUiTheme.DARK.edge();
+        return DefaultUiTheme.palette().edge();
     }
 
     static int accent() {
-        return isWhiteRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : DefaultUiTheme.DARK.accent();
+        return DefaultUiTheme.palette().accent();
     }
 
     static int ink() {
-        return isWhiteRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : DefaultUiTheme.DARK.ink();
+        return DefaultUiTheme.palette().ink();
     }
 
     static int muted() {
-        return isWhiteRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : DefaultUiTheme.DARK.muted();
+        return DefaultUiTheme.palette().muted();
     }
 
     static int selected() {
-        return isWhiteRounded() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : DefaultUiTheme.DARK.selected();
+        return DefaultUiTheme.palette().selected();
     }
 
     static void outerPlate(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom, int color) {
