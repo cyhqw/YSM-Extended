@@ -27,6 +27,10 @@ final class GallerySelection {
     private final Set<Branch> expanded = new HashSet<>();
     final Set<String> selected = new LinkedHashSet<>();
     private Branch current = Branch.ALL;
+    private Branch filteredBranch;
+    private String filteredSearch;
+    private boolean filteredDisabledOnly;
+    private List<Model> filteredModels;
     String search = "";
     boolean showDisabledOnly;
     int page, treeScroll;
@@ -50,13 +54,19 @@ final class GallerySelection {
         return new TreeActions(toEnable, toDisable);
     }
     List<Model> filtered() {
+        if (filteredModels != null && current.equals(filteredBranch) && search.equals(filteredSearch)
+                && showDisabledOnly == filteredDisabledOnly) return filteredModels;
         String query = search.toLowerCase(Locale.ROOT);
         boolean recursive = current.path().isEmpty() || !query.isEmpty();
-        return models.values().stream().filter(model ->
+        filteredModels = models.values().stream().filter(model ->
                 current.contains(model.source, model.id)
                         && (recursive || model.id.indexOf('/', current.path.length()) < 0)
                         && (!showDisabledOnly || model.disabled)
                         && (query.isEmpty() || PinyinMatcher.contains(model.id, query) || PinyinMatcher.contains(model.name, query))).toList();
+        filteredBranch = current;
+        filteredSearch = search;
+        filteredDisabledOnly = showDisabledOnly;
+        return filteredModels;
     }
     List<Model> page(int size) {
         List<Model> visible = filtered();
@@ -79,6 +89,7 @@ final class GallerySelection {
         rebuildTree();
     }
     private void rebuildTree() {
+        filteredModels = null;
         directories.clear();
         for (Model model : models.values()) {
             Directory parent = directories.computeIfAbsent(new Branch(model.source, ""), ignored -> new Directory());

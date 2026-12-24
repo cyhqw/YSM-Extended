@@ -249,7 +249,8 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected void renderDescription(GuiGraphicsExtractor g, int descY) {
-        Component label = hoveredRow instanceof AnimationRow row ? row.getMessage().copy().append(" · " + row.animKey) : previewText("gestures");
+        if (!(hoveredRow instanceof AnimationRow row)) return;
+        Component label = row.getMessage().copy().append(" · " + row.animKey);
         var lines = font.split(label, saveBtn.getX() - panelLeft - 10);
         int lineY = saveBtn.getY() + (lines.size() == 1 ? 5 : 0);
         for (var line : lines) {

@@ -17,9 +17,12 @@ public final class Pie {
         // The public text parameters snapshot the current GUI pose, opacity and nested scissor.
         var parameters = graphics.textRenderer().defaultParameters();
         int alpha = Math.round((rgba >>> 24) * parameters.opacity());
+        if (alpha <= 0) return;
         int color = (rgba & 0x00FFFFFF) | (Math.clamp(alpha, 0, 255) << 24);
         var state = new PieRenderState(parameters.pose(), parameters.scissor(), centerX, centerY,
                 innerRadius, outerRadius, startAngle, endAngle, color, feather);
-        ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addGuiElement(state);
+        if (state.bounds() != null) {
+            ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addGuiElement(state);
+        }
     }
 }

@@ -28,11 +28,20 @@ public class UploadManager {
     private static final Queue<Pair<TextureLocatable, OuterFileTexture>> pendingUploads = Queues.newArrayDeque();
     private static final Map<OuterFileTexture, Integer> uploadPriorities = new IdentityHashMap<>();
 
+    private static boolean prioritiesChanged;
+
     public static void prioritize(OuterFileTexture texture, int priority) {
         Integer previous = uploadPriorities.get(texture);
         if (previous != null && previous <= priority) return;
         if (getOrCreateLocatable(texture, false).getResourceLocation().isPresent()) return;
         uploadPriorities.put(texture, priority);
+        prioritiesChanged = true;
+    }
+
+    private static void orderPendingUploads() {
+        if (!prioritiesChanged) return;
+        prioritiesChanged = false;
+        if (pendingUploads.size() < 2) return;
         List<Pair<TextureLocatable, OuterFileTexture>> ordered = new ArrayList<>(pendingUploads);
         ordered.sort(Comparator.comparingInt(pair -> uploadPriorities.getOrDefault(pair.right(), 3)));
         pendingUploads.clear();
@@ -135,6 +144,8 @@ public class UploadManager {
                 }
             }
         }
+        // A gallery page can promote many textures between drains. Sort the queue once.
+        orderPendingUploads();
         long started = System.nanoTime();
         int remaining = pendingUploads.size();
         boolean attemptedUpload = false;

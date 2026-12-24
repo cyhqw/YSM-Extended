@@ -61,7 +61,7 @@ public final class WheelCamera {
         opening = true; started = previous = now; clearance = 1;
     }
     private static boolean isEnabled() {
-        return GeneralConfig.WHEEL_CHANGE_CAMERA.get();
+        return !GeneralConfig.DISABLE_WHEEL_CHANGE_CAMERA.get();
     }
     static void close() {
         if (owner == null || !opening) return;

@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.gpu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.TreeSet;
 
 final class PieMesh {
@@ -9,11 +10,33 @@ final class PieMesh {
     private static final int FEATHER_STEPS = 4;
     private static final double MAX_CHORD_ERROR = 0.1;
 
+    private record Slice(float x, float y, float inner, float outer, float start, float end, int color, float feather) {}
+
+    // Slots repeat between frames. Cache only immutable vertex data, never GUI poses or scissors.
+    private static final LinkedHashMap<Slice, List<Vertex>> CACHE = new LinkedHashMap<>(64, 0.75f, true);
+
     private PieMesh() {
     }
 
     static List<Vertex> build(float centerX, float centerY, float innerRadius, float outerRadius,
                               float startAngle, float endAngle, int color, float feather) {
+        Slice key = new Slice(centerX, centerY, innerRadius, outerRadius, startAngle, endAngle, color, feather);
+        synchronized (CACHE) {
+            List<Vertex> existing = CACHE.get(key);
+            if (existing != null) return existing;
+        }
+        var mesh = tessellate(centerX, centerY, innerRadius, outerRadius, startAngle, endAngle, color, feather);
+        if (!mesh.isEmpty() && mesh.size() <= 4096) {
+            synchronized (CACHE) {
+                CACHE.put(key, mesh);
+                if (CACHE.size() > 64) CACHE.pollFirstEntry();
+            }
+        }
+        return mesh;
+    }
+
+    private static List<Vertex> tessellate(float centerX, float centerY, float innerRadius, float outerRadius,
+                                           float startAngle, float endAngle, int color, float feather) {
         double span = (double) endAngle - startAngle;
         if (outerRadius <= 0 || span <= 0 || (color >>> 24) == 0) {
             return List.of();

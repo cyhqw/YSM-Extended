@@ -2,8 +2,6 @@ package com.elfmcys.yesstevemodel.gpu;
 
 import com.elfmcys.yesstevemodel.mixin.client.GuiGraphicsExtractorAccessor;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import java.util.ArrayList;
-import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -28,8 +26,7 @@ public final class RoundedRect {
             return;
         }
 
-        submit(graphics, x - feather, y - feather, width + feather * 2.0F, height + feather * 2.0F,
-                buildFill(x, y, width, height, radius, applyOpacity(graphics, argb), feather));
+        submit(graphics, x, y, width, height, radius, 0, argb, feather);
     }
 
     public static void outline(GuiGraphicsExtractor graphics, float x, float y, float width, float height, float radius, float thickness, int argb) {
@@ -37,9 +34,7 @@ public final class RoundedRect {
             return;
         }
 
-        float feather = 0.65F;
-        submit(graphics, x - feather, y - feather, width + feather * 2.0F, height + feather * 2.0F,
-                buildOutline(x, y, width, height, radius, thickness, applyOpacity(graphics, argb), feather));
+        submit(graphics, x, y, width, height, radius, thickness, argb, 0.65F);
     }
 
     public static void pill(GuiGraphicsExtractor graphics, float x, float y, float width, float height, int argb) {
@@ -69,104 +64,55 @@ public final class RoundedRect {
         fill(graphics, x - 0.5F, y + offsetY, width + 1.0F, height + 0.5F, radius + 0.5F, key, Math.max(1.8F, level * 1.1F));
     }
 
-    private static int applyOpacity(GuiGraphicsExtractor graphics, int argb) {
+    private static void submit(GuiGraphicsExtractor graphics, float x, float y, float width, float height,
+                               float radius, float thickness, int argb, float feather) {
         var parameters = graphics.textRenderer().defaultParameters();
-        int alpha = Math.round((argb >>> 24) * parameters.opacity());
-        return argb & 0xFFFFFF | Math.clamp(alpha, 0, 255) << 24;
+        int alpha = Math.clamp(Math.round((argb >>> 24) * parameters.opacity()), 0, 255);
+        if (alpha == 0) return;
+        var state = new State(parameters.pose(), parameters.scissor(), x, y, width, height,
+                radius, thickness, argb & 0xFFFFFF | alpha << 24, feather);
+        if (state.bounds() != null) {
+            ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addGuiElement(state);
+        }
     }
 
-    private static void submit(GuiGraphicsExtractor graphics, float x, float y, float width, float height, List<Vertex> vertices) {
-        if (vertices.isEmpty()) {
-            return;
+    // Only the segment count affects these angles, even during a size animation.
+    private static final int MAX_STEPS = 12;
+    private static final double[][] DIRECTIONS = new double[MAX_STEPS + 1][];
+    static {
+        for (int steps = 1; steps <= MAX_STEPS; steps++) {
+            double[] directions = new double[(steps + 1) * 8];
+            int index = 0;
+            for (int corner = 0; corner < 4; corner++) {
+                for (int step = 0; step <= steps; step++) {
+                    double angle = (corner - 1) * (Math.PI / 2) + (Math.PI / 2) * step / steps;
+                    directions[index++] = Math.cos(angle);
+                    directions[index++] = Math.sin(angle);
+                }
+            }
+            DIRECTIONS[steps] = directions;
         }
-
-        var parameters = graphics.textRenderer().defaultParameters();
-        var state = new State(parameters.pose(), parameters.scissor(), x, y, width, height, vertices);
-        ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addGuiElement(state);
     }
 
     private static int cornerSteps(float radius) {
-        return radius <= 0.5F ? 1 : Math.clamp((int)Math.ceil(radius * 0.9F) + 2, 4, 12);
+        return radius <= 0.5F ? 1 : Math.clamp((int)Math.ceil(radius * 0.9F) + 2, 4, MAX_STEPS);
     }
 
     private static float[] perimeter(float x, float y, float w, float h, float r, int steps) {
         float cr = Math.clamp(r, 0.0F, Math.min(w, h) * 0.5F);
-        int count = (steps + 1) * 4;
-        float[] points = new float[count * 2];
-        float[] centersX = {x + w - cr, x + w - cr, x + cr, x + cr};
-        float[] centersY = {y + cr, y + h - cr, y + h - cr, y + cr};
-        double[] startAngles = {-Math.PI / 2, 0.0, Math.PI / 2, Math.PI};
+        double[] directions = DIRECTIONS[steps];
+        float[] points = new float[directions.length];
         int index = 0;
-        // Walks the outline clockwise from the top edge.
         for (int corner = 0; corner < 4; corner++) {
+            float cx = corner < 2 ? x + w - cr : x + cr;
+            float cy = corner == 0 || corner == 3 ? y + cr : y + h - cr;
             for (int step = 0; step <= steps; step++) {
-                double angle = startAngles[corner] + (Math.PI / 2) * step / steps;
-                points[index++] = (float)(centersX[corner] + cr * Math.cos(angle));
-                points[index++] = (float)(centersY[corner] + cr * Math.sin(angle));
+                points[index] = (float)(cx + cr * directions[index]);
+                points[index + 1] = (float)(cy + cr * directions[index + 1]);
+                index += 2;
             }
         }
         return points;
-    }
-
-    private static List<Vertex> buildFill(float x, float y, float w, float h, float radius, int color, float feather) {
-        if ((color >>> 24) == 0) {
-            return List.of();
-        }
-
-        float r = Math.clamp(radius, 0.0F, Math.min(w, h) * 0.5F);
-        int steps = cornerSteps(r);
-        float f = Math.max(0.0F, feather);
-        float innerInset = Math.min(f * 0.45F, Math.min(w, h) * 0.45F);
-        float outerExpand = f * 0.55F;
-        float[] inner = perimeter(x + innerInset, y + innerInset, Math.max(0.0F, w - innerInset * 2.0F), Math.max(0.0F, h - innerInset * 2.0F), Math.max(0.0F, r - innerInset), steps);
-        int n = inner.length / 2;
-        float centerX = x + w * 0.5F;
-        float centerY = y + h * 0.5F;
-        var vertices = new ArrayList<Vertex>(n * 8);
-
-        // Each fan cell is a quad with two coincident center vertices.
-        var center = new Vertex(centerX, centerY, color);
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n;
-            vertices.add(center);
-            vertices.add(center);
-            vertices.add(vertexAt(inner, j, color));
-            vertices.add(vertexAt(inner, i, color));
-        }
-
-        if (f > 0.01F) {
-            float[] outer = perimeter(x - outerExpand, y - outerExpand, w + outerExpand * 2.0F, h + outerExpand * 2.0F, r + outerExpand, steps);
-            addStrip(vertices, inner, color, outer, color & 0xFFFFFF, n);
-        }
-
-        return vertices;
-    }
-
-    private static List<Vertex> buildOutline(float x, float y, float w, float h, float radius, float thickness, int color, float feather) {
-        if ((color >>> 24) == 0) {
-            return List.of();
-        }
-
-        float t = Math.min(thickness, Math.min(w, h) * 0.5F);
-        float r = Math.clamp(radius, 0.0F, Math.min(w, h) * 0.5F);
-        int steps = cornerSteps(r);
-        int clear = color & 0xFFFFFF;
-        float halfF = Math.min(feather * 0.5F, Math.max(0.25F, t * 0.45F));
-        float outerSolidInset = halfF;
-        float innerSolidInset = Math.max(outerSolidInset, t - halfF);
-        float[] outerClear = offsetPerimeter(x, y, w, h, r, -feather * 0.5F, steps);
-        float[] outerSolid = offsetPerimeter(x, y, w, h, r, outerSolidInset, steps);
-        float[] innerSolid = offsetPerimeter(x, y, w, h, r, innerSolidInset, steps);
-        float[] innerClear = offsetPerimeter(x, y, w, h, r, t + feather * 0.5F, steps);
-        int n = outerClear.length / 2;
-        var vertices = new ArrayList<Vertex>(n * 12);
-        addStrip(vertices, innerClear, clear, innerSolid, color, n);
-        if (innerSolidInset > outerSolidInset + 0.01F) {
-            addStrip(vertices, innerSolid, color, outerSolid, color, n);
-        }
-
-        addStrip(vertices, outerSolid, color, outerClear, clear, n);
-        return vertices;
     }
 
     private static float[] offsetPerimeter(float x, float y, float w, float h, float r, float inset, int steps) {
@@ -177,43 +123,99 @@ public final class RoundedRect {
         return perimeter(nx, ny, nw, nh, Math.max(0.0F, r - inset), steps);
     }
 
-    private static void addStrip(List<Vertex> out, float[] a, int colorA, float[] b, int colorB, int count) {
-        for (int i = 0; i < count; i++) {
-            int j = (i + 1) % count;
-            out.add(vertexAt(a, i, colorA));
-            out.add(vertexAt(a, j, colorA));
-            out.add(vertexAt(b, j, colorB));
-            out.add(vertexAt(b, i, colorB));
-        }
-    }
-
-    private static Vertex vertexAt(float[] points, int index, int color) {
-        return new Vertex(points[index * 2], points[index * 2 + 1], color);
-    }
-
+    // Keep just the shape parameters until the render pass consumes this state.
     private static final class State implements GuiElementRenderState {
         private final Matrix3x2f pose;
-        private final List<Vertex> vertices;
         private final @Nullable ScreenRectangle scissorArea;
         private final @Nullable ScreenRectangle bounds;
+        private final float x, y, w, h, radius, thickness, feather;
+        private final int color;
 
-        State(Matrix3x2fc pose, @Nullable ScreenRectangle scissorArea, float x, float y, float width, float height, List<Vertex> vertices) {
+        State(Matrix3x2fc pose, @Nullable ScreenRectangle scissorArea, float x, float y, float w, float h,
+              float radius, float thickness, int color, float feather) {
             this.pose = new Matrix3x2f(pose);
             this.scissorArea = scissorArea;
-            this.vertices = vertices;
-            int left = (int)Math.floor(x);
-            int top = (int)Math.floor(y);
-            int right = (int)Math.ceil(x + width);
-            int bottom = (int)Math.ceil(y + height);
+            this.x = x;
+            this.y = y;
+            this.w = w;
+            this.h = h;
+            this.radius = radius;
+            this.thickness = thickness;
+            this.feather = feather;
+            this.color = color;
+            int left = (int)Math.floor(x - feather);
+            int top = (int)Math.floor(y - feather);
+            int right = (int)Math.ceil(x - feather + (w + feather * 2.0F));
+            int bottom = (int)Math.ceil(y - feather + (h + feather * 2.0F));
             ScreenRectangle rectangle = new ScreenRectangle(left, top, Math.max(1, right - left), Math.max(1, bottom - top)).transformMaxBounds(this.pose);
             this.bounds = scissorArea == null ? rectangle : scissorArea.intersection(rectangle);
         }
 
         @Override
         public void buildVertices(VertexConsumer consumer) {
-            for (Vertex vertex : vertices) {
-                consumer.addVertexWith2DPose(pose, vertex.x(), vertex.y()).setColor(vertex.color());
+            if (thickness > 0) buildOutline(consumer);
+            else buildFill(consumer);
+        }
+
+        private void buildFill(VertexConsumer consumer) {
+            float r = Math.clamp(radius, 0.0F, Math.min(w, h) * 0.5F);
+            int steps = cornerSteps(r);
+            float f = Math.max(0.0F, feather);
+            float innerInset = Math.min(f * 0.45F, Math.min(w, h) * 0.45F);
+            float outerExpand = f * 0.55F;
+            float[] inner = perimeter(x + innerInset, y + innerInset, Math.max(0.0F, w - innerInset * 2.0F), Math.max(0.0F, h - innerInset * 2.0F), Math.max(0.0F, r - innerInset), steps);
+            int n = inner.length / 2;
+            float centerX = x + w * 0.5F;
+            float centerY = y + h * 0.5F;
+
+            // Each fan cell is a quad with two coincident center vertices.
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                consumer.addVertexWith2DPose(pose, centerX, centerY).setColor(color);
+                consumer.addVertexWith2DPose(pose, centerX, centerY).setColor(color);
+                vertex(consumer, inner, j, color);
+                vertex(consumer, inner, i, color);
             }
+
+            if (f > 0.01F) {
+                float[] outer = perimeter(x - outerExpand, y - outerExpand, w + outerExpand * 2.0F, h + outerExpand * 2.0F, r + outerExpand, steps);
+                addStrip(consumer, inner, color, outer, color & 0xFFFFFF, n);
+            }
+        }
+
+        private void buildOutline(VertexConsumer consumer) {
+            float t = Math.min(thickness, Math.min(w, h) * 0.5F);
+            float r = Math.clamp(radius, 0.0F, Math.min(w, h) * 0.5F);
+            int steps = cornerSteps(r);
+            int clear = color & 0xFFFFFF;
+            float halfF = Math.min(feather * 0.5F, Math.max(0.25F, t * 0.45F));
+            float outerSolidInset = halfF;
+            float innerSolidInset = Math.max(outerSolidInset, t - halfF);
+            float[] outerClear = offsetPerimeter(x, y, w, h, r, -feather * 0.5F, steps);
+            float[] outerSolid = offsetPerimeter(x, y, w, h, r, outerSolidInset, steps);
+            float[] innerSolid = innerSolidInset == outerSolidInset ? outerSolid : offsetPerimeter(x, y, w, h, r, innerSolidInset, steps);
+            float[] innerClear = offsetPerimeter(x, y, w, h, r, t + feather * 0.5F, steps);
+            int n = outerClear.length / 2;
+            addStrip(consumer, innerClear, clear, innerSolid, color, n);
+            if (innerSolidInset > outerSolidInset + 0.01F) {
+                addStrip(consumer, innerSolid, color, outerSolid, color, n);
+            }
+
+            addStrip(consumer, outerSolid, color, outerClear, clear, n);
+        }
+
+        private void addStrip(VertexConsumer consumer, float[] a, int colorA, float[] b, int colorB, int count) {
+            for (int i = 0; i < count; i++) {
+                int j = (i + 1) % count;
+                vertex(consumer, a, i, colorA);
+                vertex(consumer, a, j, colorA);
+                vertex(consumer, b, j, colorB);
+                vertex(consumer, b, i, colorB);
+            }
+        }
+
+        private void vertex(VertexConsumer consumer, float[] points, int index, int argb) {
+            consumer.addVertexWith2DPose(pose, points[index * 2], points[index * 2 + 1]).setColor(argb);
         }
 
         @Override
@@ -235,8 +237,5 @@ public final class RoundedRect {
         public @Nullable ScreenRectangle bounds() {
             return bounds;
         }
-    }
-
-    private record Vertex(float x, float y, int color) {
     }
 }
