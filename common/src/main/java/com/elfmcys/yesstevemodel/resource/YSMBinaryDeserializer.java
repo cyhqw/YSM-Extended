@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel.RawMolangVector;
 import io.netty.buffer.Unpooled;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
 
@@ -781,31 +782,39 @@ public class YSMBinaryDeserializer implements AutoCloseable{
 
     private void parseChannel(List<RawYsmModel.RawKeyframe> channel) {
         int keyframeCount = reader.readVarInt();
-        if (keyframeCount == 0) return;
-
+        if (keyframeCount <= 0) return;
+        // The packet owns the count, so bound the initial allocation independently of it.
+        if (channel instanceof ArrayList<?> list) list.ensureCapacity(Math.min(256, keyframeCount));
         for (int i = 0; i < keyframeCount; i++) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = reader.readFloat() / 20.0f;
-            kf.interpolationMode = reader.readVarInt();
-
-            readKeyframeVector(kf.postData);
-            kf.hasPreData = reader.readVarInt() > 0;
-            if (kf.hasPreData) {
-                Object[] second = kf.preData;
-                kf.preData = kf.postData;
-                kf.postData = second;
-                readKeyframeVector(second);
-            }
-            channel.add(kf);
+            float timestamp = reader.readFloat() / 20.0f;
+            int mode = reader.readVarInt();
+            RawMolangVector first = readKeyframeVector();
+            boolean hasPre = reader.readVarInt() > 0;
+            channel.add(new RawYsmModel.RawKeyframe(timestamp, mode, hasPre ? first : null,
+                    hasPre ? readKeyframeVector() : first, hasPre));
         }
     }
 
-    private void readKeyframeVector(Object[] target) {
-        for (int axis = 0; axis < 3; axis++) {
-            byte type = reader.readByte();
-            if (type == 1) target[axis] = reader.readFloat();
-            else if (type == 2) target[axis] = reader.readString();
+    private RawMolangVector readKeyframeVector() {
+        float x = 0, y = 0, z = 0;
+        String xExpression = null, yExpression = null, zExpression = null;
+        int absent = 0;
+        switch (reader.readByte()) {
+            case 1 -> x = reader.readFloat();
+            case 2 -> xExpression = reader.readString();
+            default -> absent |= 1;
         }
+        switch (reader.readByte()) {
+            case 1 -> y = reader.readFloat();
+            case 2 -> yExpression = reader.readString();
+            default -> absent |= 2;
+        }
+        switch (reader.readByte()) {
+            case 1 -> z = reader.readFloat();
+            case 2 -> zExpression = reader.readString();
+            default -> absent |= 4;
+        }
+        return new RawMolangVector(x, y, z, xExpression, yExpression, zExpression, absent);
     }
 
     private void parseAnimationControllers(List<RawYsmModel.RawAnimationControllerFile> targetList, boolean readName) {

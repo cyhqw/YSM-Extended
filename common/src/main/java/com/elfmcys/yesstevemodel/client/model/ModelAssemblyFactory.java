@@ -59,44 +59,26 @@ public class ModelAssemblyFactory {
         MainModelData hierarchyData = clientModelInfo.getMainModelData();
         GeoModel mainModel = hierarchyData.getModels().get(0);
         GeoModel armModel = hierarchyData.getModels().get(1);
-        Object2ReferenceLinkedOpenHashMap<String, Animation> object2ReferenceOpenHashMap = new Object2ReferenceLinkedOpenHashMap<>();
-        Object2ReferenceLinkedOpenHashMap<String, Animation> armAnimations = new Object2ReferenceLinkedOpenHashMap<>();
-        for (String str : hierarchyData.getAnimations().keySet()) {
-            AnimationFile animationFile = hierarchyData.getAnimations().get(str);
-            for (Animation animation : animationFile.getAnimations().values()) {
-                if (animation.sourceKey == null) animation.sourceKey = str;
-            }
-            if (FIRST_PERSON_ARM_BONE.equals(str)) {
-                armAnimations.putAll(animationFile.getAnimations());
-            } else {
-                object2ReferenceOpenHashMap.putAll(animationFile.getAnimations());
+        var mainAnimations = new Object2ReferenceLinkedOpenHashMap<String, Animation>();
+        var armAnimations = new Object2ReferenceLinkedOpenHashMap<String, Animation>();
+        for (var entry : hierarchyData.getAnimations().entrySet()) {
+            String key = entry.getKey();
+            var destination = FIRST_PERSON_ARM_BONE.equals(key) ? armAnimations : mainAnimations;
+            for (var clip : entry.getValue().getAnimations().entrySet()) {
+                Animation animation = clip.getValue();
+                if (animation.sourceKey == null) animation.sourceKey = key;
+                destination.put(clip.getKey(), animation);
             }
         }
         if (!isPrimary) {
-            ModelAssembly primary = primaryAssembly;
-            ObjectIterator<Map.Entry<String, Animation>> it = primary.getAnimationBundle().getMainAnimations().entrySet().iterator();
-            while (it.hasNext()) {
-                Map.Entry<String, Animation> entry = it.next();
-                object2ReferenceOpenHashMap.computeIfAbsent(entry.getKey(), obj -> {
-                    return entry.getValue();
-                });
-            }
-            ObjectIterator<Map.Entry<String, Animation>> it2 = primary.getAnimationBundle().getArmAnimations().entrySet().iterator();
-            while (it2.hasNext()) {
-                Map.Entry<String, Animation> entry2 = it2.next();
-                armAnimations.computeIfAbsent(entry2.getKey(), obj2 -> {
-                    return entry2.getValue();
-                });
-            }
+            var primary = primaryAssembly.getAnimationBundle();
+            primary.getMainAnimations().forEach(mainAnimations::putIfAbsent);
+            primary.getArmAnimations().forEach(armAnimations::putIfAbsent);
         }
         ConditionManager conditionManager = new ConditionManager();
-        ObjectSet<String> objectSetKeySet = object2ReferenceOpenHashMap.keySet();
-        Objects.requireNonNull(conditionManager);
-        objectSetKeySet.forEach(conditionManager::addTest);
+        mainAnimations.keySet().forEach(conditionManager::addTest);
         ArmorConditions armorRegistry = new ArmorConditions();
-        ObjectSet<String> objectSetKeySet2 = armAnimations.keySet();
-        Objects.requireNonNull(armorRegistry);
-        objectSetKeySet2.forEach(armorRegistry::addCondition);
+        armAnimations.keySet().forEach(armorRegistry::addCondition);
         Object2ReferenceOpenHashMap<String, AnimationController> animationControllers = new Object2ReferenceOpenHashMap<>();
         for (AnimationControllerFile animationControllerFile : hierarchyData.getAnimationControllers()) {
             animationControllers.putAll(animationControllerFile.getAnimationControllers());
@@ -109,7 +91,7 @@ public class ModelAssemblyFactory {
         return new PlayerModelBundle(
                 mainModel,
                 armModel,
-                object2ReferenceOpenHashMap,
+                mainAnimations,
                 armAnimations,
                 conditionManager,
                 armorRegistry,

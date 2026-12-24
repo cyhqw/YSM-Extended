@@ -23,6 +23,9 @@ copyright notices and author credits must be retained in redistributions.
 | GeckoLib 3-derived code | `common/src/main/java/com/elfmcys/yesstevemodel/geckolib3/` | MIT; `LICENSES/GeckoLib-LICENSE.txt` |
 | Mocha-derived Molang parser/runtime | `common/src/main/java/com/elfmcys/yesstevemodel/molang/` | MIT; `LICENSES/Mocha-LICENSE.txt` |
 
+The bundled audio sources are a playback subset. Unused encoder, multistream,
+statistics and standalone container entry points have been omitted.
+
 Upstream sources: https://github.com/lostromb/concentus,
 https://github.com/Gagravarr/VorbisJava, https://github.com/airlift/aircompressor,
 https://github.com/bernie-g/geckolib/tree/1.19 and

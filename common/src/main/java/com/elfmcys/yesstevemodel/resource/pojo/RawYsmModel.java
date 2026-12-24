@@ -117,9 +117,9 @@ public class RawYsmModel {
 
     public static class RawBoneAnimation {
         public String boneName;
-        public List<RawKeyframe> rotation = new ArrayList<>();
-        public List<RawKeyframe> position = new ArrayList<>();
-        public List<RawKeyframe> scale = new ArrayList<>();
+        public List<RawKeyframe> rotation = new ArrayList<>(0);
+        public List<RawKeyframe> position = new ArrayList<>(0);
+        public List<RawKeyframe> scale = new ArrayList<>(0);
     }
 
     public static class RawKeyframe {
@@ -162,9 +162,13 @@ public class RawYsmModel {
         }
     }
 
-    /** Unboxed folder constants and original expressions; compilation belongs to the client model scope. */
+    /** Absent binary axes evaluate as zero but must keep their null tag on export. */
     public record RawMolangVector(float x, float y, float z, String xExpression, String yExpression,
-                                  String zExpression) {
+                                  String zExpression, int absentAxes) {
+        public RawMolangVector(float x, float y, float z, String xExpression, String yExpression, String zExpression) {
+            this(x, y, z, xExpression, yExpression, zExpression, 0);
+        }
+
         public static final RawMolangVector ZERO = new RawMolangVector(0, 0, 0, null, null, null);
 
         public float constant(int axis) {
@@ -176,6 +180,7 @@ public class RawYsmModel {
         }
 
         public Object rawValue(int axis) {
+            if ((absentAxes & (1 << axis)) != 0) return null;
             String expression = expression(axis);
             return expression == null ? constant(axis) : expression;
         }

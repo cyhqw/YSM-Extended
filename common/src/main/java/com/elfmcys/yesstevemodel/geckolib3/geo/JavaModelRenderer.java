@@ -97,13 +97,16 @@ public class JavaModelRenderer {
                         (pose, consumer) -> mesh.emitTransformed(consumer, submission, 0));
                 return;
             }
-            if (passes != TextureAlpha.BOTH_PASSES) {
-                if (passes != 0) {
-                    RenderType pass = passes == TextureAlpha.OPAQUE_PASS
-                            ? CustomEntityTranslucentRenderType.opaquePass(texture)
-                            : CustomEntityTranslucentRenderType.transparentPass(texture);
-                    nodes.submitCustomGeometry(identity, pass,
-                            (pose, consumer) -> mesh.emitTransformed(consumer, submission, passes));
+            // Disjoint passes transform each face only once. Keep a shared copy for outlines
+            // and faces with both opaque and translucent pixels.
+            if (!mesh.hasSharedFaces()) {
+                if ((passes & TextureAlpha.OPAQUE_PASS) != 0) {
+                    nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.opaquePass(texture),
+                            (pose, consumer) -> mesh.emitTransformed(consumer, submission, TextureAlpha.OPAQUE_PASS));
+                }
+                if ((passes & TextureAlpha.TRANSPARENT_PASS) != 0) {
+                    nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.transparentPass(texture),
+                            (pose, consumer) -> mesh.emitTransformed(consumer, submission, TextureAlpha.TRANSPARENT_PASS));
                 }
                 return;
             }
@@ -210,7 +213,7 @@ public class JavaModelRenderer {
 
             Matrix4f localBoneMat = boneLocalTransforms[i];
             globalBoneMat.set(rootPoseMat).mul(localBoneMat);
-            if (projection != null) projBoneMat.set(projection).mul(globalBoneMat);
+            if (!disableCulling && projection != null) projBoneMat.set(projection).mul(globalBoneMat);
 
             // 法線全域矩陣
             localBoneMat.normal(localNormalMat);
@@ -295,14 +298,20 @@ public class JavaModelRenderer {
         boolean isVisible = ancestorsVisible && !selfHidden && !collapsed;
         childrenVisibleCache[idx] = ancestorsVisible && !hideChildren && !collapsed;
 
+        visibleCache[idx] = isVisible;
+        if (animRx == 0 && animRy == 0 && animRz == 0 && animTx == 0 && animTy == 0 && animTz == 0
+                && animSx == 1 && animSy == 1 && animSz == 1 && (!trackTransform || stateBuffer == null)) {
+            return;
+        }
+
         localMat.translate(
                 (bone.pivotX - animTx) * 0.0625f,
                 (bone.pivotY + animTy) * 0.0625f,
                 (bone.pivotZ + animTz) * 0.0625f
         );
-        localMat.rotateZ(animRz);
-        localMat.rotateY(animRy);
-        localMat.rotateX(animRx);
+        if (animRz != 0.0f) localMat.rotateZ(animRz);
+        if (animRy != 0.0f) localMat.rotateY(animRy);
+        if (animRx != 0.0f) localMat.rotateX(animRx);
 
         if (animSx != 1.0f || animSy != 1.0f || animSz != 1.0f) {
             localMat.scale(animSx, animSy, animSz);
@@ -319,8 +328,6 @@ public class JavaModelRenderer {
         }
 
         localMat.translate(-bone.pivotX / 16f, -bone.pivotY / 16f, -bone.pivotZ / 16f);
-
-        visibleCache[idx] = isVisible; // 保存當前骨骼的可見性
     }
 
 }

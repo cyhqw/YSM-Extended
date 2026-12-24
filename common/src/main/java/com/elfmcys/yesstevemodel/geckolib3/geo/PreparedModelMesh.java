@@ -16,7 +16,8 @@ import java.util.List;
 /** Owned geometry: safe after an animation advances or its scratch lease is returned. */
 public final class PreparedModelMesh {
     private static final int CULLABLE = 1;
-    private static final int CHUNK_VERTICES = 4096;
+    // Limit unused tail capacity in each retained draw to less than 25 KiB.
+    private static final int CHUNK_VERTICES = 1024;
     private static final int VERTEX_FLOATS = 5;
     private static final int NORMAL_OFFSET = 4 * VERTEX_FLOATS;
     private static final int QUAD_FLOATS = NORMAL_OFFSET + 3;
@@ -26,10 +27,11 @@ public final class PreparedModelMesh {
     private final float red, green, blue, alpha;
     private final int vertexCount;
     private final int alphaPasses;
+    private final boolean sharedFaces;
     private volatile Bounds bounds;
 
     private PreparedModelMesh(List<Chunk> chunks, int overlay, float red, float green, float blue, float alpha,
-            int alphaPasses) {
+            int alphaPasses, boolean sharedFaces) {
         this.chunks = List.copyOf(chunks);
         this.overlay = overlay;
         this.red = red;
@@ -37,6 +39,7 @@ public final class PreparedModelMesh {
         this.blue = blue;
         this.alpha = alpha;
         this.alphaPasses = alphaPasses;
+        this.sharedFaces = sharedFaces;
         int count = 0;
         for (Chunk chunk : chunks) count = Math.addExact(count, chunk.count);
         this.vertexCount = count;
@@ -58,6 +61,10 @@ public final class PreparedModelMesh {
             bounds = result;
         }
         return result;
+    }
+
+    boolean hasSharedFaces() {
+        return sharedFaces;
     }
 
     int alphaPasses() {
@@ -210,6 +217,7 @@ public final class PreparedModelMesh {
         private int[] lights;
         private byte[] flags;
         private int alphaPasses;
+        private boolean sharedFaces;
         private int count;
         private long remainingCapacity;
         private int chunkCapacity = CHUNK_VERTICES;
@@ -257,7 +265,9 @@ public final class PreparedModelMesh {
                 vertices[base + NORMAL_OFFSET + 1] = ny;
                 vertices[base + NORMAL_OFFSET + 2] = nz;
                 flags[quad] = (byte) quadFlags;
-                alphaPasses |= quadFlags & TextureAlpha.BOTH_PASSES;
+                int passes = quadFlags & TextureAlpha.BOTH_PASSES;
+                alphaPasses |= passes;
+                sharedFaces |= passes == TextureAlpha.BOTH_PASSES;
                 lights[quad] = light;
             }
             if (++count == lights.length * 4) {
@@ -281,7 +291,7 @@ public final class PreparedModelMesh {
                 flags = null;
                 count = 0;
             }
-            return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha, alphaPasses);
+            return new PreparedModelMesh(chunks, overlay, red, green, blue, alpha, alphaPasses, sharedFaces);
         }
     }
 }
