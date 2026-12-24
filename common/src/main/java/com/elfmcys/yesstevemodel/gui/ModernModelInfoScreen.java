@@ -302,10 +302,8 @@ public class ModernModelInfoScreen extends OptionScreen {
         if (previewEntity == null) {
             previewEntity = new PlayerPreviewEntity();
         }
-        ModelProperties props = modelData.getModelProperties();
-        String anim = props != null && StringUtils.isNotBlank(props.getPreviewAnimation()) ? props.getPreviewAnimation() : "idle";
-        if (!previewEntity.getAnimationStateMachine().isCurrentAnimation(anim)) {
-            previewEntity.getAnimationStateMachine().setCurrentAnimation(anim);
+        if (!previewEntity.getAnimationStateMachine().isCurrentAnimation("idle")) {
+            previewEntity.getAnimationStateMachine().setCurrentAnimation("idle");
         }
         g.enableScissor(stageLeft, stageTop, stageRight, stageBottom);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {

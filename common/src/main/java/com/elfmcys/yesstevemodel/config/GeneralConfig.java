@@ -22,7 +22,7 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue DISABLE_EXTERNAL_FP_ANIM;
 
-    public static ModConfigSpec.BooleanValue MODEL_SWITCH_EFFECT;
+    public static ModConfigSpec.BooleanValue DISABLE_MODEL_SWITCH_EFFECT;
 
     public static ModConfigSpec.DoubleValue SOUND_VOLUME;
 
@@ -78,7 +78,7 @@ public class GeneralConfig {
     }
 
     public static ModConfigSpec.DoubleValue WHEEL_HOLD_MS;
-    public static ModConfigSpec.BooleanValue WHEEL_CHANGE_CAMERA;
+    public static ModConfigSpec.BooleanValue DISABLE_WHEEL_CHANGE_CAMERA;
 
     public static boolean canDisableModel(String id) {
         return id != null && !id.isBlank() && !"default".equals(id);
@@ -124,8 +124,8 @@ public class GeneralConfig {
         DISABLE_VEHICLE_MODEL = builder.define("DisableVehicleModel", false);
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
-        builder.comment("Play a short column of light and drifting motes when a player's YSM model changes.");
-        MODEL_SWITCH_EFFECT = builder.define("ModelSwitchEffect", true);
+        builder.comment("Disable the light effect and white flash when a player's YSM model changes.");
+        DISABLE_MODEL_SWITCH_EFFECT = builder.define("DisableModelSwitchEffect", false);
         builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
         ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
@@ -158,8 +158,8 @@ public class GeneralConfig {
         UI_STYLE = builder.define("UiStyle", UiStyle.ROUNDED.name(), value -> value instanceof String name
                 && (UiStyle.DEFAULT.name().equalsIgnoreCase(name) || isRoundedStyle(name)));
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
-        builder.comment("Move the camera to face your character when opening the full action wheel with its key.");
-        WHEEL_CHANGE_CAMERA = builder.define("WheelChangeCamera", true);
+        builder.comment("Disable moving the camera to face your character when opening the full action wheel with its key.");
+        DISABLE_WHEEL_CHANGE_CAMERA = builder.define("DisableWheelChangeCamera", false);
         builder.comment("The amount of volume when the animation is played.");
         SOUND_VOLUME = builder.defineInRange("SoundVolume", 100.0d, 0.0d, 100.0d);
         builder.comment("Whether to display model ID first in the model selection screen, instead of the model name filled in by the model author.");

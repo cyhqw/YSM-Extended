@@ -19,10 +19,22 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
         return style == GeneralConfig.UiStyle.ROUNDED;
     }
 
+    private record Settings(DefaultUiTheme base, double transparency, DefaultUiTheme theme) {}
+    private static volatile Settings lastSettings;
+
+    public static DefaultUiTheme palette() {
+        return GeneralConfig.isRoundedUi() ? ROUNDED : DARK;
+    }
+
     public static DefaultUiTheme configured() {
         double transparency = GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
-        DefaultUiTheme base = GeneralConfig.isRoundedUi() ? ROUNDED : DARK;
-        return base.withTransparency(transparency);
+        DefaultUiTheme base = palette();
+        Settings current = lastSettings;
+        if (current == null || current.base != base || current.transparency != transparency) {
+            current = new Settings(base, transparency, base.withTransparency(transparency));
+            lastSettings = current;
+        }
+        return current.theme;
     }
 
     private DefaultUiTheme withTransparency(double percent) {

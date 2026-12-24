@@ -57,7 +57,7 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
     @Override
     protected void prepareEntityEffects(CustomPlayerEntity animatable, YsmLivingRenderState state, float partialTick) {
         if (!(animatable instanceof PlayerCapability capability)) return;
-        if (GeneralConfig.MODEL_SWITCH_EFFECT != null && !GeneralConfig.MODEL_SWITCH_EFFECT.get()) return;
+        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()) return;
         Player player = animatable.getEntity();
         if (state.cancelled || !state.fireRenderEvents || state.disableCulling
                 || state.isInvisible || state.isInvisibleToPlayer || player.isSpectator()) {
@@ -77,7 +77,7 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
 
     private static void attachSwitchEffect(Player player, PlayerCapability capability,
                                            YsmLivingRenderState state, float partialTick) {
-        if (GeneralConfig.MODEL_SWITCH_EFFECT != null && !GeneralConfig.MODEL_SWITCH_EFFECT.get()) {
+        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()) {
             capability.clearSwitchEffect();
             return;
         }

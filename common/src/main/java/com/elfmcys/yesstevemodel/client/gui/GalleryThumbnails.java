@@ -23,6 +23,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Collection;
 import java.util.Map;
 import java.util.Set;
@@ -35,6 +36,7 @@ public final class GalleryThumbnails implements AutoCloseable {
     private final Map<String, byte[]> captures = new HashMap<>();
     private final Map<String, IResourceLocatable> textures = new HashMap<>();
     private final Map<String, OuterFileTexture> owned = new HashMap<>();
+    private final Set<String> missing = new HashSet<>();
     private final Map<String, CaptureRequest> pending = new HashMap<>();
 
     public GalleryThumbnails() { INSTANCES.add(this); }
@@ -44,6 +46,7 @@ public final class GalleryThumbnails implements AutoCloseable {
     }
 
     void capturePending() {
+        if (pending.isEmpty()) return;
         for (var entry : Map.copyOf(pending).entrySet()) {
             if (pending.remove(entry.getKey(), entry.getValue())) {
                 CaptureRequest request = entry.getValue();
@@ -129,19 +132,21 @@ public final class GalleryThumbnails implements AutoCloseable {
     }
 
     IResourceLocatable get(String id, boolean disabled) {
-        if (!disabled) return null;
+        if (!disabled || missing.contains(id)) return null;
+        IResourceLocatable cached = textures.get(id);
+        if (cached != null) return cached;
         byte[] image = captures.get(id);
+        if (image == null) image = readPersisted(id);
         if (image == null) {
-            image = readPersisted(id);
-            if (image != null) captures.put(id, image);
+            // Retry when this card returns to the page, not on every frame.
+            missing.add(id);
+            return null;
         }
-        if (image == null) return null;
-        byte[] capturedImage = image;
-        return textures.computeIfAbsent(id, key -> {
-            OuterFileTexture texture = new OuterFileTexture(capturedImage);
-            owned.put(key, texture);
-            return UploadManager.getOrCreateLocatableWithSize(texture, false, MAX_CAPTURE_SIZE);
-        });
+        OuterFileTexture texture = new OuterFileTexture(image);
+        IResourceLocatable location = UploadManager.getOrCreateLocatableWithSize(texture, false, MAX_CAPTURE_SIZE);
+        owned.put(id, texture);
+        textures.put(id, location);
+        return location;
     }
 
     void forget(String id) {
@@ -219,9 +224,16 @@ public final class GalleryThumbnails implements AutoCloseable {
         }
     }
 
-    void retain(java.util.Set<String> visible) {}
+    void retain(Set<String> visible) {
+        missing.retainAll(visible);
+        // Keep selected captures across pages, but only own textures for visible cards.
+        for (String id : Set.copyOf(owned.keySet())) {
+            if (!visible.contains(id)) release(id);
+        }
+    }
 
     private void release(String id) {
+        missing.remove(id);
         textures.remove(id);
         OuterFileTexture texture = owned.remove(id);
         if (texture != null) UploadManager.removeTexture(texture);
@@ -230,7 +242,7 @@ public final class GalleryThumbnails implements AutoCloseable {
     @Override public void close() {
         INSTANCES.remove(this);
         owned.values().forEach(UploadManager::removeTexture);
-        owned.clear(); textures.clear(); captures.clear(); pending.clear();
+        missing.clear(); owned.clear(); textures.clear(); captures.clear(); pending.clear();
     }
 
     private record CaptureRequest(int x, int y, int width, int height) {}

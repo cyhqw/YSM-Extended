@@ -13,19 +13,43 @@ import net.minecraft.resources.Identifier;
 import java.io.Reader;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 /** Resource-pack editable geometry, palette and motion; rounded themes provide their own default palette. */
 public final class GalleryStyle {
     public static final Identifier RESOURCE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "gui/model_gallery.json");
-    private final JsonObject json;
+    private static final Pattern ARGB = Pattern.compile("[a-fA-F0-9]{8}");
+    private final Map<String, Float> dimensions = new HashMap<>();
+    private final Map<String, Integer> colors = new HashMap<>();
+    private final Map<String, Rect> regions = new HashMap<>();
+    private final JsonObject motion;
+    private final boolean motionEnabled;
 
     public GalleryStyle(JsonObject json) {
-        this.json = json;
-        for (String key : json.getAsJsonObject("layout").keySet()) number(key);
+        // Decode the resource pack once. Drawing a card only needs primitive lookups.
+        json.getAsJsonObject("layout").entrySet().forEach(entry -> {
+            float value = entry.getValue().getAsFloat();
+            if (!Float.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid gallery dimension: " + entry.getKey());
+            dimensions.put(entry.getKey(), value);
+        });
         for (String key : new String[]{"width", "height", "cardWidth", "cardHeight", "treeRowHeight", "chainLinks"})
             if (number(key) < 1) throw new IllegalArgumentException("Gallery dimension must be positive: " + key);
-        for (String key : json.getAsJsonObject("regions").keySet()) rect(key);
-        for (String key : json.getAsJsonObject("colors").keySet()) color(key);
+        json.getAsJsonObject("regions").entrySet().forEach(entry -> {
+            var array = entry.getValue().getAsJsonArray();
+            Rect bounds = new Rect(array.get(0).getAsFloat(), array.get(1).getAsFloat(), array.get(2).getAsFloat(), array.get(3).getAsFloat());
+            if (!Float.isFinite(bounds.x + bounds.y + bounds.width + bounds.height) || bounds.width <= 0 || bounds.height <= 0)
+                throw new IllegalArgumentException("Invalid gallery region: " + entry.getKey());
+            regions.put(entry.getKey(), bounds);
+        });
+        json.getAsJsonObject("colors").entrySet().forEach(entry -> {
+            String hex = entry.getValue().getAsString();
+            if (hex.startsWith("#")) hex = hex.substring(1);
+            if (!ARGB.matcher(hex).matches()) throw new IllegalArgumentException("Expected AARRGGBB color: " + entry.getKey());
+            colors.put(entry.getKey(), Integer.parseUnsignedInt(hex, 16));
+        });
+        motion = json.getAsJsonObject("motion");
+        motionEnabled = motion.get("enabled").getAsBoolean();
         for (String key : new String[]{"view", "hover", "lock", "unlock", "chainFade"}) duration(key);
         for (String key : new String[]{"directory", "disableTree", "browser", "search", "grid", "footer", "disableAction", "previous", "next", "selectAll", "clearSelection", "retry", "returnToModels"}) rect(key);
         if (integer("columns") < 1 || integer("rows") < 1 || integer("columns") * integer("rows") > 64) throw new IllegalArgumentException("Invalid gallery grid");
@@ -104,7 +128,7 @@ public final class GalleryStyle {
     }
 
     private static JsonObject bundled() {
-        try (Reader reader = new java.io.InputStreamReader(java.util.Objects.requireNonNull(
+        try (Reader reader = new java.io.InputStreamReader(Objects.requireNonNull(
                 GalleryStyle.class.getResourceAsStream("/assets/yes_steve_model/gui/model_gallery.json")), java.nio.charset.StandardCharsets.UTF_8)) {
             return JsonParser.parseReader(reader).getAsJsonObject();
         } catch (Exception missing) { throw new IllegalStateException("Missing bundled gallery layout", missing); }
@@ -118,28 +142,13 @@ public final class GalleryStyle {
     }
 
     public int integer(String key) { return (int) number(key); }
-    public float number(String key) {
-        float value = json.getAsJsonObject("layout").get(key).getAsFloat();
-        if (!Float.isFinite(value) || value < 0) throw new IllegalArgumentException("Invalid gallery dimension: " + key);
-        return value;
-    }
-    public int color(String key) {
-        String hex = json.getAsJsonObject("colors").get(key).getAsString();
-        if (hex.startsWith("#")) hex = hex.substring(1);
-        if (!hex.matches("[a-fA-F0-9]{8}")) throw new IllegalArgumentException("Expected AARRGGBB color: " + key);
-        return (int) Long.parseLong(hex, 16);
-    }
-    public boolean motionEnabled() { return json.getAsJsonObject("motion").get("enabled").getAsBoolean(); }
+    public float number(String key) { return dimensions.get(key); }
+    public int color(String key) { return colors.get(key); }
+    public boolean motionEnabled() { return motionEnabled; }
     public long duration(String key) {
-        return motionEnabled() ? Math.clamp(json.getAsJsonObject("motion").get(key).getAsLong(), 0, 2000) : 0;
+        return motionEnabled ? Math.clamp(motion.get(key).getAsLong(), 0, 2000) : 0;
     }
-    public Rect rect(String key) {
-        var array = json.getAsJsonObject("regions").getAsJsonArray(key);
-        Rect result = new Rect(array.get(0).getAsFloat(), array.get(1).getAsFloat(), array.get(2).getAsFloat(), array.get(3).getAsFloat());
-        if (!Float.isFinite(result.x + result.y + result.width + result.height) || result.width <= 0 || result.height <= 0)
-            throw new IllegalArgumentException("Invalid gallery region: " + key);
-        return result;
-    }
+    public Rect rect(String key) { return Objects.requireNonNull(regions.get(key), key); }
     public Frame fit(int width, int height) {
         float scale = Math.min(1, Math.min(Math.max(1, width - 12) / number("width"), Math.max(1, height - 42) / number("height")));
         return new Frame(Math.round((width - number("width") * scale) / 2), Math.round((height - number("height") * scale) / 2), scale);
@@ -147,7 +156,7 @@ public final class GalleryStyle {
     public Layout layout(int width, int height) {
         Frame frame = fit(width, height);
         Map<String, ScreenRectangle> regions = new HashMap<>();
-        for (String key : json.getAsJsonObject("regions").keySet()) {
+        for (String key : this.regions.keySet()) {
             Rect bounds = rect(key);
             regions.put(key, new ScreenRectangle(frame.x(bounds.x()), frame.y(bounds.y()),
                     frame.size(bounds.width()), frame.size(bounds.height())));

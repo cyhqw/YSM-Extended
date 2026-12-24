@@ -593,9 +593,13 @@ final class ModelDisableView implements AutoCloseable {
         private final GallerySelection.Model model;
         private final UiMotion lock;
         private ModelAssembly textureAssembly;
+        private final Component displayName;
+        private final Component displayId;
         ModelCard(int x, int y, int w, int h, GallerySelection.Model model, UiMotion lock) {
             super(x, y, w, h, Component.literal(model.name()).append(" ").append(text(model.disabled() ? "restore" : model.protectedModel() ? "required" : "select")), () -> {});
             this.model = model; this.lock = lock;
+            displayName = Component.literal(model.name());
+            displayId = Component.literal(ModelDisableCatalog.basename(model.id()));
             setTooltip(Tooltip.create(Component.literal(model.id()).append("\n").append(text(model.disabled() ? "restore" : model.protectedModel() ? "required" : "select"))));
         }
         @Override public void onPress(InputWithModifiers input) {
@@ -626,11 +630,12 @@ final class ModelDisableView implements AutoCloseable {
             }
             boolean rounded = WhiteRoundedUi.active();
             boolean checked = selection.selected.contains(model.id());
+            // Model cards stay square even in the rounded UI theme.
             if (rounded) {
                 int cardFill = checked ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)
                         : isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : style.color("card");
                 int cardBorder = !checked && !isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT) : WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY);
-                WhiteRoundedUi.drawCard(g, x, y, w, h, 7.0F, !checked && !isHighlighted() ? 0 : 1, cardFill, cardBorder);
+                WhiteRoundedUi.drawCard(g, x, y, w, h, 0.0F, !checked && !isHighlighted() ? 0 : 1, cardFill, cardBorder);
             } else g.fill(x, y, x + w, y + h, style.color("card"));
             CardTextures textures = cardTextures.get(model.id());
             if (textures != null && textures.background != null && textures.background.getResourceLocation().isPresent())
@@ -667,9 +672,9 @@ final class ModelDisableView implements AutoCloseable {
                 g.fill(x + 1, y + 1, x + w - 1, previewBottom, scrim);
                 drawDisabledWatermarks(g, x + 1, y + 1, x + w - 1, previewBottom, amount, now);
             }
-            String name = GeneralConfig.SHOW_MODEL_ID_FIRST.get() ? ModelDisableCatalog.basename(model.id()) : model.name();
+            Component name = GeneralConfig.SHOW_MODEL_ID_FIRST.get() ? displayId : displayName;
             Font cardFont = Minecraft.getInstance().font;
-            ModelButton.drawDisplayName(g, cardFont, Component.literal(name), x, y, w, h,
+            ModelButton.drawDisplayName(g, cardFont, name, x, y, w, h,
                     style.color(model.disabled() ? "disabled" : "text"));
             if (amount > .001f && isHighlighted() && model.disabled()) {
                 var hint = font.split(text("restore"), Math.max(1, w - 4));
@@ -691,7 +696,7 @@ final class ModelDisableView implements AutoCloseable {
                 }
             }
             if (checked || isHighlighted()) {
-                if (rounded) RoundedRect.outline(g, x, y, w, h, 7.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
+                if (rounded) RoundedRect.outline(g, x, y, w, h, 0.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
                 else outline(g, x, y, w, h, style.color("focus"));
             }
         }
