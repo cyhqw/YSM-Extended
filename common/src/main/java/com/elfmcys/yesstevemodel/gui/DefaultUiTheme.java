@@ -1,7 +1,6 @@
 package com.elfmcys.yesstevemodel.gui;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -35,18 +34,10 @@ public record DefaultUiTheme(Variant variant, int surface, int cell, int toolbar
 
     public static DefaultUiTheme forConfigScreen() {
         DefaultUiTheme theme = configured();
-        if (theme.isRounded()) {
-            // Standalone cards have no window behind them. At 55% transparency their alpha is 178/255.
-            int card = WhiteRoundedUi.frosted(0xF6000000 | (theme.cell & 0xFFFFFF));
-            int description = WhiteRoundedUi.frosted(0xFF000000 | theme.surface);
-            return new DefaultUiTheme(Variant.ROUNDED_CONFIG, description, card, theme.toolbar,
-                    theme.control, WhiteRoundedUi.withAlpha(theme.selected, 0.5F), theme.popup,
-                    theme.edge, theme.softEdge, theme.ink, theme.muted, theme.accent, theme.primary,
-                    theme.onPrimary, theme.disabledInk);
-        }
-        return new DefaultUiTheme(Variant.DEFAULT_CONFIG, theme.surface, theme.cell, theme.toolbar,
+        Variant variant = theme.isRounded() ? Variant.ROUNDED_CONFIG : Variant.DEFAULT_CONFIG;
+        return new DefaultUiTheme(variant, theme.surface, theme.cell, theme.toolbar,
                 theme.control, theme.selected, theme.popup, theme.edge, theme.softEdge, theme.ink,
-                theme.muted, theme.accent, theme.accent, theme.onPrimary, theme.disabledInk);
+                theme.muted, theme.accent, theme.isRounded() ? theme.primary : theme.accent, theme.onPrimary, theme.disabledInk);
     }
 
     private static double panelTransparency() {
@@ -94,8 +85,9 @@ public record DefaultUiTheme(Variant variant, int surface, int cell, int toolbar
             surface = fade(surface, amount);
             cell = fade(cell, rowAmount);
             toolbar = fade(toolbar, rowAmount * 0.85);
-            control = fade(control, rowAmount * 0.65);
-            selected = fade(selected, rowAmount * 0.45);
+            // Keep buttons as translucent as the cards; only selected controls stay a bit more solid.
+            control = fade(control, rowAmount);
+            selected = fade(selected, rowAmount * 0.7);
             muted = 0xFFE0E0E0;
         }
         return new DefaultUiTheme(this.variant, surface, cell, toolbar, control, selected, popup,
@@ -118,7 +110,12 @@ public record DefaultUiTheme(Variant variant, int surface, int cell, int toolbar
     }
 
     public void drawPanelCard(GuiGraphicsExtractor g, int x, int y, int width, int height) {
-        if (isRounded()) RoundedRect.fill(g, x, y, width, height, 8, cell);
+        if (isRounded()) WhiteRoundedUi.drawPanel(g, x, y, width, height, surface, 1.0F);
+        else g.fill(x, y, x + width, y + height, cell);
+    }
+
+    public void drawPreviewCard(GuiGraphicsExtractor g, int x, int y, int width, int height) {
+        if (isRounded()) WhiteRoundedUi.drawStage(g, x, y, width, height, surface, 0.0);
         else g.fill(x, y, x + width, y + height, cell);
     }
 

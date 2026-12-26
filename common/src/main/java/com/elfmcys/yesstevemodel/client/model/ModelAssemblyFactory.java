@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.file.AnimationControllerFile;
@@ -18,7 +19,6 @@ import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressi
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import it.unimi.dsi.fastutil.objects.*;
-import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.resources.Identifier;
 import org.apache.commons.lang3.StringUtils;
 
@@ -36,7 +36,7 @@ public class ModelAssemblyFactory {
 
     public static ModelAssembly buildAssembly(ClientModelInfo clientModelInfo, boolean isPrimary, boolean isAuth,
                                               DeferredExpressions deferredExpressions) {
-        ArrayList<AbstractTexture> textureList = new ArrayList();
+        ArrayList<OuterFileTexture> textureList = new ArrayList<>();
         ModelResourceBundle resourceBundle = buildResourceBundle(clientModelInfo);
         ModelAssembly assembly = new ModelAssembly(
                 buildPlayerModelBundle(clientModelInfo, resourceBundle, isPrimary, textureList),
@@ -45,7 +45,7 @@ public class ModelAssemblyFactory {
                 resourceBundle, clientModelInfo.getInfo(),
                 buildTextureRegistry(clientModelInfo, isAuth, textureList), textureList, deferredExpressions
         );
-        Set<AbstractTexture> ownedTextures = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<OuterFileTexture> ownedTextures = Collections.newSetFromMap(new IdentityHashMap<>());
         textureList.removeIf(texture -> !ownedTextures.add(texture));
         if (isPrimary) {
             assembly.getAnimationBundle().getMainAnimations().values().forEach(animation -> {
@@ -56,7 +56,7 @@ public class ModelAssemblyFactory {
         return assembly;
     }
 
-    public static PlayerModelBundle buildPlayerModelBundle(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    public static PlayerModelBundle buildPlayerModelBundle(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         MainModelData hierarchyData = clientModelInfo.getMainModelData();
         GeoModel mainModel = hierarchyData.getModels().get(0);
         GeoModel armModel = hierarchyData.getModels().get(1);
@@ -71,12 +71,14 @@ public class ModelAssemblyFactory {
                 destination.put(clip.getKey(), animation);
             }
         }
+        boolean mainSpear = hidesHandLocator(mainAnimations.get("hold_mainhand:spear"), "RightHandLocator");
+        boolean offSpear = hidesHandLocator(mainAnimations.get("hold_offhand:spear"), "LeftHandLocator");
         if (!isPrimary) {
             var primary = primaryAssembly.getAnimationBundle();
             primary.getMainAnimations().forEach(mainAnimations::putIfAbsent);
             primary.getArmAnimations().forEach(armAnimations::putIfAbsent);
         }
-        ConditionManager conditionManager = new ConditionManager();
+        ConditionManager conditionManager = new ConditionManager(mainSpear, offSpear);
         mainAnimations.keySet().forEach(conditionManager::addTest);
         ArmorConditions armorRegistry = new ArmorConditions();
         armAnimations.keySet().forEach(armorRegistry::addCondition);
@@ -103,7 +105,7 @@ public class ModelAssemblyFactory {
                 resourceBundle);
     }
 
-    private static Map<Identifier, ProjectileModelBundle> buildProjectileModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    private static Map<Identifier, ProjectileModelBundle> buildProjectileModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         Object2ReferenceOpenHashMap<Identifier, ProjectileModelBundle> projectileMap = new Object2ReferenceOpenHashMap();
         for (ProjectileModelFiles projectileFiles : clientModelInfo.getExtraItemModels()) {
             GeoModel model = projectileFiles.getModel();
@@ -125,7 +127,21 @@ public class ModelAssemblyFactory {
         return projectileMap;
     }
 
-    private static Map<Identifier, VehicleModelBundle> buildVehicleModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<AbstractTexture> textureList) {
+    /** A brief zero scale at the start of a draw animation does not replace the held item. */
+    private static boolean hidesHandLocator(Animation animation, String locatorName) {
+        if (animation == null) return false;
+        for (BoneAnimation bone : animation.boneAnimations) {
+            if (!locatorName.equals(bone.boneName) || bone.scaleKeyFrames.isEmpty()) continue;
+            for (var frame : bone.scaleKeyFrames) {
+                if (!frame.hasOnlyConstantValues() || frame.evaluate(null, 0).lengthSquared() != 0
+                        || frame.evaluate(null, 1).lengthSquared() != 0) return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private static Map<Identifier, VehicleModelBundle> buildVehicleModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {
         Object2ReferenceOpenHashMap<Identifier, VehicleModelBundle> vehicleMap = new Object2ReferenceOpenHashMap<>();
         for (VehicleModelFiles vehicleFiles : clientModelInfo.getVehicleModelFiles()) {
             GeoModel model = vehicleFiles.getModel();
@@ -150,8 +166,8 @@ public class ModelAssemblyFactory {
         return new ModelResourceBundle(clientModelInfo.getExtraResources().getAudioTracks(), buildMolangFunctions(clientModelInfo), extractMolangEvents(clientModelInfo), clientModelInfo.getExtraResources().getTranslations());
     }
 
-    private static ModelDisplayAssets buildTextureRegistry(ClientModelInfo clientModelInfo, boolean isAuth, List<AbstractTexture> textureList) {
-        Map<String, AbstractTexture> extraTextures = extractExtraTextures(clientModelInfo, textureList);
+    private static ModelDisplayAssets buildTextureRegistry(ClientModelInfo clientModelInfo, boolean isAuth, List<OuterFileTexture> textureList) {
+        Map<String, OuterFileTexture> extraTextures = extractExtraTextures(clientModelInfo, textureList);
         // Avatars need the same predecode and release lifecycle as model and GUI textures.
         textureList.addAll(clientModelInfo.getAvatarTextures().values());
         Metadata metadata = clientModelInfo.getInfo().getExtraInfo();
@@ -186,8 +202,8 @@ public class ModelAssemblyFactory {
         return events;
     }
 
-    public static Map<String, AbstractTexture> extractExtraTextures(ClientModelInfo clientModelInfo, List<AbstractTexture> textureList) {
-        Object2ObjectOpenHashMap<String, AbstractTexture> extraTextures = new Object2ObjectOpenHashMap();
+    public static Map<String, OuterFileTexture> extractExtraTextures(ClientModelInfo clientModelInfo, List<OuterFileTexture> textureList) {
+        Object2ObjectOpenHashMap<String, OuterFileTexture> extraTextures = new Object2ObjectOpenHashMap<>();
         if (clientModelInfo.getInfo().getModelProperties() != null) {
             for (Map.Entry<String, OuterFileTexture> entry : clientModelInfo.getGuiTextures().entrySet()) {
                 OuterFileTexture texture = entry.getValue();

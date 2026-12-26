@@ -171,6 +171,17 @@ public final class WhiteRoundedUi {
         }
     }
 
+    public static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int surface, float opacity) {
+        drawCard(g, x, y, w, h, 10.0F, 3, surface, MODERN_OUTLINE, opacity);
+    }
+
+    public static void drawStage(GuiGraphicsExtractor g, int x, int y, int w, int h, int surface, double directoryProgress) {
+        // The preview becomes a full directory panel when entering model disable mode.
+        int fill = withAlpha(surface, (float) (0.72 + 0.28 * directoryProgress));
+        int border = withAlpha(MODERN_OUTLINE, (float) (0.55 + 0.45 * directoryProgress));
+        drawCard(g, x, y, w, h, 10.0F, 2, fill, border);
+    }
+
     public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border) {
         drawCard(g, x, y, w, h, radius, elevation, fill, border, 1.0F);
     }
@@ -385,10 +396,6 @@ public final class WhiteRoundedUi {
     }
 
     public static EditBox createSearchBox(Font font, int x, int y, int w, int h, Component title, boolean pill) {
-        if (!active()) {
-            return new EditBox(font, x, y, w, h, title);
-        }
-
         EditBox box = new RoundedEditBox(font, x, y, w, h, title) {
             @Override
             public boolean isBordered() {
@@ -397,17 +404,27 @@ public final class WhiteRoundedUi {
 
             @Override
             public void extractWidgetRenderState(GuiGraphicsExtractor g) {
-                float r = pill ? getHeight() * 0.5F : 4.0F;
-                int fill = isFocused() ? card() : color(SURFACE_CONTAINER);
-                int border = color(isFocused() ? PRIMARY : (isHovered() ? OUTLINE_STRONG : OUTLINE));
-                RoundedRect.fill(g, getX(), getY(), getWidth(), getHeight(), r, fill);
-                RoundedRect.outline(g, getX(), getY(), getWidth(), getHeight(), r, isFocused() ? 1.4F : 1.0F, border);
+                if (active()) {
+                    float r = pill ? getHeight() * 0.5F : 4.0F;
+                    int fill = isFocused() ? card() : color(SURFACE_CONTAINER);
+                    int border = color(isFocused() ? PRIMARY : (isHovered() ? OUTLINE_STRONG : OUTLINE));
+                    RoundedRect.fill(g, getX(), getY(), getWidth(), getHeight(), r, fill);
+                    RoundedRect.outline(g, getX(), getY(), getWidth(), getHeight(), r, isFocused() ? 1.4F : 1.0F, border);
+                } else {
+                    DefaultUiTheme theme = DefaultUiTheme.configured();
+                    int fill = isFocused() ? theme.cell() : theme.control();
+                    int line = isFocused() ? theme.accent() : theme.softEdge();
+                    g.fill(getX(), getY(), getRight(), getBottom(), fill);
+                    g.fill(getX(), getBottom() - 1, getRight(), getBottom(), (fill & 0xFF000000) | (line & 0xFFFFFF));
+                }
                 super.extractWidgetRenderState(g);
             }
         };
         box.setTextShadow(false);
-        box.setTextColor(color(INK));
-        box.setTextColorUneditable(color(INK_SECONDARY));
+        if (active()) {
+            box.setTextColor(color(INK));
+            box.setTextColorUneditable(color(INK_SECONDARY));
+        }
         return box;
     }
 

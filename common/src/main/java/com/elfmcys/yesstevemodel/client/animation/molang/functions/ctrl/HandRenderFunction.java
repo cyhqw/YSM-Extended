@@ -19,8 +19,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.apache.commons.lang3.StringUtils;
 
-import java.util.Locale;
-
 public class HandRenderFunction extends LivingEntityFunction {
 
     private static final String PREFIX_ITEM_ID = "$";
@@ -91,10 +89,9 @@ public class HandRenderFunction extends LivingEntityFunction {
         }
         if (id.startsWith(TYPE_PREFIX)) {
             String itemType = InnerClassify.getItemType(itemBySlot);
-            if ((!StringUtils.isNotBlank(itemType) || !itemType.equals(strSubstring)) && !itemBySlot.getUseAnimation().name().toLowerCase(Locale.ENGLISH).equals(strSubstring)) {
-                return 0;
-            }
-            return 1;
+            boolean matches = (!itemType.isEmpty() && itemType.equals(strSubstring))
+                    || InnerClassify.getUseAnimationName(itemBySlot).equals(strSubstring);
+            return matches ? 1 : 0;
         }
         return 0;
     }

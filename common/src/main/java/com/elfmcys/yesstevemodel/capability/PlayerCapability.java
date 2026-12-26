@@ -152,7 +152,7 @@ public final class PlayerCapability extends CustomPlayerEntity {
     }
 
     @Nullable
-    public ModelSwitchEffectState.Active activeSwitchEffect(float gameTicks) {
+    public ModelSwitchEffectState.Active activeSwitchEffect(double gameTicks) {
         return this.modelSwitchEffect.activeAt(gameTicks);
     }
 

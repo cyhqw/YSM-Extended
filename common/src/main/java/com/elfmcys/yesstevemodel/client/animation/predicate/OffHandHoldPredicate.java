@@ -25,7 +25,8 @@ public class OffHandHoldPredicate implements IAnimationPredicate<LivingAnimatabl
         if (entity == null || (event.getAnimatable() instanceof IPreviewAnimatable)) {
             return PlayState.STOP;
         }
-        if (!checkSwingAndUse(entity, InteractionHand.OFF_HAND)) {
+        if (!checkSwingAndUse(entity, InteractionHand.OFF_HAND)
+                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.OFF_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();

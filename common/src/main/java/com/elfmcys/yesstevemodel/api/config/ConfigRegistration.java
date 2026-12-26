@@ -15,6 +15,11 @@ public final class ConfigRegistration {
     }
 
     @ExpectPlatform
+    public static boolean isLoadedFromDisk(String fileName) {
+        throw new AssertionError();
+    }
+
+    @ExpectPlatform
     public static void registerServer(String modId, ModConfigSpec spec) {
         throw new AssertionError();
     }

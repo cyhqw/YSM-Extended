@@ -34,7 +34,10 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
         int buttonHeight = theme.isRounded() ? 18 : 21;
         int lineHeight = font.lineHeight + 2;
         var lines = font.split(message, Math.max(1, panelWidth - 24));
-        int fixedHeight = TITLE_HEIGHT + gap + buttonHeight + extraFooterHeight(panelWidth);
+        Component hint = footerHint();
+        int hintWidth = font.width(hint);
+        int hintHeight = hintWidth > 0 ? font.lineHeight + 4 : 0;
+        int fixedHeight = TITLE_HEIGHT + hintHeight + gap + buttonHeight + extraFooterHeight(panelWidth);
         int bodyHeight = Math.min(lines.size() * lineHeight + 16, height - 24 - fixedHeight);
         int top = (height - fixedHeight - bodyHeight) / 2;
         int bodyTop = top + TITLE_HEIGHT;
@@ -52,8 +55,16 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
 
             @Override
             protected void extractBackground(GuiGraphicsExtractor g) {
-                theme.drawPanelCard(g, left, top, panelWidth, TITLE_HEIGHT + getHeight());
+                theme.drawPanelCard(g, left, top, panelWidth, TITLE_HEIGHT + getHeight() + hintHeight);
                 theme.drawInlineTitle(g, font, icon, title, left + 10, top + 13, left + panelWidth - 12);
+                if (hintWidth > 0) {
+                    float scale = Math.min(0.8F, (panelWidth - 24F) / hintWidth);
+                    g.pose().pushMatrix();
+                    g.pose().translate(left + panelWidth - 12, getBottom());
+                    g.pose().scale(scale, scale);
+                    g.text(font, hint, -hintWidth, 0, theme.muted(), !theme.isRounded());
+                    g.pose().popMatrix();
+                }
             }
 
             @Override
@@ -79,7 +90,11 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
                 output.add(NarratedElementType.TITLE, getMessage());
             }
         });
-        addActions(left, bodyTop + bodyHeight + gap, panelWidth, buttonHeight);
+        addActions(left, bodyTop + bodyHeight + hintHeight + gap, panelWidth, buttonHeight);
+    }
+
+    protected Component footerHint() {
+        return Component.empty();
     }
 
     protected int extraFooterHeight(int availableWidth) {
@@ -88,10 +103,10 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
 
     protected abstract void addActions(int x, int y, int width, int height);
 
-    protected void action(int x, int y, int width, int height, Component label, Runnable handler, boolean primary) {
+    protected FooterButton action(int x, int y, int width, int height, Component label, Runnable handler, boolean primary) {
         var button = new FooterButton(x, y, width, height, theme, label, handler);
         button.setPrimary(primary);
-        addRenderableWidget(button);
+        return addRenderableWidget(button);
     }
 
     @Override

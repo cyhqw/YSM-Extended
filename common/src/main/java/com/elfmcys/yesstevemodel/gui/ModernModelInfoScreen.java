@@ -264,7 +264,7 @@ public class ModernModelInfoScreen extends OptionScreen {
     private void renderShowcase(GuiGraphicsExtractor g) {
         int stageW = stageRight - stageLeft;
         int stageH = stageBottom - stageTop;
-        theme.drawPanelCard(g, stageLeft, stageTop, stageW, stageH);
+        theme.drawPreviewCard(g, stageLeft, stageTop, stageW, stageH);
         float baseScale = Math.min(stageH * 0.39f, stageW * 0.44f);
         float modelCenterY = stageTop + stageH * 0.56f;
         int groundY = Math.min(stageBottom - 8, Math.round(modelCenterY + baseScale * 0.84f));

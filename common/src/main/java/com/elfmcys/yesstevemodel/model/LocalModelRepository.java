@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.model;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.model.cache.BuiltinModelSource;
 import com.elfmcys.yesstevemodel.model.cache.ModelCatalogStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelPackMetadata;
@@ -22,7 +23,6 @@ import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.google.common.collect.Maps;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
-import dev.architectury.platform.Platform;
 import net.minecraft.network.chat.Component;
 import org.jetbrains.annotations.Nullable;
 import com.elfmcys.yesstevemodel.legacy.YesModelUtils;
@@ -43,18 +43,18 @@ public final class LocalModelRepository {
     /**
      * 配置相关文件夹
      */
-    public static final Path FOLDER = Platform.getConfigFolder().resolve(YesSteveModel.MOD_ID);
+    public static final Path FOLDER = ModelFolders.CONFIG;
 
     /**
      * 自定义模型所放置的文件夹
      */
-    public static final Path CUSTOM = FOLDER.resolve("custom");
+    public static final Path CUSTOM = ModelFolders.INSTANCE;
     public static final Path EXPORT = FOLDER.resolve("export");
 
     /**
      * 生成缓存文件的文件夹
      */
-    public static final Path CACHE = FOLDER.resolve("cache");
+    public static final Path CACHE = ModelFolders.CACHE;
     public static final Path CACHE_INDEX_FILE = CACHE.resolve("local_index");
     public static final Path CACHE_CATALOG_FILE = CACHE.resolve("local_catalog.json");
     public static final Path CACHE_LOCAL = CACHE.resolve("local");
@@ -123,28 +123,17 @@ public final class LocalModelRepository {
         synchronized (LocalModelRepository.class) { metadata = readCatalog(); }
         boolean complete = true;
         boolean selectedPublished = false;
-        // A direct folder/file lookup can release the selected model before the full inventory.
-        if (selected != null && !disabledIds.contains(selected)) {
-            Path path = CUSTOM.resolve(selected).toAbsolutePath().normalize();
-            if (path.startsWith(CUSTOM.toAbsolutePath().normalize())
-                    && (Files.isRegularFile(path) && selected.endsWith(".ysm") || isModelDirectory(path))) {
-                var entry = discovered(new DiscoveredSource(selected, "custom", path, null,
-                        selected.endsWith(".ysm"), generation, force), metadata);
-                result.put(selected, entry);
-                selectedFound.accept(entry);
-                selectedPublished = true;
-            }
-        }
         BuiltinModelSource builtins = BuiltinModelSource.open(FOLDER, force);
         if (requestedIds == null) packs.clear();
-        for (Path base : List.of(CUSTOM, builtins.root())) {
-            Path root = base.toAbsolutePath().normalize();
-            BuiltinModelSource builtin = base.equals(CUSTOM) ? null : builtins;
+        List<Path> roots = new ArrayList<>(ModelFolders.roots());
+        roots.add(builtins.root());
+        for (Path root : roots) {
+            BuiltinModelSource builtin = root.equals(builtins.root()) ? builtins : null;
             String group = builtin == null ? "custom" : "built";
-            // Custom inventory has already established overrides; release a direct builtin selection now.
-            if (builtin != null && selected != null && !disabledIds.contains(selected) && !result.containsKey(selected)) {
+            // Finish higher-priority archives before releasing a direct selection from this root.
+            if (!selectedPublished && selected != null && !disabledIds.contains(selected)) {
                 Path path = root.resolve(selected).normalize();
-                if (path.startsWith(root) && builtin.allows(path)
+                if (path.startsWith(root) && (builtin == null || builtin.allows(path))
                         && (Files.isRegularFile(path) && selected.endsWith(".ysm") || isModelDirectory(path))) {
                     var entry = discovered(new DiscoveredSource(selected, group, path, null,
                             selected.endsWith(".ysm"), generation, force, builtin), metadata);
@@ -159,6 +148,7 @@ public final class LocalModelRepository {
                         @Override
                         public void model(ModelSource source) {
                             if (requestedIds != null && !requestedIds.contains(source.id())) return;
+                            if (builtin != null && localIds.contains(source.id())) return;
                             if (builtin == null) localIds.add(source.id());
                             discoveredKeys.add(catalogKey(group, source.id()));
                             if (disabledIds.contains(source.id())) return;
@@ -168,7 +158,7 @@ public final class LocalModelRepository {
 
                         @Override
                         public void pack(Path directory, String folderPath) {
-                            if (requestedIds == null) readPack(directory, folderPath);
+                            if (requestedIds == null && !packs.containsKey(folderPath)) readPack(directory, folderPath);
                         }
 
                         @Override
@@ -204,7 +194,7 @@ public final class LocalModelRepository {
     private static ModelCatalogEntry discovered(DiscoveredSource source, CatalogFile metadata) {
         CachedModelMetadata previous = metadata.models.get(catalogKey(source.group(), source.id()));
         ServerModelInfo info = null;
-        if (previous != null) {
+        if (previous != null && previous.source != null && sourceIdentity(source.file()).equals(previous.source.path)) {
             try { info = previous.restore(); }
             catch (IllegalArgumentException invalidMetadata) {
                 YesSteveModel.LOGGER.debug("[YSM] Metadata will be rebuilt on request: {}", source.id());
@@ -480,14 +470,15 @@ public final class LocalModelRepository {
             CatalogFile previousCatalog = readCatalog();
             CatalogLoad load = new CatalogLoad(previousCatalog, Set.copyOf(GeneralConfig.disabledModels()));
             CatalogFile nextCatalog = new CatalogFile();
-            SourceScan snapshots = refreshCustomFiles ? new SourceScan(CUSTOM) : new SourceScan();
+            List<Path> roots = ModelFolders.roots();
+            SourceScan snapshots = refreshCustomFiles ? new SourceScan(roots.toArray(Path[]::new)) : new SourceScan();
             BuiltinModelSource builtins = BuiltinModelSource.open(FOLDER, refreshCustomFiles);
 
             packs.clear();
 
             pool.submit(() -> {
+                load.scanCustom(roots, snapshots, refreshCustomFiles);
                 load.scanBuiltins(builtins);
-                load.scanCustom(snapshots, refreshCustomFiles);
                 return null;
             }).get();
 
@@ -500,7 +491,7 @@ public final class LocalModelRepository {
                 }
             });
             catalogStore.remember(nextCatalog);
-            loadedSourceState = load.complete ? computeModelSourceState(snapshots, builtins, load.disabledIds) : null;
+            loadedSourceState = load.complete ? computeModelSourceState(roots, snapshots, builtins, load.disabledIds) : null;
 
             Map<String, ServerModelData> orderedModels = new LinkedHashMap<>();
             load.loaded.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(entry -> orderedModels.put(entry.getKey(), entry.getValue()));
@@ -552,6 +543,7 @@ public final class LocalModelRepository {
     }
 
     private static final class CatalogLoad {
+        final ModelSourceTraversal traversal = new ModelSourceTraversal();
         final CatalogFile previous;
         final Set<String> disabledIds;
         final Map<String, ServerModelData> loaded = new ConcurrentHashMap<>();
@@ -567,12 +559,12 @@ public final class LocalModelRepository {
         }
 
         void scanBuiltins(BuiltinModelSource builtin) {
-            complete &= ModelSourceTraversal.walkParallel(builtin.root(), builtin.scan(), builtin::allows,
+            complete &= traversal.walkFirst(builtin.root(), builtin.scan(), builtin::allows,
                     new SourceLoad("built", previous, builtin.scan()));
         }
 
-        void scanCustom(SourceScan snapshots, boolean refresh) {
-            complete &= ModelSourceTraversal.walkParallel(CUSTOM, snapshots, path -> true,
+        void scanCustom(List<Path> roots, SourceScan snapshots, boolean refresh) {
+            complete &= traversal.walkCustom(roots, snapshots,
                     new SourceLoad("custom", refresh ? new CatalogFile() : previous, snapshots));
         }
 
@@ -756,18 +748,19 @@ public final class LocalModelRepository {
     public static CachedModelSource findSelectedCachedModel(String modelId) {
         if (modelId == null || "default".equals(modelId) || GeneralConfig.isModelDisabled(modelId)) return null;
         CatalogFile catalog = catalogStore.peek() != null ? catalogStore.peek() : readCatalog();
-        // Custom sources overwrite builtins during the normal scan, so inspect custom first here too.
+        // Match discovery priority when reading older catalogs with entries for both groups.
         for (String group : List.of("custom", "built")) {
             CachedModelMetadata cached = catalog.models.get(catalogKey(group, modelId));
             if (cached == null) continue;
             try {
                 BuiltinModelSource builtin = group.equals("built") ? BuiltinModelSource.open(FOLDER, false) : null;
-                Path root = builtin == null ? FOLDER.toAbsolutePath().normalize() : builtin.root();
+                Path root = builtin == null ? CUSTOM.toAbsolutePath().normalize() : builtin.root();
                 // Older catalogs have no source path. Folder/.ysm entries can still use the fast path.
-                Path source = builtin != null ? root.resolve(modelId).normalize()
-                        : root.resolve(cached.source != null && cached.source.path != null
-                        ? cached.source.path : group + '/' + modelId).normalize();
-                if (!source.startsWith(builtin == null ? root.resolve(group) : root) || !Files.exists(source)) return null;
+                Path source = builtin == null && cached.source != null && cached.source.path != null
+                        ? FOLDER.resolve(cached.source.path).toAbsolutePath().normalize() : root.resolve(modelId).normalize();
+                boolean allowed = builtin == null ? ModelFolders.roots().stream().anyMatch(source::startsWith)
+                        : builtin.allows(source);
+                if (!allowed || !Files.exists(source)) return null;
                 SourceSnapshot current = builtin == null ? snapshot(source, cached.source, new ConcurrentHashMap<>())
                         : builtin.snapshot(source, cached.source);
                 ServerModelData restored = restoreCachedModel(modelId, cached, current, CACHE_LOCAL, false, new HashSet<>());
@@ -848,14 +841,14 @@ public final class LocalModelRepository {
     }
 
     private static String computeModelSourceState() throws IOException {
-        return computeModelSourceState(new SourceScan(), BuiltinModelSource.open(FOLDER, false),
+        return computeModelSourceState(ModelFolders.roots(), new SourceScan(), BuiltinModelSource.open(FOLDER, false),
                 Set.copyOf(GeneralConfig.disabledModels()));
     }
 
-    private static String computeModelSourceState(SourceScan snapshots, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {
+    private static String computeModelSourceState(List<Path> roots, SourceScan snapshots, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {
         MessageDigest digest = newSha256();
         builtin.addState(digest);
-        snapshots.addState(CUSTOM, "custom", digest);
+        snapshots.addCustomState(roots, digest);
         disabledIds.stream().sorted().forEach(id -> {
             digest.update(("disabled:" + id).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             digest.update((byte) 0);

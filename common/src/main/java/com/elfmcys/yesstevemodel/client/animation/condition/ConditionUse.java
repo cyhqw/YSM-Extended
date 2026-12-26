@@ -2,7 +2,6 @@ package com.elfmcys.yesstevemodel.client.animation.condition;
 
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 
-import com.elfmcys.yesstevemodel.util.EquipmentUtil;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -14,11 +13,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemUseAnimation;
-import org.apache.commons.lang3.StringUtils;
 
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 public class ConditionUse {
@@ -36,8 +33,6 @@ public class ConditionUse {
     private final ObjectOpenHashSet<Identifier> idTest = new ObjectOpenHashSet<>();
 
     private final ReferenceArrayList<TagKey<Item>> tagTest = new ReferenceArrayList<>();
-
-    private final ObjectOpenHashSet<ItemUseAnimation> extraTes = new ObjectOpenHashSet<>();
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
@@ -69,9 +64,6 @@ public class ConditionUse {
         if (!name.startsWith(this.extraPre) || strSubstring.equals(ItemUseAnimation.NONE.name().toLowerCase(Locale.US))) {
             return;
         }
-        Optional<ItemUseAnimation> optional = EquipmentUtil.getUseAnimByName(strSubstring);
-        Objects.requireNonNull(this.extraTes);
-        optional.ifPresent(extraTes::add);
         this.innerTest.add(name);
     }
 
@@ -112,17 +104,14 @@ public class ConditionUse {
     }
 
     private String doExtraTest(LivingEntity entity, InteractionHand hand) {
-        if (this.extraTes.isEmpty() && this.innerTest.isEmpty()) {
+        if (this.innerTest.isEmpty()) {
             return EMPTY;
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
-        if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
+        if (this.innerTest.contains(innerName)) {
             return innerName;
         }
-        ItemUseAnimation anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();
-        if (this.extraTes.contains(anim)) {
-            return this.extraPre + anim.name().toLowerCase(Locale.US);
-        }
-        return EMPTY;
+        String useName = this.extraPre + InnerClassify.getUseAnimationName(PreviewContext.itemInHand(entity, hand));
+        return this.innerTest.contains(useName) ? useName : EMPTY;
     }
 }

@@ -58,11 +58,11 @@ public final class ModelSwitchEffectState {
         return true;
     }
 
-    /** Returns the active effect while it is inside its 1.5 second window, clearing it once expired. */
+    /** Retain fractional ticks even in long-running worlds. */
     @Nullable
-    public Active activeAt(float gameTicks) {
+    public Active activeAt(double gameTicks) {
         if (active == null) return null;
-        float ageTicks = gameTicks - active.startTick();
+        double ageTicks = gameTicks - active.startTick();
         if (ageTicks >= ModelSwitchEffectTimeline.TOTAL_DURATION * ModelSwitchEffectTimeline.TICKS_PER_SECOND) {
             active = null;
             return null;
