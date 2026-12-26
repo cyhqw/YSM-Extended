@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.api.config.fabric;
 import com.elfmcys.yesstevemodel.config.ConfigCorrector;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import fuzs.forgeconfigapiport.fabric.fml.config.ModConfig;
+import fuzs.forgeconfigapiport.fabric.fml.config.ModConfigs;
 import fuzs.forgeconfigapiport.fabric.api.v6.ConfigRegistry;
 import fuzs.forgeconfigapiport.fabric.api.v6.ModConfigEvents;
 
@@ -17,6 +18,11 @@ public final class ConfigRegistrationImpl {
     public static void registerClient(String modId, ModConfigSpec spec) {
         registerCorrectionEvents(modId);
         ConfigRegistry.INSTANCE.register(modId, ModConfig.Type.CLIENT, spec);
+    }
+
+    public static boolean isLoadedFromDisk(String fileName) {
+        ModConfig config = ModConfigs.getFileMap().get(fileName);
+        return config != null && config.getFullPath() != null;
     }
 
     public static void registerServer(String modId, ModConfigSpec spec) {

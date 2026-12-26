@@ -176,7 +176,6 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
                 state.appearsGlowing(), translucent);
         state.layersFirst = animatable.isRenderLayersFirst();
         Color color = getRenderColor(animatable, partialTick);
-        prepareEntityEffects(animatable, state, partialTick);
         try (FirstPersonHeadVisibility ignored = FirstPersonHeadVisibility.hide(animatable, model, preview != null)) {
             if (state.renderType != null) state.mesh = extractMesh(model, animatable, local, 0,
                     state.lightCoords, getOverlayCoords(state, getWhiteOverlayProgress(state)),
@@ -222,7 +221,6 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         state.renderType = null;
         state.layers = List.of();
         state.switchEffect = null;
-        state.switchWhiteFlash = 0.0f;
         clearDecorations(state);
     }
 
@@ -245,7 +243,6 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         state.layers = List.of();
         state.cancelled = false;
         state.switchEffect = null;
-        state.switchWhiteFlash = 0.0f;
     }
 
     @Override
@@ -272,10 +269,6 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         if (state.leashStates != null) for (var leash : state.leashStates) nodes.submitLeash(pose, leash);
         submitNameDisplay(state, pose, nodes, camera);
         if (state.fireRenderEvents) RenderLivingBridge.firePost(state, this, state.partialTick, pose, nodes);
-    }
-
-    /** Hook called before mesh extraction so subclasses can set per-entity effect state (e.g. white flash). */
-    protected void prepareEntityEffects(T animatable, YsmLivingRenderState state, float partialTick) {
     }
 
     /** World-space effects owned by a concrete renderer, submitted with the character before its name. */

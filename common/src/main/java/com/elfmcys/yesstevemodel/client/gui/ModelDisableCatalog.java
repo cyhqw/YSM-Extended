@@ -8,7 +8,6 @@ import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.model.cache.BuiltinModelSource;
 import com.elfmcys.yesstevemodel.model.cache.ModelSourceTraversal;
-import dev.architectury.platform.Platform;
 import net.minecraft.client.Minecraft;
 
 import java.io.IOException;
@@ -24,7 +23,7 @@ final class ModelDisableCatalog {
         Minecraft client = Minecraft.getInstance();
         boolean localOnly = ClientOnlyMode.isActive() || client.getConnection() == null;
         boolean local = localOnly || client.getSingleplayerServer() != null;
-        builtins = BuiltinModelSource.open(Platform.getConfigFolder().resolve(YesSteveModel.MOD_ID), false);
+        builtins = BuiltinModelSource.open(LocalModelRepository.FOLDER, false);
         if (bundledPaths == null) bundledPaths = bundledPaths(builtins);
         Set<String> localIds = local ? LocalModelRepository.getLocalModelIds() : Set.of();
         Set<String> serverIds = localOnly ? Set.of() : ClientModelManager.getServerCatalogIds();
@@ -71,7 +70,7 @@ final class ModelDisableCatalog {
         Path folder = bundledPaths.get(id);
         if (folder == null) return true;
         builtins.enableModels(List.of(folder));
-        builtins = BuiltinModelSource.open(Platform.getConfigFolder().resolve(YesSteveModel.MOD_ID), false);
+        builtins = BuiltinModelSource.open(LocalModelRepository.FOLDER, false);
         return builtins.allows(folder);
     }
     static String basename(String id) {

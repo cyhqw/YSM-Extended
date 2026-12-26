@@ -11,7 +11,7 @@
   ],
   "contact": {
     "homepage": "https://github.com/cyhqw/YSM-Extended",
-    "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.4",
+    "sources": "https://github.com/cyhqw/YSM-Extended/tree/26.4.1",
     "issues": "https://github.com/cyhqw/YSM-Extended/issues"
   },
   "license": "Apache-2.0 (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md",
@@ -32,10 +32,10 @@
   ],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "26.4",
+    "minecraft": "26.4.1",
     "java": ">=25",
-    "fabric-api": ">=0.169.4+26.4",
-    "architectury": ">=23.2.3 <24.0.0",
-    "forgeconfigapiport": ">=26.4.2 <26.5.0"
+    "fabric-api": ">=0.170.1+26.4.1",
+    "architectury": ">=23.3.6 <24.0.0",
+    "forgeconfigapiport": ">=26.4.4 <26.5.0"
   }
 }

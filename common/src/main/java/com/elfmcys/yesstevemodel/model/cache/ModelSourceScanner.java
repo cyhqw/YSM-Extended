@@ -63,6 +63,13 @@ public final class ModelSourceScanner {
             tree(root).addState(group, digest);
         }
 
+        public void addCustomState(List<Path> roots, MessageDigest digest) throws IOException {
+            for (Path root : roots) {
+                update(digest, sourceIdentity(root));
+                addState(root, "custom", digest);
+            }
+        }
+
         public boolean complete() { return trees.values().stream().allMatch(tree -> tree.failures.isEmpty()); }
     }
 

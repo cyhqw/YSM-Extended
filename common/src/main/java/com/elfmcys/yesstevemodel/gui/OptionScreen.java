@@ -2,7 +2,6 @@ package com.elfmcys.yesstevemodel.gui;
 
 import com.elfmcys.yesstevemodel.client.gui.ModelMenuScreen;
 import com.elfmcys.yesstevemodel.client.gui.ScreenRenderHelper;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.gpu.GpuCapability;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gpu.ScrollFade;
@@ -41,7 +40,6 @@ public abstract class OptionScreen extends ModelMenuScreen {
     protected int panelRight;
     protected int panelBottom;
     private ScreenRectangle frame;
-    protected boolean windowed;
     protected DefaultUiTheme theme;
 
     protected int tabAreaLeft;
@@ -100,9 +98,8 @@ public abstract class OptionScreen extends ModelMenuScreen {
         // Resizing/reinitializing the same screen must preserve edits until Save or Cancel.
         if (groups.isEmpty()) registerGroups();
 
-        windowed = GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED;
-        int frameWidth = windowed ? Math.clamp(width * 7 / 8, 1, maxFrameWidth()) : width;
-        int frameHeight = windowed ? Math.clamp(height * 7 / 8, 1, maxFrameHeight()) : height;
+        int frameWidth = Math.clamp(width * 7 / 8, 1, maxFrameWidth());
+        int frameHeight = Math.clamp(height * 7 / 8, 1, maxFrameHeight());
         frame = new ScreenRectangle((width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
         int inset = frameWidth < 500 ? 6 : 10;
         panelLeft = frame.left() + inset;
@@ -152,7 +149,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
         undoBtn = new FooterButton(panelLeft, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.undo"), this::onUndo);
         applyBtn = new FooterButton(undoBtn.getRight() + gap, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.apply"), () -> {
             onApply();
-            if (!theme.equals(screenTheme()) || windowed != (GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED)) rebuildWidgets();
+            if (!theme.equals(screenTheme())) rebuildWidgets();
         });
         saveBtn = new FooterButton(panelRight - btnW, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.save"), this::onSave);
         cancelBtn = new FooterButton(saveBtn.getX() - btnW - gap, footerY, btnW, btnH, theme, Component.translatable("gui.yes_steve_model.config.cancel"), this::onCancel);
@@ -182,6 +179,13 @@ public abstract class OptionScreen extends ModelMenuScreen {
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
         saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
+    }
+
+    protected void hideFooterButtons() {
+        removeWidget(applyBtn);
+        removeWidget(undoBtn);
+        removeWidget(cancelBtn);
+        removeWidget(saveBtn);
     }
 
     protected void layoutAreas(boolean tabs) {

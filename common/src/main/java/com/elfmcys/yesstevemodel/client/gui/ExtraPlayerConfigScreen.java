@@ -4,7 +4,6 @@ import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.config.ExtraPlayerRenderConfig;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.config.LoadingStateConfig;
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionGroup;
 import com.elfmcys.yesstevemodel.gui.OptionScreen;
@@ -81,7 +80,7 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
         }
 
         if (rounded) {
-            RoundedRect.fill(g, panelLeft, top, right - panelLeft, bottom - top, 8, theme.surface());
+            theme.drawPanelCard(g, panelLeft, top, right - panelLeft, bottom - top);
         } else {
             g.fill(panelLeft, top, right, bottom, theme.toolbar());
         }
@@ -106,16 +105,12 @@ public class ExtraPlayerConfigScreen extends OptionScreen {
                             case DEFAULT -> "gui.yes_steve_model.config.ui_style.default";
                             case ROUNDED -> "gui.yes_steve_model.config.ui_style.rounded";
                         })))
-                .add(new EnumOptionRow<>(0, 0, 0, 22, Option.ofEnum("default_ui_mode", GeneralConfig.DEFAULT_UI_MODE),
-                        GeneralConfig.DefaultUiMode.values(), mode -> Component.translatable(switch (mode) {
-                            case WINDOWED -> "gui.yes_steve_model.config.default_ui_mode.windowed";
-                            case FULLSCREEN -> "gui.yes_steve_model.config.default_ui_mode.fullscreen";
-                        })))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("blur_gui", GeneralConfig.BLUR_GUI)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("sound_volume", GeneralConfig.SOUND_VOLUME), 0.0d, 100.0d, 1.0d, "%"))
                 .addSection(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_model", GeneralConfig.DISABLE_SELF_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_other_model", GeneralConfig.DISABLE_OTHER_MODEL)))
                 .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_self_hands", GeneralConfig.DISABLE_SELF_HANDS)))
+                .add(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("disable_model_global_copy", GeneralConfig.DISABLE_MODEL_GLOBAL_COPY)))
                 .addSection(new BooleanOptionRow(0, 0, 0, 22, Option.ofBoolean("force_client_mode", GeneralConfig.FORCE_CLIENT_MODE)))
                 .add(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("handshake_timeout", GeneralConfig.HANDSHAKE_TIMEOUT), 1.0d, 60.0d, 1.0d, "s"))
                 .addSection(new SliderOptionRow(0, 0, 0, 22, Option.ofDouble("search_suggestion_count", GeneralConfig.SEARCH_SUGGESTION_COUNT), 1.0d, 30.0d, 1.0d, ""));

@@ -23,20 +23,20 @@ config = "yes_steve_model_neoforge.mixins.json"
 [[dependencies.yes_steve_model]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.4.0.34-beta,26.5)"
+versionRange = "[26.4.1.5-beta,26.5)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.4]"
+versionRange = "[26.4.1]"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.yes_steve_model]]
 modId = "architectury"
 type = "required"
-versionRange = "[23.2.3,24)"
+versionRange = "[23.3.6,24)"
 ordering = "AFTER"
 side = "BOTH"

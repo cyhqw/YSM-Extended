@@ -211,7 +211,7 @@ public final class BuiltinModelSource {
         });
         MIGRATED_DIRECTORIES.add(directory);
         if (remaining[0] > 0) YesSteveModel.LOGGER.warn(
-                "[YSM] built/ is no longer loaded. {} modified or unknown files remain; move wanted models to custom/.", remaining[0]);
+                "[YSM] built/ is no longer loaded. {} modified or unknown files remain; move wanted models to ysm/model/.", remaining[0]);
     }
 
     private static String portable(Path path) { return path.toString().replace('\\', '/'); }

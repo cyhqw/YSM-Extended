@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.model.cache;
 
 import com.google.gson.Gson;
+import com.elfmcys.yesstevemodel.YesSteveModel;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -50,6 +51,38 @@ public final class RemoteModelIndex {
                 loaded = ModelCatalogStore.readCatalog(file, VERSION, Catalog.class);
         } catch (Exception ignored) { }
         catalog = loaded != null && loaded.version == VERSION && loaded.models != null ? loaded : new Catalog();
+    }
+
+    /** Import only the server being joined. Local models may still reference the same immutable objects. */
+    public static RemoteModelIndex openShared(Path root, Path oldRoot, String namespace) {
+        RemoteModelIndex shared = new RemoteModelIndex(root, namespace);
+        Path oldIndex = oldRoot.resolve("remote").resolve(namespace).resolve("index.json");
+        if (root.equals(oldRoot) || !Files.isRegularFile(oldIndex)) return shared;
+        try {
+            if (Files.size(oldIndex) > 16L * 1024 * 1024) return shared;
+            Catalog old = ModelCatalogStore.readCatalog(oldIndex, VERSION, Catalog.class);
+            Path objects = Files.createDirectories(root.resolve("objects"));
+            for (var model : old.models.entrySet()) {
+                Entry entry = model.getValue();
+                if (entry == null || entry.object == null || !entry.object.matches("[a-f0-9]{64}")) continue;
+                String name = entry.object + ".ymc";
+                Path source = oldRoot.resolve("objects").resolve(name);
+                Path target = objects.resolve(name);
+                if (Files.notExists(target) && Files.isRegularFile(source)) {
+                    try {
+                        Files.createLink(target, source);
+                    } catch (IOException | UnsupportedOperationException unsupported) {
+                        if (Files.notExists(target)) ModelCacheStore.writeAtomic(target, ModelCacheStore.readBounded(source));
+                    }
+                }
+                if (Files.isRegularFile(target)) shared.catalog.models.putIfAbsent(model.getKey(), entry);
+            }
+            shared.save();
+            Files.move(oldIndex, oldIndex.resolveSibling("index.json.migrated"));
+        } catch (IOException | RuntimeException error) {
+            YesSteveModel.LOGGER.warn("[YSM] Could not migrate remote model index {}", oldIndex, error);
+        }
+        return shared;
     }
 
     public Entry get(UUID hash, int format) { return catalog.models.get(hash + ":" + format); }

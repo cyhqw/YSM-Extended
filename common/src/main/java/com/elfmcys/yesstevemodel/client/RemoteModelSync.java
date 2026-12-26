@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelManager.RemoteSyncProgress;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository;
 import com.elfmcys.yesstevemodel.model.ServerModelManager;
 import com.elfmcys.yesstevemodel.model.cache.*;
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Ordered protocol/file work; only catalog installation and UI work run on the client thread. */
 final class RemoteModelSync {
+    private static final ModelCacheStore REMOTE_STORE = new ModelCacheStore(ModelFolders.REMOTE_CACHE);
     private static final long HANDSHAKE_TIMEOUT = TimeUnit.SECONDS.toNanos(60);
     private static final long DOWNLOAD_TIMEOUT = TimeUnit.SECONDS.toNanos(60);
     private static final int MAX_ACTIVE_DOWNLOADS = 4;
@@ -326,7 +328,7 @@ final class RemoteModelSync {
             var server = Minecraft.getInstance().getCurrentServer();
             String address = integratedWorld != null ? integratedWorld : server == null ? String.valueOf(connection.getRemoteAddress()) : server.ip;
             namespace = RemoteModelIndex.namespace(address, directoryId, serverKey);
-            index = new RemoteModelIndex(LocalModelRepository.CACHE_INTERNAL, namespace);
+            index = RemoteModelIndex.openShared(ModelFolders.REMOTE_CACHE, LocalModelRepository.CACHE_INTERNAL, namespace);
             int count = boundedCount(buffer, "model"); models.clear();
             setProgress("Catalog: reading model entries (" + count + ")");
             pendingInstallations.clear(); unsavedModels = 0;
@@ -382,18 +384,18 @@ final class RemoteModelSync {
                 else hit = restoreIndexed(model, ready);
                 if (!hit) {
                     if (legacy == null && (!onDemandTransfer || isPreferred(model))) {
-                        setProgress("Legacy cache: scanning", model.id, "Java");
+                        setProgress("Model cache: scanning", model.id, "Java");
                         legacy = legacyCandidates();
                     }
                     for (Path file : legacy == null ? List.<Path>of() : legacy.getOrDefault(model.hash, List.of())) {
                         check();
                         if (!model.hasEnabledId()) { hit = true; break; }
-                        setProgress("Legacy cache: restoring", model.id, "Java");
-                        try (var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
+                        setProgress("Model cache: restoring", model.id, "Java");
+                        try (var payload = REMOTE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
                             var metadata = metadata(payload);
                             if (!model.hasEnabledId()) { hit = true; break; }
-                            var source = LocalModelRepository.CACHE_STORE.write(payload); check();
-                            index.put(model.hash, model.format, new RemoteModelIndex.Entry(LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
+                            var source = REMOTE_STORE.write(payload); check();
+                            index.put(model.hash, model.format, new RemoteModelIndex.Entry(REMOTE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
                             model.cachedInfo = metadata.restore();
                             appendInstallations(ready, model, model.cachedInfo, source); hit = true; break;
                         } catch (InterruptedException error) { throw error; }
@@ -453,8 +455,8 @@ final class RemoteModelSync {
             var entry = index.get(model.hash, model.format);
             if (entry == null) return false;
             try {
-                var source = LocalModelRepository.CACHE_STORE.object(entry.object);
-                if (LocalModelRepository.CACHE_STORE.verify(source) != entry.format)
+                var source = REMOTE_STORE.object(entry.object);
+                if (REMOTE_STORE.verify(source) != entry.format)
                     throw new IllegalArgumentException("Cached model format mismatch");
                 if (model.hasEnabledId()) {
                     model.cachedInfo = entry.metadata.restore();
@@ -588,12 +590,12 @@ final class RemoteModelSync {
                 if (legacyCacheCandidates == null) legacyCacheCandidates = legacyCandidates();
                 for (Path file : legacyCacheCandidates.getOrDefault(model.hash, List.of())) {
                     check();
-                    try (var payload = LocalModelRepository.CACHE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
+                    try (var payload = REMOTE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
                         var metadata = metadata(payload);
-                        var source = LocalModelRepository.CACHE_STORE.write(payload);
+                        var source = REMOTE_STORE.write(payload);
                         model.cachedInfo = metadata.restore();
                         index.put(model.hash, model.format, new RemoteModelIndex.Entry(
-                                LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
+                                REMOTE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
                         List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
                         appendInstallations(ready, model, model.cachedInfo, source);
                         install(ready);
@@ -654,8 +656,8 @@ final class RemoteModelSync {
             }
             try {
                 if (model.download == null) {
-                    Files.createDirectories(LocalModelRepository.CACHE_INTERNAL);
-                    model.download = Files.createTempFile(LocalModelRepository.CACHE_INTERNAL, ".ysm-download-", ".part");
+                    Files.createDirectories(ModelFolders.REMOTE_CACHE);
+                    model.download = Files.createTempFile(ModelFolders.REMOTE_CACHE, ".ysm-download-", ".part");
                 }
                 byte[] bytes = new byte[length]; buffer.getRawBuf().readBytes(bytes);
                 Files.write(model.download, bytes, StandardOpenOption.APPEND);
@@ -682,8 +684,8 @@ final class RemoteModelSync {
                             var metadata = metadata(payload); check();
                             if (model.hasEnabledId()) {
                                 setProgress("Model cache: persisting", model.id, "Java");
-                                var source = LocalModelRepository.CACHE_STORE.write(payload); check();
-                                index.put(hash, model.format, new RemoteModelIndex.Entry(LocalModelRepository.CACHE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
+                                var source = REMOTE_STORE.write(payload); check();
+                                index.put(hash, model.format, new RemoteModelIndex.Entry(REMOTE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
                                 unsavedModels++; saveIndex(false);
                                 List<ClientModelManager.RemoteInstallation> ready = new ArrayList<>();
                                 model.cachedInfo = metadata.restore();
@@ -741,7 +743,7 @@ final class RemoteModelSync {
             return result;
         }
         void appendInstallations(List<ClientModelManager.RemoteInstallation> result, RemoteModel model, ServerModelInfo info, ModelCacheStore.Reference source) {
-            appendInstallations(result, model, info, source, LocalModelRepository.CACHE_STORE.objectName(source));
+            appendInstallations(result, model, info, source, REMOTE_STORE.objectName(source));
         }
         void appendInstallations(List<ClientModelManager.RemoteInstallation> result, RemoteModel model, ServerModelInfo info, ModelCacheStore.Reference source, String contentRevision) {
             String revision = "remote:" + namespace + ':' + contentRevision;
@@ -817,7 +819,7 @@ final class RemoteModelSync {
             Set<String> disabledIds = Set.copyOf(ClientModelBlacklist.disabledModels());
             for (Path directory : legacyDirectories) {
                 try {
-                    LocalModelRepository.CACHE_STORE.collectLegacyDirectory(LocalModelRepository.CACHE, directory, name -> {
+                    REMOTE_STORE.collectLegacyDirectory(LocalModelRepository.CACHE, directory, name -> {
                         UUID hash = YSMClientCache.getModelUUIDFromFileName(name, clientKey);
                         RemoteModel model = models.get(hash);
                         // Old cache names have no model IDs, so hidden disabled models cannot be identified here.

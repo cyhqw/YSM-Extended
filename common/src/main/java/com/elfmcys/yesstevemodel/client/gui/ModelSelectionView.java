@@ -7,7 +7,6 @@ import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.gui.ModelListQuery.Category;
-import com.elfmcys.yesstevemodel.client.gui.button.FlatColorButton;
 import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
 import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
@@ -21,7 +20,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -60,8 +58,8 @@ final class ModelSelectionView {
     private IconButton authorizationButton;
     private IconButton allModelsButton;
     private IconButton starModelsButton;
-    private FlatColorButton previousButton;
-    private FlatColorButton nextButton;
+    private IconButton previousButton;
+    private IconButton nextButton;
     private ModelListQuery.Catalog catalog;
     private boolean metadataStale;
     private List<ModelListQuery.Entry> matches = List.of();
@@ -105,8 +103,8 @@ final class ModelSelectionView {
         updateCategorySelection();
         icon("settings", UiIcon.SETTINGS, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
         icon("folder", UiIcon.FOLDER_OPEN, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
-        previousButton = pageButton("previous", "gui.yes_steve_model.pre_page", -1);
-        nextButton = pageButton("next", "gui.yes_steve_model.next_page", 1);
+        previousButton = pageButton("previous", UiIcon.CHEVRON_LEFT, "gui.yes_steve_model.pre_page", -1);
+        nextButton = pageButton("next", UiIcon.CHEVRON_RIGHT, "gui.yes_steve_model.next_page", 1);
 
         readCatalog();
         queryCatalog();
@@ -121,17 +119,17 @@ final class ModelSelectionView {
     private int uiHeight(String region) { return layout.region(region).height(); }
 
     private IconButton icon(String region, UiIcon icon, Runnable action) {
-        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), icon, ignored -> action.run());
+        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), icon, ignored -> action.run())
+                .setIconOnly();
         addControl(button);
         return button;
     }
 
-    private FlatColorButton pageButton(String region, String label, int delta) {
+    private IconButton pageButton(String region, UiIcon icon, String label, int delta) {
         Component title = Component.translatable(label);
-        var button = new FlatColorButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region),
-                title, ignored -> turnPage(delta, false));
-        if (font.width(title) > button.getWidth() - 8) button.setTooltip(Tooltip.create(title));
-        addControl(button);
+        IconButton button = icon(region, icon, () -> turnPage(delta, false));
+        button.setMessage(title);
+        button.setTooltipText(label);
         return button;
     }
 
@@ -376,16 +374,6 @@ final class ModelSelectionView {
 
     void renderControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
         boolean rounded = WhiteRoundedUi.active();
-        if (rounded && allModelsButton != null && authButtonReady()) {
-            int trackL = Math.min(allModelsButton.getX(), Math.min(starModelsButton.getX(), authorizationButton.getX())) - 2;
-            int trackT = Math.min(allModelsButton.getY(), Math.min(starModelsButton.getY(), authorizationButton.getY())) - 2;
-            int trackR = Math.max(allModelsButton.getRight(), Math.max(starModelsButton.getRight(), authorizationButton.getRight())) + 2;
-            int trackB = Math.max(allModelsButton.getBottom(), Math.max(starModelsButton.getBottom(), authorizationButton.getBottom())) + 2;
-            com.elfmcys.yesstevemodel.gpu.RoundedRect.pill(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT,
-                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER), 0.75F));
-            com.elfmcys.yesstevemodel.gpu.RoundedRect.pillOutline(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT, 1.0F,
-                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.6F));
-        }
         int separatorX = uiX("separator"), separatorY = uiY("separator");
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
         search.extractRenderState(guiGraphics);
@@ -412,10 +400,6 @@ final class ModelSelectionView {
             guiGraphics.nextStratum();
             guiGraphics.setTooltipForNextFrame(this.font, this.font.split(tip, 320), mouseX, mouseY);
         }
-    }
-
-    private boolean authButtonReady() {
-        return starModelsButton != null && authorizationButton != null;
     }
 
     private List<BreadcrumbSegment> buildBreadcrumb() {

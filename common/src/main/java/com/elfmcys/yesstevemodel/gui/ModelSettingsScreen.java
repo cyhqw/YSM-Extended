@@ -129,7 +129,7 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        theme.drawPanelCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
+        theme.drawPreviewCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
     }
 
@@ -142,7 +142,7 @@ public class ModelSettingsScreen extends OptionScreen {
         try {
             float cx = (previewLeft + previewRight) / 2.0f + offsetX;
             float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
-            float scale = windowed ? zoom * Math.min(90.0f, Math.min((previewBottom - previewTop) * 0.37f, (previewRight - previewLeft) * 0.43f)) / 90.0f : zoom;
+            float scale = zoom * Math.min(90.0f, Math.min((previewBottom - previewTop) * 0.37f, (previewRight - previewLeft) * 0.43f)) / 90.0f;
             ModelPreviewRenderer.renderPlayerPreview(g, cx, cy, scale, pitch, yaw, partialTick, player, renderer);
         } finally {
             g.disableScissor();

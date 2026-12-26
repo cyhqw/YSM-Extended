@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client;
 
-import com.elfmcys.yesstevemodel.model.LocalModelRepository;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.client.wheel.WheelPreset;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
@@ -17,7 +17,7 @@ public final class ClientOnlySelection {
     private ClientOnlySelection() { }
 
     private static final class Holder {
-        private static final ClientProfileStore STORE = new ClientProfileStore(LocalModelRepository.FOLDER);
+        private static final ClientProfileStore STORE = new ClientProfileStore(ModelFolders.DATA);
     }
 
     public static void beginSession(Minecraft client) {

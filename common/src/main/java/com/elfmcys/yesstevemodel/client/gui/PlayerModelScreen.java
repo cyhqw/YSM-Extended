@@ -15,7 +15,6 @@ import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
@@ -115,21 +114,6 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
 
     private void fillRegion(GuiGraphicsExtractor graphics, String region, String color) {
         graphics.fill(uiX(region), uiY(region), uiX(region) + uiWidth(region), uiY(region) + uiHeight(region), galleryStyle.color(color));
-    }
-
-    private void drawRegionCard(GuiGraphicsExtractor graphics, String region) {
-        WhiteRoundedUi.drawCard(graphics, uiX(region), uiY(region), uiWidth(region), uiHeight(region), 10.0F, 3,
-                galleryStyle.color(region), WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
-    }
-
-    private void drawStageCard(GuiGraphicsExtractor graphics, double disableProgress) {
-        int baseFill = galleryStyle.color("directory");
-        int baseAlpha = baseFill >>> 24;
-        // Lighter ambient stage surface in normal mode; transitions seamlessly to full directory panel in disable mode.
-        int stageAlpha = Math.round(baseAlpha * (float) (0.72 + 0.28 * disableProgress));
-        int fill = (Math.clamp(stageAlpha, 0, 255) << 24) | (baseFill & 0xFFFFFF);
-        int border = WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), (float) (0.55 + 0.45 * disableProgress));
-        WhiteRoundedUi.drawCard(graphics, uiX("directory"), uiY("directory"), uiWidth("directory"), uiHeight("directory"), 10.0F, 2, fill, border);
     }
 
     @Override
@@ -258,8 +242,10 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         boolean switching = progress != (disableMode ? 1 : 0);
         if (!switching) releaseInactiveMode();
         if (WhiteRoundedUi.active()) {
-            drawStageCard(guiGraphics, progress);
-            drawRegionCard(guiGraphics, "browser");
+            WhiteRoundedUi.drawStage(guiGraphics, uiX("directory"), uiY("directory"), uiWidth("directory"), uiHeight("directory"),
+                    galleryStyle.color("directory"), progress);
+            WhiteRoundedUi.drawPanel(guiGraphics, uiX("browser"), uiY("browser"), uiWidth("browser"), uiHeight("browser"),
+                    galleryStyle.color("browser"), 1.0F);
         } else {
             fillRegion(guiGraphics, "directory", "directory");
             fillRegion(guiGraphics, "browser", "browser");
@@ -348,7 +334,6 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             int pw = uiWidth("playerPreview");
             int ph = uiHeight("playerPreview");
             guiGraphics.nextStratum();
-            renderStageFloor(guiGraphics, px, py, pw, ph);
             EntityPortraitWidget.extractEntityInInventoryFollowsMouse(guiGraphics,
                     px, py, px + pw, py + ph,
                     72, 0.0625f, localPlayer);
@@ -368,25 +353,6 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
                 guiGraphics.text(this.font, fitted, uiX("playerName") + (maxW - this.font.width(fitted)) / 2,
                         uiY("playerName") + 3, galleryStyle.color("text"), !WhiteRoundedUi.active());
             });
-        }
-    }
-
-    private void renderStageFloor(GuiGraphicsExtractor graphics, int x, int y, int w, int h) {
-        float floorW = w * 0.56f;
-        float floorH = 11.0f;
-        float floorX = x + (w - floorW) * 0.5f;
-        float floorY = y + h - 17.0f;
-        if (WhiteRoundedUi.active()) {
-            int shadow = 0x38020617;
-            int ring = 0x2E60A5FA;
-            RoundedRect.fill(graphics, floorX, floorY, floorW, floorH, floorH * 0.5f, shadow, 3.0f);
-            RoundedRect.outline(graphics, floorX + 3.0f, floorY + 2.0f, floorW - 6.0f, floorH - 4.0f, (floorH - 4.0f) * 0.5f, 1.0f, ring);
-        } else {
-            int cx = x + w / 2;
-            int cy = y + h - 12;
-            int halfW = Math.round(floorW * 0.5f);
-            graphics.fill(cx - halfW, cy - 3, cx + halfW, cy + 3, 0x36000000);
-            graphics.fill(cx - halfW + 8, cy - 1, cx + halfW - 8, cy + 1, 0x24F3EFE0);
         }
     }
 

@@ -70,6 +70,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
+    protected int defaultBodyBottom() {
+        return panelBottom;
+    }
+
+    @Override
     protected boolean shouldUseCompactTabs(int frameWidth) {
         return frameWidth < 640;
     }
@@ -126,7 +131,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void init() {
         super.init();
-        useDoneButton();
+        hideFooterButtons();
 
         previewLeft = panelRight - previewWidth();
         previewRight = panelRight;
@@ -217,7 +222,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             String empty = WhiteRoundedUi.fitText(font, previewText("empty").getString(), available - 16);
             g.text(font, empty, rowAreaLeft + 8, rowAreaTop + 8, theme.muted(), !theme.isRounded());
         }
-        theme.drawPanelCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
+        theme.drawPreviewCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
     }
 
