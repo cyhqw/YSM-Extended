@@ -117,21 +117,6 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         graphics.fill(uiX(region), uiY(region), uiX(region) + uiWidth(region), uiY(region) + uiHeight(region), galleryStyle.color(color));
     }
 
-    private void drawRegionCard(GuiGraphicsExtractor graphics, String region) {
-        WhiteRoundedUi.drawCard(graphics, uiX(region), uiY(region), uiWidth(region), uiHeight(region), 10.0F, 3,
-                galleryStyle.color(region), WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
-    }
-
-    private void drawStageCard(GuiGraphicsExtractor graphics, double disableProgress) {
-        int baseFill = galleryStyle.color("directory");
-        int baseAlpha = baseFill >>> 24;
-        // Lighter ambient stage surface in normal mode; transitions seamlessly to full directory panel in disable mode.
-        int stageAlpha = Math.round(baseAlpha * (float) (0.72 + 0.28 * disableProgress));
-        int fill = (Math.clamp(stageAlpha, 0, 255) << 24) | (baseFill & 0xFFFFFF);
-        int border = WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), (float) (0.55 + 0.45 * disableProgress));
-        WhiteRoundedUi.drawCard(graphics, uiX("directory"), uiY("directory"), uiWidth("directory"), uiHeight("directory"), 10.0F, 2, fill, border);
-    }
-
     @Override
     public void onClose() {
         if (disableMode) leaveModelDisableMode();
@@ -258,8 +243,10 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         boolean switching = progress != (disableMode ? 1 : 0);
         if (!switching) releaseInactiveMode();
         if (WhiteRoundedUi.active()) {
-            drawStageCard(guiGraphics, progress);
-            drawRegionCard(guiGraphics, "browser");
+            WhiteRoundedUi.drawStage(guiGraphics, uiX("directory"), uiY("directory"), uiWidth("directory"), uiHeight("directory"),
+                    galleryStyle.color("directory"), progress);
+            WhiteRoundedUi.drawPanel(guiGraphics, uiX("browser"), uiY("browser"), uiWidth("browser"), uiHeight("browser"),
+                    galleryStyle.color("browser"), 1.0F);
         } else {
             fillRegion(guiGraphics, "directory", "directory");
             fillRegion(guiGraphics, "browser", "browser");

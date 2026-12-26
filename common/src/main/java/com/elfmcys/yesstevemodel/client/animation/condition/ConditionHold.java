@@ -46,7 +46,14 @@ public class ConditionHold {
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
+    private final boolean preferSpear;
+
     public ConditionHold(InteractionHand hand) {
+        this(hand, false);
+    }
+
+    public ConditionHold(InteractionHand hand, boolean preferSpear) {
+        this.preferSpear = preferSpear;
         if (hand == InteractionHand.MAIN_HAND) {
             this.idPre = "hold_mainhand$";
             this.tagPre = "hold_mainhand#";
@@ -78,6 +85,11 @@ public class ConditionHold {
         Objects.requireNonNull(this.extraTes);
         optional.ifPresent(extraTes::add);
         this.innerTest.add(name);
+    }
+
+    public boolean usesCustomSpear(LivingEntity entity, InteractionHand hand) {
+        return this.preferSpear && PreviewContext.itemInHand(entity, hand).getUseAnimation() == ItemUseAnimation.SPEAR
+                && doTest(entity, hand).equals(this.extraPre + "spear");
     }
 
     public String doTest(LivingEntity entity, InteractionHand hand) {
@@ -122,6 +134,12 @@ public class ConditionHold {
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
         if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
+            if (this.preferSpear && innerName.endsWith(":lance")) {
+                String spearName = innerName.substring(0, innerName.length() - ":lance".length()) + ":spear";
+                if (this.innerTest.contains(spearName)) {
+                    return spearName;
+                }
+            }
             return innerName;
         }
         ItemUseAnimation anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();

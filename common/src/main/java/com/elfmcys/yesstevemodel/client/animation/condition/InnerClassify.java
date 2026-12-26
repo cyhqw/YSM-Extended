@@ -9,6 +9,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.*;
 
+import java.util.Locale;
+
 public class InnerClassify {
 
     private static final String EMPTY = "";
@@ -19,6 +21,12 @@ public class InnerClassify {
             return str + itemType;
         }
         return "";
+    }
+
+    public static String getUseAnimationName(ItemStack stack) {
+        ItemUseAnimation animation = stack.getUseAnimation();
+        // Vanilla SPEAR is a charge. YSM reserves :spear for trident throws.
+        return animation == ItemUseAnimation.SPEAR ? "lance" : animation.name().toLowerCase(Locale.ROOT);
     }
 
     public static String getItemType(ItemStack itemStack) {

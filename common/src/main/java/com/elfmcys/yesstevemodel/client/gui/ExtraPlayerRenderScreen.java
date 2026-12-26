@@ -94,7 +94,7 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
         int right = left + panelWidth;
         int actionTop = MARGIN + tipsHeight + 5;
         if (theme.isRounded()) {
-            RoundedRect.fill(g, left, MARGIN, panelWidth, tipsHeight, 8, theme.surface());
+            theme.drawPanelCard(g, left, MARGIN, panelWidth, tipsHeight);
         } else {
             g.fill(left, MARGIN, right, MARGIN + HEADER_HEIGHT, theme.toolbar());
             g.fill(left, MARGIN + HEADER_HEIGHT, right, MARGIN + tipsHeight, theme.cell());

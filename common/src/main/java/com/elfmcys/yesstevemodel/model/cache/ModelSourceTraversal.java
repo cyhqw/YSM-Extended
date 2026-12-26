@@ -6,6 +6,8 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -14,7 +16,8 @@ import static com.elfmcys.yesstevemodel.model.cache.ModelSourceScanner.*;
 
 /** Locates models without parsing them; archive paths are borrowed only during a visitor call. */
 public final class ModelSourceTraversal {
-    private ModelSourceTraversal() {}
+    private final Set<String> models = ConcurrentHashMap.newKeySet();
+    private final Set<String> packs = ConcurrentHashMap.newKeySet();
 
     public record ModelSource(String id, Path path, Path sourceFile, @Nullable String archiveEntry,
                               boolean binary) {}
@@ -33,6 +36,32 @@ public final class ModelSourceTraversal {
         return walk(root, scan, allowed, visitor, true);
     }
 
+    /** Use one traversal per catalog, visiting roots from highest to lowest priority. */
+    public boolean walkFirst(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor) {
+        return walkParallel(root, scan, allowed, new Visitor() {
+            @Override
+            public void model(ModelSource source) {
+                if (models.add(source.id())) visitor.model(source);
+            }
+
+            @Override
+            public void pack(Path directory, String folderPath) {
+                if (packs.add(folderPath)) visitor.pack(directory, folderPath);
+            }
+
+            @Override
+            public void failed(Path source, Exception error) {
+                visitor.failed(source, error);
+            }
+        });
+    }
+
+    public boolean walkCustom(List<Path> roots, SourceScan scan, Visitor visitor) {
+        boolean complete = true;
+        for (Path root : roots) complete &= walkFirst(root, scan, path -> true, visitor);
+        return complete;
+    }
+
     private static boolean walk(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor,
                                 boolean parallel) {
         Path base = root.toAbsolutePath().normalize();
@@ -41,8 +70,10 @@ public final class ModelSourceTraversal {
             SourceTree tree = inventory(base, scan);
             List<Path> folders = tree.modelFolders();
             visitDirectory(base, "", tree, folders, null, allowed, visitor, parallel);
-            forEach(tree.zipFiles(folders).stream().filter(allowed).toList(), parallel,
-                    zip -> visitArchive(base, zip, visitor, parallel));
+            // Different archives can contain the same ID. Match discovery's sorted archive order.
+            for (Path zip : tree.zipFiles(folders)) {
+                if (allowed.test(zip)) visitArchive(base, zip, visitor, parallel);
+            }
         } catch (IOException error) {
             complete.set(false);
             visitor.failed(base, error);

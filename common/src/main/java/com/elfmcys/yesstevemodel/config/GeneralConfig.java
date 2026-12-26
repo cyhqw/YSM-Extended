@@ -34,6 +34,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue ON_DEMAND_MODEL_TRANSFER;
 
+    public static ModConfigSpec.BooleanValue DISABLE_MODEL_GLOBAL_COPY;
+
     public static ModConfigSpec.IntValue MODEL_DECOMPRESSION_LIMIT_MIB;
     public static ModConfigSpec.IntValue RETAINED_MODEL_BUDGET_MIB;
     public static ModConfigSpec.IntValue RETAINED_MODEL_MIN_LOAD_MILLIS;
@@ -49,10 +51,6 @@ public class GeneralConfig {
     public static ModConfigSpec.BooleanValue BLUR_GUI;
     public static ModConfigSpec.DoubleValue PANEL_TRANSPARENCY;
     public static final int MAX_PANEL_TRANSPARENCY = 70;
-
-    public enum DefaultUiMode { WINDOWED, FULLSCREEN }
-
-    public static ModConfigSpec.EnumValue<DefaultUiMode> DEFAULT_UI_MODE;
 
     public enum UiStyle { DEFAULT, ROUNDED }
 
@@ -124,10 +122,12 @@ public class GeneralConfig {
         DISABLE_VEHICLE_MODEL = builder.define("DisableVehicleModel", false);
         builder.comment("Disable first person animation from other mods.");
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
-        builder.comment("Disable the light effect and white flash when a player's YSM model changes.");
+        builder.comment("Disable the white arc and motes when a player's YSM model changes.");
         DISABLE_MODEL_SWITCH_EFFECT = builder.define("DisableModelSwitchEffect", false);
         builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
         ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
+        builder.comment("Do not copy models from the current version instance to the shared .minecraft model folder.");
+        DISABLE_MODEL_GLOBAL_COPY = builder.define("DisableModelGlobalCopy", false);
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
         MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 768, 1, 2047);
         builder.comment("Maximum estimated memory retained for complete models between worlds in MiB, limited to one quarter of the JVM maximum heap.",
@@ -152,10 +152,8 @@ public class GeneralConfig {
         BLUR_GUI = builder.define("BlurGui", true);
         builder.comment("Panel background transparency in percent. Zero makes the panels opaque.");
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
-        builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
-        DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
         builder.comment("Visual style for all YSM user interfaces (DEFAULT or ROUNDED).");
-        UI_STYLE = builder.define("UiStyle", UiStyle.ROUNDED.name(), value -> value instanceof String name
+        UI_STYLE = builder.define("UiStyle", UiStyle.DEFAULT.name(), value -> value instanceof String name
                 && (UiStyle.DEFAULT.name().equalsIgnoreCase(name) || isRoundedStyle(name)));
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);
         builder.comment("Disable moving the camera to face your character when opening the full action wheel with its key.");

@@ -13,6 +13,7 @@ import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.api.entity.EntityDataBridge;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.storage.IForeignVariableStorage;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.AnimationProcessor;
@@ -90,6 +91,11 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
 
     @Nullable
     public abstract Animation getAnimation(String str);
+
+    /** Resolve the tracks once when starting a clip, including its incoming and outgoing transitions. */
+    public List<BoneAnimation> getAnimationBones(Animation animation) {
+        return animation.boneAnimations;
+    }
 
     public abstract void registerAnimationControllers();
 

@@ -10,7 +10,6 @@ import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectTimelin
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmLivingRenderState;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.event.api.SpecialPlayerRenderEvent;
-import com.elfmcys.yesstevemodel.geckolib3.geo.PreparedModelMesh;
 import com.elfmcys.yesstevemodel.geckolib3.geo.GeoReplacedEntityRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Minecraft;
@@ -54,27 +53,6 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
         attachSwitchEffect(player, capability, state, partialTick);
     }
 
-    @Override
-    protected void prepareEntityEffects(CustomPlayerEntity animatable, YsmLivingRenderState state, float partialTick) {
-        if (!(animatable instanceof PlayerCapability capability)) return;
-        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()) return;
-        Player player = animatable.getEntity();
-        if (state.cancelled || !state.fireRenderEvents || state.disableCulling
-                || state.isInvisible || state.isInvisibleToPlayer || player.isSpectator()) {
-            return;
-        }
-        float gameTicks = player.level().getGameTime() + partialTick;
-        var active = capability.activeSwitchEffect(gameTicks);
-        if (active == null) return;
-        float ageSeconds = (gameTicks - active.startTick()) / ModelSwitchEffectTimeline.TICKS_PER_SECOND;
-        state.switchWhiteFlash = ModelSwitchEffectTimeline.whiteFlash(ageSeconds);
-    }
-
-    @Override
-    protected float getWhiteOverlayProgress(YsmLivingRenderState state) {
-        return Math.max(super.getWhiteOverlayProgress(state), state.switchWhiteFlash);
-    }
-
     private static void attachSwitchEffect(Player player, PlayerCapability capability,
                                            YsmLivingRenderState state, float partialTick) {
         if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()) {
@@ -86,36 +64,27 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
                 || state.isInvisible || state.isInvisibleToPlayer || player.isSpectator()) {
             return;
         }
-        float gameTicks = player.level().getGameTime() + partialTick;
+        double gameTicks = (double) player.level().getGameTime() + partialTick;
         var active = capability.activeSwitchEffect(gameTicks);
         if (active == null) return;
-        float ageSeconds = (gameTicks - active.startTick()) / ModelSwitchEffectTimeline.TICKS_PER_SECOND;
-        if (!(ageSeconds > 0.0f) || ageSeconds >= ModelSwitchEffectTimeline.TOTAL_DURATION) return;
-        PreparedModelMesh.Bounds bounds = state.mesh.bounds();
-        float centerX, centerZ, bottomY, topY, radius;
-        if (bounds.isValid() && Float.isFinite(bounds.height()) && bounds.height() > 1.0e-4f
-                && Float.isFinite(bounds.horizontalRadius())
-                && Float.isFinite(bounds.centerX()) && Float.isFinite(bounds.centerZ())) {
-            centerX = bounds.centerX();
-            centerZ = bounds.centerZ();
-            bottomY = bounds.minY();
-            topY = bounds.maxY();
-            radius = bounds.horizontalRadius();
-        } else {
-            float fallbackHeight = state.boundingBoxHeight * state.scale;
-            if (!Float.isFinite(fallbackHeight) || fallbackHeight <= 0.0f) fallbackHeight = 1.8f;
-            float fallbackWidth = state.boundingBoxWidth * state.scale;
-            if (!Float.isFinite(fallbackWidth) || fallbackWidth <= 0.0f) fallbackWidth = 0.6f;
-            centerX = 0.0f;
-            centerZ = 0.0f;
-            bottomY = 0.0f;
-            topY = Math.max(0.8f, fallbackHeight);
-            radius = Math.max(0.3f, fallbackWidth * 0.5f);
+        float age = (float) (gameTicks - active.startTick()) / ModelSwitchEffectTimeline.TICKS_PER_SECOND;
+        if (age <= 0.0f) return;
+
+        // Size the stroke from the model's rest pivots, independent of the animated silhouette.
+        var model = capability.getCurrentModel();
+        float height = 1.8f;
+        if (model != null && model.viewLocatorBone() != null) {
+            height = model.viewLocatorBone().getPivotY() * 1.15f / 16.0f;
+        } else if (model != null && !model.headBones().isEmpty()) {
+            height = model.headBones().getLast().getPivotY() * 1.32f / 16.0f;
         }
-        float height = Math.clamp(topY - bottomY + 0.16f, 0.6f, 16.0f);
-        radius = Math.clamp(radius + 0.15f, 0.30f, 6.0f);
-        state.switchEffect = new ModelSwitchEffectSnapshot(ageSeconds, active.seed(),
-                centerX, bottomY - 0.03f, centerZ, height, radius);
+        if (!Float.isFinite(height) || height <= 0.0f) height = 1.8f;
+        // Match IGeoRenderer.renderEarly's vertical and horizontal axes.
+        float radius = height * 0.32f * Math.abs(capability.getHeightScale()) * state.scale;
+        height *= Math.abs(capability.getWidthScale()) * state.scale;
+        if (!Float.isFinite(height) || !Float.isFinite(radius)) return;
+        state.switchEffect = new ModelSwitchEffectSnapshot(age, active.seed(),
+                Math.clamp(height, 0.6f, 16.0f), Math.clamp(radius, 0.2f, 6.0f));
     }
 
     @Override

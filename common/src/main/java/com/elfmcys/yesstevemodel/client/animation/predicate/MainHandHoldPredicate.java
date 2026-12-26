@@ -34,7 +34,8 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
         }
         ItemStack mainHandItem = PreviewContext.itemInHand(entity, InteractionHand.MAIN_HAND);
         this.gunAnimationState.resetOnGunChange(mainHandItem, event);
-        if (!checkSwingAndUse(entity, InteractionHand.MAIN_HAND)) {
+        if (!checkSwingAndUse(entity, InteractionHand.MAIN_HAND)
+                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.MAIN_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();

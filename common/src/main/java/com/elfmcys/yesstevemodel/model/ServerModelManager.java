@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.model;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.model.cache.BuiltinModelSource;
 import com.elfmcys.yesstevemodel.model.cache.ModelCatalogStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
@@ -31,7 +32,6 @@ import com.elfmcys.yesstevemodel.util.YSMThreadPool;
 import net.minecraft.network.Connection;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import dev.architectury.platform.Platform;
 import dev.architectury.utils.GameInstance;
 import io.netty.buffer.Unpooled;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
@@ -62,19 +62,19 @@ public final class ServerModelManager {
     /**
      * 配置相关文件夹
      */
-    public static final Path FOLDER = Platform.getConfigFolder().resolve(YesSteveModel.MOD_ID);
+    public static final Path FOLDER = ModelFolders.CONFIG;
 
     /**
      * 自定义模型所放置的文件夹
      */
-    public static final Path CUSTOM = FOLDER.resolve("custom");
+    public static final Path CUSTOM = ModelFolders.INSTANCE;
     public static final Path AUTH = FOLDER.resolve("auth");
     public static final Path EXPORT = FOLDER.resolve("export");
 
     /**
      * 生成缓存文件的文件夹
      */
-    public static final Path CACHE = FOLDER.resolve("cache");
+    public static final Path CACHE = ModelFolders.CACHE;
     public static final Path CACHE_SERVER_INDEX_FILE = CACHE.resolve("server_index");
     public static final Path CACHE_SERVER_CATALOG_FILE = CACHE.resolve("server_catalog.json");
     public static final Path CACHE_SERVER = CACHE.resolve("server");
@@ -217,28 +217,25 @@ public final class ServerModelManager {
             CatalogFile previousCatalog = readCatalog();
             CatalogLoad load = new CatalogLoad(previousCatalog, previous, disabledIds);
             CatalogFile nextCatalog = new CatalogFile();
+            List<Path> roots = ModelFolders.roots();
             SourceScan custom = new SourceScan();
             SourceScan auth = new SourceScan();
             BuiltinModelSource builtins = BuiltinModelSource.open(FOLDER, true);
 
             pool.submit(() -> {
+                load.scanAuth(auth);
+                load.scanCustom(roots, custom);
                 load.scanBuiltins(builtins);
-                load.scan(CUSTOM, false, custom);
-                load.scan(AUTH, true, auth);
                 return null;
             }).join();
             load.retainUnconfirmedSources();
 
             nextCatalog.models.putAll(load.next);
             String sourceState = load.incompleteGroups.isEmpty() && load.failedKeys.isEmpty()
-                    ? computeModelSourceState(custom, auth, builtins, disabledIds) : null;
+                    ? computeModelSourceState(roots, custom, auth, builtins, disabledIds) : null;
 
             Map<String, ServerModelData> models = new TreeMap<>();
-            for (String group : List.of("built", "custom", "auth")) {
-                load.loaded.forEach((key, data) -> {
-                    if (key.startsWith(group + '|')) models.put(data.getModelId(), data);
-                });
-            }
+            load.loaded.values().forEach(data -> models.put(data.getModelId(), data));
             IntOpenHashSet hashes = new IntOpenHashSet(models.size());
             models.values().forEach(data -> hashes.add(data.getLoadedModelData().getHashId()));
             String[] authIds = models.values().stream().filter(ServerModelData::isAuth)
@@ -303,6 +300,7 @@ public final class ServerModelManager {
     }
 
     private static final class CatalogLoad {
+        final ModelSourceTraversal traversal = new ModelSourceTraversal();
         final CatalogFile previous;
         final Map<String, ServerModelData> previousModels;
         final Map<String, ServerPackData> previousPacks;
@@ -325,29 +323,39 @@ public final class ServerModelManager {
         }
 
         void scanBuiltins(BuiltinModelSource builtin) {
-            if (!ModelSourceTraversal.walkParallel(builtin.root(), builtin.scan(), builtin::allows,
+            if (!traversal.walkFirst(builtin.root(), builtin.scan(), builtin::allows,
                     new SourceLoad("built", false, builtin.scan()))) incompleteGroups.add("built");
         }
 
-        void scan(Path root, boolean auth, SourceScan snapshots) {
-            String group = root.getFileName().toString();
-            if (!ModelSourceTraversal.walkParallel(root, snapshots, path -> true,
-                    new SourceLoad(group, auth, snapshots))) incompleteGroups.add(group);
+        void scanCustom(List<Path> roots, SourceScan snapshots) {
+            if (!traversal.walkCustom(roots, snapshots,
+                    new SourceLoad("custom", false, snapshots))) incompleteGroups.add("custom");
+        }
+
+        void scanAuth(SourceScan snapshots) {
+            if (!traversal.walkFirst(AUTH, snapshots, path -> true,
+                    new SourceLoad("auth", true, snapshots))) incompleteGroups.add("auth");
         }
 
         void retainUnconfirmedSources() {
+            if (incompleteGroups.isEmpty() && failedKeys.isEmpty() && failedSources.isEmpty() && disabledIds.isEmpty()) return;
             Set<String> keys = new HashSet<>(previous.models.keySet());
             keys.addAll(previousModels.keySet());
             Set<String> failedIds = new HashSet<>();
             failedKeys.forEach(key -> failedIds.add(modelIdFromKey(key)));
             Set<String> loadedIds = new HashSet<>();
             loaded.values().forEach(model -> loadedIds.add(model.getModelId()));
-            for (String key : keys) {
-                if (loaded.containsKey(key)) continue;
+            // Older catalogs can contain multiple cached sources for one ID.
+            List<String> candidates = new ArrayList<>();
+            for (String group : List.of("auth", "custom", "built")) {
+                String prefix = group + '|';
+                keys.stream().filter(key -> key.startsWith(prefix)).forEach(candidates::add);
+            }
+            for (String key : candidates) {
                 String id = modelIdFromKey(key);
+                if (loadedIds.contains(id)) continue;
                 boolean disabled = disabledIds.contains(id);
                 int separator = key.indexOf('|');
-                if (separator < 0) continue;
                 boolean unconfirmed = incompleteGroups.contains(key.substring(0, separator));
                 CachedModelMetadata metadata = previous.models.get(key);
                 boolean failedSource = metadata != null && metadata.source != null
@@ -355,8 +363,7 @@ public final class ServerModelManager {
                 if (disabled) {
                     if (!disabledKeys.contains(key) && !unconfirmed) continue;
                     hiddenIds.add(id);
-                } else if (!unconfirmed && !failedKeys.contains(key) && !failedSource
-                        && !(failedIds.contains(id) && !loadedIds.contains(id))) {
+                } else if (!unconfirmed && !failedSource && !failedIds.contains(id)) {
                     continue;
                 }
                 if (!disabled && !sourceExists(metadata == null || metadata.source == null ? null : metadata.source.path)) continue;
@@ -365,7 +372,10 @@ public final class ServerModelManager {
                 if (retained == null && metadata != null && metadata.source != null && !disabled) {
                     retained = restoreCachedModel(id, metadata, metadata.source, CACHE_SERVER, metadata.auth, validCaches);
                 }
-                if (retained != null && !disabled) loaded.put(key, retained);
+                if (retained != null && !disabled) {
+                    loaded.put(key, retained);
+                    loadedIds.add(id);
+                }
                 String hash = retained != null ? retained.getLoadedModelData().getModelHash()
                         : metadata != null && metadata.properties != null ? metadata.properties.sha256 : null;
                 if (hash != null && !hash.isEmpty()) validCaches.add(ServerModelSynchronizer.cacheName(hash, serverKey));
@@ -725,16 +735,16 @@ public final class ServerModelManager {
         if (catalog == null || catalog.sourceState() == null) return false;
         try {
             return catalog.sourceState().equals(computeModelSourceState(
-                    new SourceScan(), new SourceScan(), BuiltinModelSource.open(FOLDER, false), disabledModels()));
+                    ModelFolders.roots(), new SourceScan(), new SourceScan(), BuiltinModelSource.open(FOLDER, false), disabledModels()));
         } catch (IOException e) {
             return false;
         }
     }
 
-    private static String computeModelSourceState(SourceScan custom, SourceScan auth, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {
+    private static String computeModelSourceState(List<Path> roots, SourceScan custom, SourceScan auth, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {
         MessageDigest digest = newSha256();
         builtin.addState(digest);
-        custom.addState(CUSTOM, "custom", digest);
+        custom.addCustomState(roots, digest);
         auth.addState(AUTH, "auth", digest);
         disabledIds.stream().sorted().forEach(id -> {
             digest.update(("disabled:" + id).getBytes(StandardCharsets.UTF_8));

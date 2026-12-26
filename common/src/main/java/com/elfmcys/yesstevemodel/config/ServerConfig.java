@@ -1,11 +1,20 @@
 package com.elfmcys.yesstevemodel.config;
 
+import com.electronwill.nightconfig.core.file.FileNotFoundAction;
+import com.electronwill.nightconfig.toml.TomlParser;
+import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.api.config.ConfigRegistration;
 import com.google.common.collect.Lists;
+import dev.architectury.platform.Platform;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.nio.file.Path;
 import java.util.List;
 
 public class ServerConfig {
+    static final String FILE_NAME = YesSteveModel.MOD_ID + "-server.toml";
+    static final String FOLDERS_KEY = "AdditionalModelFolders";
+    private static ModConfigSpec.ConfigValue<List<? extends String>> additionalFolders;
 
     public static ModConfigSpec.IntValue THREAD_COUNT;
 
@@ -33,6 +42,27 @@ public class ServerConfig {
         return builder.build();
     }
 
+    static List<? extends String> additionalModelFolders() {
+        if (additionalFolders == null) return List.of();
+        if (ConfigRegistration.isLoadedFromDisk(FILE_NAME)) return additionalFolders.get();
+
+        // The synced spec may be unloaded or supplied by a remote server. Only scan local paths.
+        Path file = Platform.getConfigFolder().resolve(FILE_NAME);
+        try {
+            Object value = new TomlParser().parse(file, FileNotFoundAction.READ_NOTHING).get(FOLDERS_KEY);
+            if (value instanceof List<?> folders) {
+                return folders.stream().filter(ServerConfig::validFolder).map(String.class::cast).toList();
+            }
+        } catch (RuntimeException error) {
+            YesSteveModel.LOGGER.warn("[YSM] Cannot read model folders from {}", file, error);
+        }
+        return List.of();
+    }
+
+    static boolean validFolder(Object value) {
+        return value instanceof String path && !path.isBlank();
+    }
+
     private static void defineOptions(ModConfigSpec.Builder builder) {
         builder.comment("The default model ID when a player first enters the game");
         DEFAULT_MODEL_ID = builder.define("DefaultModelId", "default");
@@ -43,6 +73,11 @@ public class ServerConfig {
         builder.comment("Models that are not displayed on the client model selection screen");
         builder.comment("Example: [\"default\", \"misc_3_default_boy\", \"misc_1_alex\", \"misc_2_steve\", \"wine_fox_1_taisho_maid\", \"wine_fox_7_jk\"]");
         CLIENT_NOT_DISPLAY_MODELS = builder.define("ClientNotDisplayModels", Lists.newArrayList());
+        builder.comment("Additional model folders, absolute or relative to the game directory.",
+                "Example: AdditionalModelFolders = ['D:/Models', 'shared/models']",
+                "For identical model IDs, the first match wins: instance ysm/model, config/yes_steve_model/custom,",
+                "listed folders in order, .minecraft/ysm/model, upstream, builtin.");
+        additionalFolders = builder.defineListAllowEmpty(FOLDERS_KEY, List.of(), () -> "", ServerConfig::validFolder);
         builder.push("server_scheduler");
         builder.comment("Maximum decoded bytes per model in MiB, also limited to one third of the JVM maximum heap.");
         MODEL_DECOMPRESSION_LIMIT_MIB = builder.defineInRange("ModelDecompressionLimitMiB", 768, 1, 2047);

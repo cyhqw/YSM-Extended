@@ -217,7 +217,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
             String empty = WhiteRoundedUi.fitText(font, previewText("empty").getString(), available - 16);
             g.text(font, empty, rowAreaLeft + 8, rowAreaTop + 8, theme.muted(), !theme.isRounded());
         }
-        theme.drawPanelCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
+        theme.drawPreviewCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
     }
 

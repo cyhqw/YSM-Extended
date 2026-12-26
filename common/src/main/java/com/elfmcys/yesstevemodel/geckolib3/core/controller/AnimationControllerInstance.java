@@ -387,7 +387,7 @@ public class AnimationControllerInstance {
         this.currentAnimation = this.pendingAnimation;
         this.pendingAnimation = null;
         this.isAnimationFinished = false;
-        for (BoneAnimation animation : this.currentAnimation.boneAnimations) {
+        for (BoneAnimation animation : this.animatable.getAnimationBones(this.currentAnimation)) {
             BoneAnimationQueue queue = this.boneAnimationQueues.get(animation.boneId);
             if (queue == null) {
                 BoneTopLevelSnapshot target = this.boneTargets.byId(animation.boneId);
