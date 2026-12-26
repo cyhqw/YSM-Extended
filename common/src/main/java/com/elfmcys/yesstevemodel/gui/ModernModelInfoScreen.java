@@ -30,7 +30,6 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.Nullable;
 
@@ -175,7 +174,7 @@ public class ModernModelInfoScreen extends OptionScreen {
                 credits.add(new Credit(localized(prefix + "name", author.getName()), localized(prefix + "role", author.getRole()),
                         localized(prefix + "comment", author.getComment()), actions(author.getContact(), false)));
             }
-            page.add(new ModelInfoSection(this, layout -> layout.credits(
+            page.addSection(new ModelInfoSection(this, layout -> layout.credits(
                     Component.translatable("gui.yes_steve_model.model_info.tab.authors").getString(), credits)));
         }
 
@@ -214,17 +213,7 @@ public class ModernModelInfoScreen extends OptionScreen {
     @Override
     protected void init() {
         super.init();
-        removeWidget(applyBtn);
-        removeWidget(undoBtn);
-        removeWidget(cancelBtn);
-        applyBtn.setVisible(false);
-        undoBtn.setVisible(false);
-        cancelBtn.setVisible(false);
-        applyBtn.active = false;
-        undoBtn.active = false;
-        saveBtn.setPrimary(false);
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
-        saveBtn.setX(panelRight - saveBtn.getWidth());
+        useDoneButton();
 
         if (hasShowcase()) {
             showcaseLeft = panelLeft;
@@ -238,8 +227,8 @@ public class ModernModelInfoScreen extends OptionScreen {
             stageLeft = showcaseLeft;
             stageTop = showcaseTop;
             stageRight = showcaseRight;
-            stageBottom = showSpecs ? showcaseBottom - specsHeight - 4 : showcaseBottom;
-            specsTop = stageBottom + 4;
+            stageBottom = showSpecs ? showcaseBottom - specsHeight - 6 : showcaseBottom;
+            specsTop = stageBottom + 6;
         } else {
             showcaseLeft = showcaseRight = stageLeft = stageRight = 0;
             showcaseTop = showcaseBottom = stageTop = stageBottom = specsTop = 0;
@@ -266,20 +255,16 @@ public class ModernModelInfoScreen extends OptionScreen {
             renderShowcase(graphics);
         }
         if (activeRows.isEmpty()) {
+            theme.drawPanelCard(graphics, rowAreaLeft, rowAreaTop, rowAreaRight - rowAreaLeft, 24);
             graphics.text(font, Component.translatable("gui.yes_steve_model.model_info.empty"),
-                    rowAreaLeft + 4, rowAreaTop + 8, theme.muted(), false);
+                    rowAreaLeft + 8, rowAreaTop + 8, theme.muted(), !theme.isRounded());
         }
     }
 
     private void renderShowcase(GuiGraphicsExtractor g) {
-        int hairline = theme.isRounded() ? WhiteRoundedUi.withAlpha(theme.softEdge(), 0.65f) : theme.softEdge();
-
-        // Single architectural vertical divider connecting the header and footer hairlines.
-        int dividerX = showcaseRight + showcaseGap() / 2;
-        g.fill(dividerX, panelTop + 18, dividerX + 1, panelBottom - 23, hairline);
-
         int stageW = stageRight - stageLeft;
         int stageH = stageBottom - stageTop;
+        theme.drawPanelCard(g, stageLeft, stageTop, stageW, stageH);
         float baseScale = Math.min(stageH * 0.39f, stageW * 0.44f);
         float modelCenterY = stageTop + stageH * 0.56f;
         int groundY = Math.min(stageBottom - 8, Math.round(modelCenterY + baseScale * 0.84f));
@@ -293,7 +278,7 @@ public class ModernModelInfoScreen extends OptionScreen {
         renderModelStage(g);
 
         if (showSpecs) {
-            renderModelSpecs(g, hairline);
+            renderModelSpecs(g);
         }
     }
 
@@ -324,8 +309,8 @@ public class ModernModelInfoScreen extends OptionScreen {
         g.nextStratum();
     }
 
-    private void renderModelSpecs(GuiGraphicsExtractor g, int hairline) {
-        g.fill(showcaseLeft + 4, specsTop, showcaseRight - 4, specsTop + 1, hairline);
+    private void renderModelSpecs(GuiGraphicsExtractor g) {
+        theme.drawPanelCard(g, showcaseLeft, specsTop, showcaseRight - showcaseLeft, showcaseBottom - specsTop);
 
         int gridLeft = showcaseLeft + 6;
         int gridTop = specsTop + 6;
@@ -342,27 +327,9 @@ public class ModernModelInfoScreen extends OptionScreen {
             int cx = gridLeft + col * (cellW + colGap);
             int cy = gridTop + row * cellH;
             Component valueComp = Component.literal(spec.value()).withStyle(ChatFormatting.BOLD);
-            String labelText = font.width(spec.label()) > cellW
-                    ? font.plainSubstrByWidth(spec.label().getString(), Math.max(1, cellW))
-                    : spec.label().getString();
-            g.text(font, labelText, cx, cy, theme.muted(), false);
-            g.text(font, valueComp, cx, cy + 10, theme.ink(), false);
-        }
-    }
-
-    @Override
-    protected void renderDescription(GuiGraphicsExtractor g, int descY) {
-        Component hint = null;
-        if (hoveredRow instanceof ModelInfoSection section) {
-            hint = section.hoveredHint(g.mouseX(), g.mouseY() + Math.round(rowScrollDisplay));
-        }
-        if (hint == null) return;
-
-        int maxW = Math.max(1, saveBtn.getX() - panelLeft - 12);
-        List<FormattedCharSequence> lines = font.split(hint, maxW);
-        if (!lines.isEmpty()) {
-            int textY = saveBtn.getY() + (saveBtn.getHeight() - 9) / 2 + 1;
-            g.text(font, lines.getFirst(), panelLeft + 4, textY, theme.muted(), false);
+            String labelText = WhiteRoundedUi.fitText(font, spec.label().getString(), cellW);
+            g.text(font, labelText, cx, cy, theme.muted(), !theme.isRounded());
+            g.text(font, valueComp, cx, cy + 10, theme.ink(), !theme.isRounded());
         }
     }
 

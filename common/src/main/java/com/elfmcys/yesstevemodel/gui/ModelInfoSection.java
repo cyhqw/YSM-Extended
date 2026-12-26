@@ -13,7 +13,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
 import java.util.List;
@@ -23,6 +22,7 @@ import java.util.function.Consumer;
 import static com.elfmcys.yesstevemodel.gui.ModelInfoLayout.*;
 
 final class ModelInfoSection extends OptionRow<Object> {
+    private static final int PADDING = 4;
     private static final Identifier DEFAULT_AVATAR = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/default_avatar.png");
     private final ModernModelInfoScreen owner;
     private final Consumer<ModelInfoLayout> compose;
@@ -60,11 +60,12 @@ final class ModelInfoSection extends OptionRow<Object> {
     public void setWidth(int width) {
         super.setWidth(width);
         Font font = Minecraft.getInstance().font;
-        // The shared scroll thumb and its hit target occupy the last four GUI units.
-        layout = new ModelInfoLayout(width - 4, font.lineHeight + 1, new Metrics(font), expanded,
+        layout = new ModelInfoLayout(width - 2 * PADDING, font.lineHeight + 1, new Metrics(font), expanded,
                 message("expand").getString(), message("collapse").getString());
         compose.accept(layout);
-        height = layout.height;
+        // Separate cards already provide spacing in place of the summary's trailing rule.
+        int contentHeight = layout.cards.isEmpty() && !layout.rules.isEmpty() ? layout.rules.getFirst().y() : layout.height;
+        height = contentHeight + 2 * PADDING;
         copied = null;
     }
 
@@ -72,22 +73,12 @@ final class ModelInfoSection extends OptionRow<Object> {
         return Component.translatable("gui.yes_steve_model.model_info." + key);
     }
 
-    @Nullable
-    Component hoveredHint(double mouseX, double scrolledMouseY) {
-        if (layout == null) return null;
-        Button button = layout.buttonAt(mouseX - getX(), scrolledMouseY - getY());
-        if (button == null) return null;
-        Action action = button.action();
-        if (action.kind() == Kind.EXPAND || action.kind() == Kind.COLLAPSE) return null;
-        if (button == copied && Util.getMillis() < copiedUntil) return message("copied");
-        return Component.literal(action.label() + " · " + action.value());
-    }
-
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         if (layout == null) return;
         Font font = Minecraft.getInstance().font;
-        int x = getX(), y = getY();
+        theme.drawPanelCard(g, getX(), getY(), getWidth(), getHeight());
+        int x = getX() + PADDING, y = getY() + PADDING;
         int accent = accentColor();
         double localMouseX = g.mouseX() - x;
         double localMouseY = g.mouseY() - y;
@@ -101,7 +92,7 @@ final class ModelInfoSection extends OptionRow<Object> {
 
         int ruleColor = theme.isRounded() ? WhiteRoundedUi.withAlpha(theme.softEdge(), 0.55f) : theme.softEdge();
         for (Rule rule : layout.rules) {
-            if (!visible(rule.y(), rule.height())) continue;
+            if (layout.cards.isEmpty() || !visible(rule.y(), rule.height())) continue;
             int left = x + rule.x(), top = y + rule.y();
             g.fill(left, top, left + rule.width(), top + rule.height(), ruleColor);
         }
@@ -118,7 +109,7 @@ final class ModelInfoSection extends OptionRow<Object> {
                 g.pose().pushMatrix();
                 g.pose().translate(x + line.x(), y + line.y());
                 g.pose().scale(TITLE_SCALE, TITLE_SCALE);
-                g.text(font, line.text(), 0, 0, theme.ink(), false);
+                g.text(font, line.text(), 0, 0, theme.ink(), !theme.isRounded());
                 g.pose().popMatrix();
                 continue;
             }
@@ -127,7 +118,7 @@ final class ModelInfoSection extends OptionRow<Object> {
                 case SECONDARY -> theme.muted();
                 case DISPLAY, TITLE, BODY -> theme.ink();
             };
-            g.text(font, line.text(), x + line.x(), y + line.y(), color, false);
+            g.text(font, line.text(), x + line.x(), y + line.y(), color, !theme.isRounded());
         }
 
         for (Button button : layout.buttons) {
@@ -149,9 +140,9 @@ final class ModelInfoSection extends OptionRow<Object> {
 
     private void drawHoverWash(GuiGraphicsExtractor g, int x, int y, int w, int h) {
         if (theme.isRounded()) {
-            RoundedRect.fill(g, x, y, w, h, 3.0f, WhiteRoundedUi.withAlpha(WhiteRoundedUi.MODERN_SURFACE_HOVER, 0.28f));
+            RoundedRect.fill(g, x, y, w, h, 5.0f, theme.softEdge());
         } else {
-            g.fill(x, y, x + w, y + h, WhiteRoundedUi.withAlpha(theme.cell(), 0.55f));
+            g.fill(x, y, x + w, y + h, theme.control());
         }
     }
 
@@ -165,12 +156,12 @@ final class ModelInfoSection extends OptionRow<Object> {
     }
 
     private boolean visible(int y, int h) {
-        int top = getY() + y;
+        int top = getY() + PADDING + y;
         return top < owner.rowAreaBottom && top + h > owner.rowAreaTop;
     }
 
     private void drawButton(GuiGraphicsExtractor g, Font font, Button button, boolean hover, int accent) {
-        int x = getX() + button.x(), y = getY() + button.y(), w = button.width();
+        int x = getX() + PADDING + button.x(), y = getY() + PADDING + button.y(), w = button.width();
         Action action = button.action();
         boolean toggle = action.kind() == Kind.EXPAND || action.kind() == Kind.COLLAPSE;
         boolean justCopied = !toggle && button == copied && Util.getMillis() < copiedUntil;
@@ -186,10 +177,10 @@ final class ModelInfoSection extends OptionRow<Object> {
                 fill = theme.isRounded() ? WhiteRoundedUi.withAlpha(theme.control(), 0.50f) : theme.control();
             }
             if (theme.isRounded()) {
-                RoundedRect.fill(g, x, y, w, BUTTON_HEIGHT, 2.5f, fill);
+                RoundedRect.pill(g, x, y, w, BUTTON_HEIGHT, fill);
                 if (hover || justCopied) {
                     int border = justCopied ? successColor() : WhiteRoundedUi.withAlpha(accent, 0.65f);
-                    RoundedRect.outline(g, x, y, w, BUTTON_HEIGHT, 2.5f, 0.8f, border);
+                    RoundedRect.pillOutline(g, x, y, w, BUTTON_HEIGHT, 0.8f, border);
                 }
             } else {
                 g.fill(x, y, x + w, y + BUTTON_HEIGHT, fill);
@@ -199,14 +190,14 @@ final class ModelInfoSection extends OptionRow<Object> {
             }
         }
         int textY = y + (BUTTON_HEIGHT - 9) / 2 + 1;
-        g.text(font, button.label(), x + 5, textY, color, false);
-        int glyphX = x + w - 10;
-        int glyphY = y + (BUTTON_HEIGHT - 6) / 2;
-        if (justCopied) {
-            drawCheckmark(g, glyphX, glyphY, color);
-        } else {
-            glyph(g, action.kind(), glyphX, glyphY, color);
-        }
+        g.text(font, button.label(), x + 5, textY, color, !theme.isRounded());
+        UiIcon icon = justCopied ? UiIcon.CHECK : switch (action.kind()) {
+            case OPEN -> UiIcon.OPEN;
+            case COPY -> UiIcon.COPY;
+            case EXPAND -> UiIcon.CHEVRON_DOWN;
+            case COLLAPSE -> UiIcon.CHEVRON_UP;
+        };
+        icon.draw(g, x + w - 12, y + (BUTTON_HEIGHT - 10) / 2, 10, color);
         if (hover && toggle && !button.label().equals(action.label())) {
             g.setTooltipForNextFrame(font, Component.literal(action.label()), g.mouseX(), g.mouseY());
         } else if (hover && !toggle) {
@@ -217,40 +208,10 @@ final class ModelInfoSection extends OptionRow<Object> {
         }
     }
 
-    private static void drawCheckmark(GuiGraphicsExtractor g, int x, int y, int color) {
-        g.fill(x, y + 3, x + 1, y + 4, color);
-        g.fill(x + 1, y + 4, x + 2, y + 5, color);
-        g.fill(x + 2, y + 5, x + 3, y + 6, color);
-        g.fill(x + 3, y + 3, x + 4, y + 5, color);
-        g.fill(x + 4, y + 2, x + 5, y + 3, color);
-        g.fill(x + 5, y + 1, x + 6, y + 2, color);
-    }
-
-    private static void glyph(GuiGraphicsExtractor g, Kind kind, int x, int y, int color) {
-        switch (kind) {
-            case OPEN -> {
-                g.fill(x + 1, y, x + 5, y + 1, color);
-                g.fill(x + 4, y + 1, x + 5, y + 4, color);
-                for (int i = 1; i <= 4; i++) g.fill(x + 4 - i, y + i, x + 5 - i, y + i + 1, color);
-            }
-            case COPY -> {
-                g.outline(x, y + 2, 4, 4, color);
-                g.fill(x + 2, y, x + 6, y + 1, color);
-                g.fill(x + 5, y + 1, x + 6, y + 4, color);
-            }
-            case EXPAND, COLLAPSE -> {
-                for (int i = 0; i < 5; i++) {
-                    int dy = kind == Kind.EXPAND ? 3 - Math.abs(i - 2) : 1 + Math.abs(i - 2);
-                    g.fill(x + i, y + dy, x + i + 1, y + dy + 2, color);
-                }
-            }
-        }
-    }
-
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         if (layout == null) return;
-        Button button = layout.buttonAt(event.x() - getX(), event.y() - getY());
+        Button button = layout.buttonAt(event.x() - getX() - PADDING, event.y() - getY() - PADDING);
         if (button == null) return;
         Action action = button.action();
         switch (action.kind()) {

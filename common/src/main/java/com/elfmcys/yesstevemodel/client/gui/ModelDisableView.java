@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
@@ -27,7 +28,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
 import com.mojang.blaze3d.platform.InputConstants;
 import org.lwjgl.sdl.SDLScancode;
@@ -36,9 +36,7 @@ import java.util.*;
 
 /** A mode of PlayerModelScreen, sharing its lifetime and navigation, never a separate Screen. */
 final class ModelDisableView implements AutoCloseable {
-    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
-    private static final int[][] ACTION_ICONS = {{96, 0}, {112, 0}, {128, 0}, {0, 32}};
-    private static final int[] CHECK_ICON = {192, 0};
+    private static final UiIcon[] ACTION_ICONS = {UiIcon.SELECT_ALL, UiIcon.CLEAR, UiIcon.REFRESH, UiIcon.BACK};
     private static final Component WATERMARK_BRAND = Component.literal("YSME");
     private static final int WATERMARK_ROW_STEP = 16;
     private static final long WATERMARK_PERIOD_MS = 24_000;
@@ -150,13 +148,13 @@ final class ModelDisableView implements AutoCloseable {
             final int icon = i;
             var region = style.rect(regions[i]);
             ActionButton button = new ActionButton(frame.x(region.x()), frame.y(region.y()), frame.size(region.width()), frame.size(region.height()), text(actions[i]), callbacks[i]);
-            button.icon = icon;
+            button.icon = ACTION_ICONS[icon];
             if (icon == 0) button.active = selection.filtered().stream().anyMatch(model -> !model.disabled() && !model.protectedModel());
             if (icon == 1) button.active = !selection.selected.isEmpty();
             add(button);
         }
         AbstractWidget disabledOnly = WhiteRoundedUi.createCheckbox(font, cardGrid.x(), Math.max(2, layout.region("browser").top() - 18), cardGrid.width(),
-                text("show_disabled_only"), selection.showDisabledOnly, true, checked -> {
+                text("show_disabled_only"), selection.showDisabledOnly, false, checked -> {
                     selection.showDisabledOnly = checked;
                     selection.page = 0;
                     rebuild();
@@ -224,8 +222,7 @@ final class ModelDisableView implements AutoCloseable {
             if (!(widget instanceof ModelCard) && !treeWidgets.contains(widget)) widget.extractRenderState(g);
         }
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            var r = style.rect("search");
-            g.text(font, text("search"), frame.x(r.x() + (WhiteRoundedUi.active() ? 6 : 4)), frame.y(r.y() + 4), style.color("muted"), false);
+            WhiteRoundedUi.drawSearchHint(g, font, search, text("search"), style.color("muted"));
         }
         String pageStr = (selection.page + 1) + "/" + selection.pages(pageSize);
         var pageNumber = style.rect("pageNumber");
@@ -367,7 +364,7 @@ final class ModelDisableView implements AutoCloseable {
 
     private class ActionButton extends Button {
         boolean selected, danger;
-        int icon = -1;
+        UiIcon icon;
         private final UiMotion hover = new UiMotion(0);
         ActionButton(int x, int y, int width, int height, Component label, Runnable action) {
             super(x, y, width, height, label, button -> action.run(), DEFAULT_NARRATION);
@@ -399,13 +396,11 @@ final class ModelDisableView implements AutoCloseable {
             }
             RoundedRect.fill(g, getX(), getY(), getWidth(), getHeight(), radius, fill);
             RoundedRect.outline(g, getX(), getY(), getWidth(), getHeight(), radius, 1.0F, border);
-            if (icon >= 0) {
-                int[] uv = ACTION_ICONS[icon];
+            if (icon != null) {
                 int tint = !active ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED)
                         : !danger && !selected ? (isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY))
                         : WhiteRoundedUi.ON_PRIMARY;
-                g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2,
-                        uv[0], uv[1], 16, 16, 16, 16, 256, 256, tint);
+                icon.draw(g, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2, 16, tint);
             } else {
                 String label = font.plainSubstrByWidth(danger && getWidth() < 44 ? text("disable_short").getString() : getMessage().getString(), Math.max(1, getWidth() - 6));
                 g.text(font, label, getX() + (getWidth() - font.width(label)) / 2, getY() + (getHeight() - 8) / 2, ink, false);
@@ -416,10 +411,8 @@ final class ModelDisableView implements AutoCloseable {
             int color = blend(base, style.color(danger ? "danger" : "hover"), (float) hover.value(Util.getMillis()));
             g.fill(getX(), getY(), getRight(), getBottom(), color);
             if (isHighlighted()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color(danger ? "dangerFocus" : "focus"));
-            if (icon >= 0) {
-                int[] uv = ACTION_ICONS[icon];
-                g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, getX() + (getWidth() - 16) / 2,
-                        getY() + (getHeight() - 16) / 2, uv[0], uv[1], 16, 16, 16, 16, 256, 256);
+            if (icon != null) {
+                icon.draw(g, getX() + (getWidth() - 16) / 2, getY() + (getHeight() - 16) / 2, 16, style.color(active ? "text" : "disabled"));
             } else g.centeredText(font, font.plainSubstrByWidth(danger && getWidth() < 44 ? text("disable_short").getString() : getMessage().getString(), Math.max(1, getWidth() - 4)), getX() + getWidth() / 2,
                     getY() + (getHeight() - 8) / 2, style.color(active ? "text" : "disabled"));
         }
@@ -692,7 +685,7 @@ final class ModelDisableView implements AutoCloseable {
                 } else {
                     g.fill(bx, by, bx + size, by + size, style.color(checked ? "selected" : "card"));
                     outline(g, bx, by, size, size, style.color("muted"));
-                    if (checked) g.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, bx, by, CHECK_ICON[0], CHECK_ICON[1], size, size, 16, 16, 256, 256);
+                    if (checked) UiIcon.CHECK.draw(g, bx, by, size, style.color("text"));
                 }
             }
             if (checked || isHighlighted()) {

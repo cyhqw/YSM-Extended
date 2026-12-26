@@ -1,29 +1,24 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button.OnPress;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 
 public class IconButton extends FlatColorButton {
-    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
-    private final int iconU;
-    private final int iconV;
+    private final UiIcon icon;
     private final Component inlineLabel;
 
-    public IconButton(int x, int y, int width, int height, int iconU, int iconV, OnPress onPress) {
-        this(x, y, width, height, iconU, iconV, Component.empty(), onPress);
+    public IconButton(int x, int y, int width, int height, UiIcon icon, OnPress onPress) {
+        this(x, y, width, height, icon, Component.empty(), onPress);
     }
 
-    public IconButton(int x, int y, int width, int height, int iconU, int iconV, Component inlineLabel, OnPress onPress) {
+    public IconButton(int x, int y, int width, int height, UiIcon icon, Component inlineLabel, OnPress onPress) {
         super(x, y, width, height, Component.empty(), onPress);
-        this.iconU = iconU;
-        this.iconV = iconV;
+        this.icon = icon;
         this.inlineLabel = inlineLabel == null ? Component.empty() : inlineLabel;
     }
 
@@ -47,25 +42,12 @@ public class IconButton extends FlatColorButton {
         int totalWidth = 16 + gap + textWidth;
         int drawX = getX() + (width - totalWidth) / 2;
         int drawY = getY() + (height - 16) / 2;
-        if (!WhiteRoundedUi.active()) {
-            guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, drawX, drawY, iconU, iconV, 16, 16, 16, 16, 256, 256);
-            if (hasLabel && !fitted.isEmpty()) {
-                guiGraphics.text(font, fitted, drawX + 16 + gap, getY() + (height - 8) / 2, active ? 0xFFF3EFE0 : 0xFF888888, true);
-            }
-            return;
-        }
-        int tint;
-        if (!active) {
-            tint = WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
-        } else if (isSelected()) {
-            tint = WhiteRoundedUi.ON_PRIMARY;
-        } else if (isHighlighted()) {
-            tint = WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY);
-        } else {
-            tint = WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY);
-        }
-        guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, drawX, drawY, iconU, iconV, 16, 16, 16, 16, 256, 256, tint);
+        icon.draw(guiGraphics, drawX, drawY, 16, iconTint());
         if (hasLabel && !fitted.isEmpty()) {
+            if (!WhiteRoundedUi.active()) {
+                guiGraphics.text(font, fitted, drawX + 16 + gap, getY() + (height - 8) / 2, active ? 0xFFF3EFE0 : 0xFF888888, true);
+                return;
+            }
             int ink = !active ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED)
                     : isSelected() ? WhiteRoundedUi.ON_PRIMARY
                     : isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)

@@ -23,7 +23,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
@@ -57,39 +56,18 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected int computeRowAreaRight() {
-        int tabWidth = compactTabs ? 0 : 116;
-        int gap = 10;
-        return panelLeft + tabWidth + gap + settingsWidth();
-    }
-
-    private int settingsWidth() {
-        int tabWidth = compactTabs ? 0 : 116;
-        int available = panelRight - panelLeft - tabWidth - 10;
-        return Math.min(900, Math.max(1, (int) (available * (compactTabs ? 0.64f : 0.62f))));
-    }
-
-    private int previewWidth() {
-        int tabWidth = compactTabs ? 0 : 116;
-        return Math.max(1, panelRight - panelLeft - tabWidth - 10 - settingsWidth());
+        int available = panelRight - rowAreaLeft - panelGap();
+        return rowAreaLeft + Math.clamp((int) (available * (compactTabs ? 0.64f : 0.62f)), 1, 900);
     }
 
     @Override
     protected void init() {
         super.init();
-        removeWidget(applyBtn);
-        removeWidget(undoBtn);
-        removeWidget(cancelBtn);
-        applyBtn.setVisible(false);
-        undoBtn.setVisible(false);
-        cancelBtn.setVisible(false);
-        applyBtn.active = false;
-        undoBtn.active = false;
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
-        saveBtn.setX(panelRight - saveBtn.getWidth());
-        previewLeft = panelRight - previewWidth();
+        useDoneButton();
+        previewLeft = rowAreaRight + panelGap();
         previewTop = rowAreaTop;
         previewRight = panelRight;
-        previewBottom = panelBottom - 34;
+        previewBottom = rowAreaBottom;
         if (initialGroupId != null) {
             for (OptionGroup g : groups) {
                 if (g instanceof IdentifiedGroup ig && initialGroupId.equals(ig.id)) {
@@ -151,30 +129,8 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        if (theme.isRounded()) {
-            WhiteRoundedUi.drawCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop, 8.0f, 0, theme.cell(), theme.softEdge());
-        } else {
-            g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
-        }
+        theme.drawPanelCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
-    }
-
-    @Override
-    protected void renderDescription(GuiGraphicsExtractor g, int descY) {
-        if (hoveredRow == null || hoveredRow.getOption() == null) return;
-        int descLeft = rowAreaLeft;
-        int descRight = rowAreaRight;
-        if (theme.isRounded()) {
-            WhiteRoundedUi.drawCard(g, descLeft, descY, descRight - descLeft, 28, 6.0f, 0, theme.cell(), theme.softEdge());
-        } else {
-            g.fill(descLeft, descY, descRight, descY + 28, theme.cell());
-        }
-        Option<?> option = hoveredRow.getOption();
-        g.text(this.font, option.getLabel(), descLeft + 6, descY + 4, theme.ink(), false);
-        List<FormattedCharSequence> lines = this.font.split(option.getDescription(), descRight - descLeft - 12);
-        if (!lines.isEmpty()) {
-            g.text(this.font, lines.get(0), descLeft + 6, descY + 16, theme.muted(), false);
-        }
     }
 
     private void renderPreview(GuiGraphicsExtractor g, float partialTick) {

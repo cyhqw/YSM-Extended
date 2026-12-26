@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
@@ -15,6 +16,7 @@ import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.ModernModelInfoScreen;
 import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
@@ -43,7 +45,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     private final List<AbstractWidget> sharedWidgets = new ArrayList<>();
     private final List<AbstractWidget> stageWidgets = new ArrayList<>();
     private GalleryStyle galleryStyle;
-    private GeneralConfig.UiStyle appliedUiStyle;
+    private DefaultUiTheme appliedTheme;
     private GalleryStyle.Layout layout;
     private UiMotion modeMotion = new UiMotion(0);
     private boolean disableMode;
@@ -159,10 +161,10 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     @Override
     public void init() {
         clearWidgets();
-        GeneralConfig.UiStyle currentStyle = GeneralConfig.uiStyle();
-        if (galleryStyle == null || appliedUiStyle != currentStyle) {
+        DefaultUiTheme currentTheme = DefaultUiTheme.configured();
+        if (galleryStyle == null || !currentTheme.equals(appliedTheme)) {
             galleryStyle = GalleryStyle.load();
-            appliedUiStyle = currentStyle;
+            appliedTheme = currentTheme;
             if (disableView != null) disableView.setStyle(galleryStyle);
         }
         layout = galleryStyle.layout(width, height);
@@ -193,7 +195,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         sharedWidgets.clear();
         stageWidgets.clear();
         if (!disableMode) {
-            IconButton infoBtn = new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), 80, 16, button -> {
+            IconButton infoBtn = new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), UiIcon.INFO, button -> {
                 if (Minecraft.getInstance().player != null) {
                     PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
                         ModelAssembly modelAssembly = cap.getModelAssembly();
@@ -205,7 +207,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             });
             infoBtn.setTooltipText("gui.yes_steve_model.model.info");
             addStageWidget(infoBtn);
-            IconButton textureBtn = new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), 32, 16,
+            IconButton textureBtn = new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), UiIcon.PALETTE,
                     Component.translatable("gui.yes_steve_model.model.texture"), button -> {
                 if (Minecraft.getInstance().player != null) {
                     PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
@@ -240,6 +242,11 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         modeMotion = new UiMotion(0);
         selection.close();
         super.removed();
+    }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor graphics) {
+        extractBlurredBackground(graphics);
     }
 
     @Override

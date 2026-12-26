@@ -1,8 +1,10 @@
 package com.elfmcys.yesstevemodel.client.wheel;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.event.AnimationLockEvent;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -58,8 +60,10 @@ final class WheelScreen extends Screen {
         int left = layout.x() - layout.radius(), span = layout.radius() * 2;
         int footer = layout.y() + layout.radius() + 3, header = layout.y() - layout.radius() - 30;
         if (WheelLayout.pages(count()) > 1) {
-            button(left, header, 20, Component.literal("‹"), () -> turn(-1)).active = page > 0;
-            button(left + span - 20, header, 20, Component.literal("›"), () -> turn(1)).active = page + 1 < WheelLayout.pages(count());
+            addRenderableWidget(ExpressionWheelSkin.button(left, header, 20, Component.translatable("gui.yes_steve_model.pre_page"),
+                    () -> turn(-1), false, UiIcon.CHEVRON_LEFT)).active = page > 0;
+            addRenderableWidget(ExpressionWheelSkin.button(left + span - 20, header, 20, Component.translatable("gui.yes_steve_model.next_page"),
+                    () -> turn(1), false, UiIcon.CHEVRON_RIGHT)).active = page + 1 < WheelLayout.pages(count());
         }
         int half = (span - 3) / 2;
         if (!back.isEmpty()) button(left, footer, half, Component.translatable("gui.yes_steve_model.model.return"), this::previous);
@@ -110,15 +114,16 @@ final class WheelScreen extends Screen {
         float radius = layout.radius() * (1 - .10f * (1 - progress) * (1 - progress));
         double heading = panel != null || gearFocus >= 0 ? (selected + .5) * WheelLayout.ANGLE : Math.atan2(mouseY - centerY, mouseX - centerX);
         boolean focus = panel == null && (layout.inHub(mouseX, mouseY) || !quick && lock.isFocused() && minecraft.getLastInputType().isKeyboard());
-        boolean whiteRounded = ExpressionWheelSkin.isWhiteRounded();
-        ExpressionWheelSkin.hub(graphics, layout, quick ? CANCEL : lock.getMessage(), heading, selected >= 0 && enabled[selected], focus, opacity);
+        var theme = DefaultUiTheme.configured();
+        boolean whiteRounded = theme.isRounded();
+        ExpressionWheelSkin.hub(graphics, layout, theme, quick ? CANCEL : lock.getMessage(), heading, selected >= 0 && enabled[selected], focus, opacity);
         for (int slot = 0; slot < 8; slot++) {
             float start = (float)(slot * WheelLayout.ANGLE + .016), end = (float)((slot + 1) * WheelLayout.ANGLE - .016);
             boolean active = slot == selected && enabled[slot];
             int index = page * 8 + slot;
             boolean gear = !quick && index < count() && catalog.entries(category).get(index).group() != null;
             boolean gearSelected = active && (gearFocus >= 0 || layout.inner(mouseX, mouseY));
-            ExpressionWheelSkin.sector(graphics, layout, radius, start, end, enabled[slot], active, gear, gearSelected, opacity);
+            ExpressionWheelSkin.sector(graphics, layout, theme, radius, start, end, enabled[slot], active, gear, gearSelected, opacity);
             double angle = (slot + .5) * WheelLayout.ANGLE;
             int labelX = centerX + (int)(Math.cos(angle) * radius * .74), labelY = centerY + (int)(Math.sin(angle) * radius * .74);
             var lines = sectorLabels[slot].lines();
@@ -127,16 +132,18 @@ final class WheelScreen extends Screen {
                 lineY += 7;
                 ExpressionWheelSkin.slotIcon(graphics, labelX, lineY - 9, quick ? null : catalog.entries(category).get(index), quick && !slots.get(index).steps().isEmpty(), slot, opacity);
             }
-            int labelColor = enabled[slot] ? ExpressionWheelSkin.ink() : ExpressionWheelSkin.muted();
+            int labelColor = enabled[slot] ? theme.ink() : theme.muted();
             if (whiteRounded && active) labelColor = WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER);
             for (var line : lines) {
                 graphics.text(font, line, labelX - font.width(line) / 2, lineY, ClassicActionConfigPanel.fade(labelColor, opacity), !whiteRounded);
                 lineY += font.lineHeight;
             }
             if (gear) {
-                int gearInk = whiteRounded && !gearSelected ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFFFFFFFF;
-                graphics.text(font, "⚙", centerX + (int)(Math.cos(angle) * radius * .39) - font.width("⚙") / 2, centerY + (int)(Math.sin(angle) * radius * .39) - 4,
-                        ClassicActionConfigPanel.fade(gearInk, opacity), !whiteRounded);
+                int gearInk = gearSelected ? theme.onPrimary() : theme.muted();
+                int gearSize = Math.clamp((int) (radius * .18), 6, 12);
+                int gearX = centerX + (int)(Math.cos(angle) * radius * .39) - gearSize / 2;
+                int gearY = centerY + (int)(Math.sin(angle) * radius * .39) - gearSize / 2;
+                UiIcon.SETTINGS.draw(graphics, gearX, gearY, gearSize, ClassicActionConfigPanel.fade(gearInk, opacity));
             }
         }
         String pageLabel = (page + 1) + " / " + WheelLayout.pages(count());
@@ -144,7 +151,7 @@ final class WheelScreen extends Screen {
         if (WheelLayout.pages(count()) > 1) {
             if (whiteRounded) {
                 int pw = font.width(pageLabel) + 12;
-                RoundedRect.pill(graphics, centerX - pw / 2.0F, top - 29, pw, 12.0F, ClassicActionConfigPanel.fade(WhiteRoundedUi.card(), opacity));
+                RoundedRect.pill(graphics, centerX - pw / 2.0F, top - 29, pw, 12.0F, ClassicActionConfigPanel.fade(theme.cell(), opacity));
                 graphics.text(font, pageLabel, centerX - font.width(pageLabel) / 2, top - 27, ClassicActionConfigPanel.fade(ExpressionWheelSkin.accent(), opacity), false);
             } else {
                 graphics.centeredText(font, pageLabel, centerX, top - 26, ClassicActionConfigPanel.fade(ExpressionWheelSkin.accent(), opacity));
@@ -155,12 +162,12 @@ final class WheelScreen extends Screen {
         int half = Math.min(layout.radius() + 3, font.width(label) / 2 + 8);
         if (whiteRounded) {
             WhiteRoundedUi.drawCard(graphics, centerX - half, top - 16, half * 2, 14, 7.0F, 1,
-                    ClassicActionConfigPanel.fade(WhiteRoundedUi.card(), opacity),
+                    ClassicActionConfigPanel.fade(theme.cell(), opacity),
                     ClassicActionConfigPanel.fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), opacity));
             graphics.text(font, label, centerX - font.width(label) / 2, top - 13, ClassicActionConfigPanel.fade(WhiteRoundedUi.color(WhiteRoundedUi.INK), opacity), false);
         } else {
             ExpressionWheelSkin.outerPlate(graphics, centerX - half, top - 16, centerX + half, top - 2, ClassicActionConfigPanel.fade(ExpressionWheelSkin.surface(), opacity));
-            graphics.centeredText(font, label, centerX, top - 13, ClassicActionConfigPanel.fade(0xFFFFFFFF, opacity));
+            graphics.centeredText(font, label, centerX, top - 13, ClassicActionConfigPanel.fade(theme.ink(), opacity));
         }
         if (!quick && panel == null) {
             super.extractRenderState(graphics);

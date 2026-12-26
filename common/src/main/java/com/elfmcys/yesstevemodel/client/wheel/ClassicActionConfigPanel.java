@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.wheel;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelSettings;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
@@ -54,8 +55,8 @@ final class ClassicActionConfigPanel {
         this.owner = owner; this.group = group; sourceSlot = slot;
         title = owner.panelTitle(group, slot);
         back = button(WheelScreen.text("back"), this::close);
-        up = button(Component.literal("↑"), () -> scroll(-1));
-        down = button(Component.literal("↓"), () -> scroll(1));
+        up = ExpressionWheelSkin.button(0, 0, 18, WheelScreen.text("scroll_up"), () -> scroll(-1), false, UiIcon.UP);
+        down = ExpressionWheelSkin.button(0, 0, 18, WheelScreen.text("scroll_down"), () -> scroll(1), false, UiIcon.DOWN);
         up.setTooltip(Tooltip.create(WheelScreen.text("scroll_up"))); down.setTooltip(Tooltip.create(WheelScreen.text("scroll_down")));
         var forms = owner.catalog.properties.getExtraAnimationButtons().get(group).getConfigForms();
         for (int index = 0; index < forms.length; index++) {
@@ -244,8 +245,8 @@ final class ClassicActionConfigPanel {
                     WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE_CARD), WhiteRoundedUi.OUTLINE, progress);
             graphics.fill(left + 1, bodyTop - 1, right - 1, bodyTop, fade(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT), progress));
         } else {
-            ExpressionWheelSkin.outerPlate(graphics, left, top, right, bottom, fade(ExpressionWheelSkin.edge(), progress));
-            ExpressionWheelSkin.outerPlate(graphics, left + 1, top + 1, right - 1, bottom - 1, fade(ExpressionWheelSkin.surface(), progress));
+            graphics.fill(left, top, right, bottom, fade(ExpressionWheelSkin.surface(), progress));
+            graphics.outline(left, top, right - left, bottom - top, fade(ExpressionWheelSkin.edge(), progress));
             graphics.fill(left + 3, top + 1, right - 3, top + 2, fade(ExpressionWheelSkin.cell(), progress));
             graphics.fill(left + 1, top + 2, right - 1, bodyTop - 1, fade(ExpressionWheelSkin.cell(), progress));
         }

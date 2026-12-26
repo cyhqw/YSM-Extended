@@ -27,6 +27,11 @@ public class OptionGroup {
         return this;
     }
 
+    public OptionGroup addSection(OptionRow<?> firstRow) {
+        firstRow.startsSection = true;
+        return add(firstRow);
+    }
+
     public List<OptionRow<?>> getRows() {
         return Collections.unmodifiableList(rows);
     }

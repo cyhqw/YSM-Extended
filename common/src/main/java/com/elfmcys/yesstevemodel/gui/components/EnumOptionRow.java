@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
@@ -29,6 +30,7 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
 
     @Override
     protected int controlWidth() {
+        if (theme.isDefaultConfig()) return Math.clamp(width / 3, 94, 150);
         return Math.clamp(width / 2, 100, 220);
     }
 
@@ -44,26 +46,30 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
             int border = open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
             RoundedRect.fill(g, cx, cy, cw, ch, 4.0F, fill);
             RoundedRect.outline(g, cx, cy, cw, ch, 4.0F, open ? 1.3F : 1.0F, border);
-        } else {
+        } else if (!theme.isDefaultConfig()) {
             g.fill(cx, cy, cx + cw, cy + ch, hover || open ? theme.selected() : theme.surface());
             g.outline(cx, cy, cw, ch, theme.edge());
         }
 
         Component text = valueLabel.apply(option.get());
-        g.text(Minecraft.getInstance().font, text, cx + 6, cy + (ch - 8) / 2, theme.ink(), false);
-        int arrowX = cx + cw - 10;
-        int arrowY = cy + ch / 2 - 1;
+        var font = Minecraft.getInstance().font;
+        int arrowX = cx + cw - (theme.isDefaultConfig() ? 6 : 10);
         int arrowColor = theme.isRounded() && open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.muted();
-        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, arrowColor);
-        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, arrowColor);
-        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, arrowColor);
+        if (theme.isDefaultConfig()) {
+            int ink = open || isHovered() ? theme.accent() : theme.ink();
+            g.text(font, text, arrowX - 5 - font.width(text), cy + (ch - 8) / 2, ink, true);
+            arrowColor = theme.accent();
+        } else {
+            g.text(font, text, cx + 6, cy + (ch - 8) / 2, theme.ink(), false);
+        }
+        (open ? UiIcon.CHEVRON_UP : UiIcon.CHEVRON_DOWN).draw(g, arrowX - 2, cy + ch / 2 - 5, 10, arrowColor);
     }
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        if (!isMouseOverControl(mouseX, mouseY)) return;
+        if (!theme.isDefaultConfig() && !isMouseOverControl(mouseX, mouseY)) return;
         open = !open;
         if (open) {
             int cur = currentIndex();
@@ -99,6 +105,7 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
             WhiteRoundedUi.drawCard(g, listX, listY, cw, listH, 6.0F, 2, theme.popup(), theme.edge());
         } else {
             g.fill(listX, listY, listX + cw, listY + listH, theme.popup());
+            if (theme.isDefaultConfig()) g.outline(listX, listY, cw, listH, theme.accent());
         }
 
         int first = firstVisible(visible);
@@ -118,7 +125,8 @@ public class EnumOptionRow<E extends Enum<E>> extends OptionRow<E> {
                         selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink(), false);
             } else {
                 g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, theme.cell(selected, hover));
-                g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + 3, theme.ink(), false);
+                int ink = theme.isDefaultConfig() && selected ? theme.accent() : theme.ink();
+                g.text(Minecraft.getInstance().font, valueLabel.apply(values[idx]), listX + 6, itemY + 3, ink, theme.isDefaultConfig());
             }
         }
 

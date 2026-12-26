@@ -4,6 +4,7 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
@@ -38,17 +39,18 @@ public class PackIconButton extends Button {
     public void extractContents(GuiGraphicsExtractor guiGraphics) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
-        boolean whiteRounded = WhiteRoundedUi.active();
+        var theme = DefaultUiTheme.configured();
+        boolean whiteRounded = theme.isRounded();
         // Folder cards stay square even in the rounded UI theme.
         if (whiteRounded) {
             // Subtle top stack cue distinguishes model packs/folders from single models while keeping the same card geometry.
             RoundedRect.fill(guiGraphics, getX() + 6, getY() - 2, Math.max(1, width - 12), 3, 0.0F,
                     WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.7F));
             WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 0.0F, isHighlighted() ? 1 : 0,
-                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER),
+                    isHighlighted() ? theme.cell(false, true) : theme.toolbar(),
                     isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
         } else {
-            guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + height, 0xFF9B51E0, 0xFF9B51E0);
+            guiGraphics.fill(getX(), getY(), getRight(), getBottom(), theme.cell(false, isHighlighted()));
         }
 
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;

@@ -5,6 +5,7 @@ import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
+import com.elfmcys.yesstevemodel.client.gui.button.ModelButton;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
@@ -21,12 +22,14 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public final class TextureGrid extends OptionRow<Object> {
-    private static final int TEX_BTN_W = 54;
-    private static final int TEX_BTN_H = 102;
-    private static final int TEX_GAP = 4;
+    private static final int TEX_BTN_W = 52;
+    private static final int TEX_BTN_H = 90;
+    private static final int COLUMN_GAP = 5;
+    private static final int ROW_GAP = 6;
     private final ModernPlayerTextureScreen owner;
     private final List<String> textureNames;
     private final PlayerPreviewEntity[] holders;
+    private final WhiteRoundedUi.SelectionBar[] textureBars;
 
     public TextureGrid(ModernPlayerTextureScreen owner) {
         super(0, 0, 0, 0, null);
@@ -36,7 +39,9 @@ public final class TextureGrid extends OptionRow<Object> {
             this.textureNames.add(owner.textureMap.getKeyAt(i));
         }
         this.holders = new PlayerPreviewEntity[textureNames.size()];
+        this.textureBars = new WhiteRoundedUi.SelectionBar[textureNames.size()];
         for (int i = 0; i < holders.length; i++) {
+            textureBars[i] = new WhiteRoundedUi.SelectionBar();
             holders[i] = PlayerPreviewEntity.forCard();
             holders[i].resetModel();
             holders[i].getAnimationStateMachine().setCurrentAnimation("idle");
@@ -45,7 +50,7 @@ public final class TextureGrid extends OptionRow<Object> {
     }
 
     private int cols() {
-        return Math.max(1, (width + TEX_GAP) / (TEX_BTN_W + TEX_GAP));
+        return Math.max(1, (width + COLUMN_GAP) / (TEX_BTN_W + COLUMN_GAP));
     }
 
     private int rows() {
@@ -55,54 +60,50 @@ public final class TextureGrid extends OptionRow<Object> {
     @Override
     public void setWidth(int w) {
         super.setWidth(w);
-        height = rows() * (TEX_BTN_H + TEX_GAP) - TEX_GAP;
+        height = rows() * (TEX_BTN_H + ROW_GAP) - ROW_GAP;
     }
 
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
         int mouseX = g.mouseX();
         int mouseY = g.mouseY();
-        float partialTick = g.partialTicks();
+        String currentTexture = currentTextureName();
         int c = cols();
-        int slotW = TEX_BTN_W + TEX_GAP;
-        int slotH = TEX_BTN_H + TEX_GAP;
+        int slotW = TEX_BTN_W + COLUMN_GAP;
+        int slotH = TEX_BTN_H + ROW_GAP;
         for (int i = 0; i < textureNames.size(); i++) {
             int col = i % c;
             int row = i / c;
             int x = getX() + col * slotW;
             int y = getY() + row * slotH;
-            renderSlot(g, x, y, i, mouseX, mouseY, partialTick);
+            if (!owner.isTextureRowVisible(y, TEX_BTN_H)) continue;
+            boolean hover = isHovered() && mouseX >= x && mouseX < x + TEX_BTN_W && mouseY >= y && mouseY < y + TEX_BTN_H;
+            renderSlot(g, x, y, i, textureNames.get(i).equals(currentTexture), hover);
         }
     }
 
-    private void renderSlot(GuiGraphicsExtractor g, int x, int y, int idx, int mx, int my, float pt) {
+    private void renderSlot(GuiGraphicsExtractor g, int x, int y, int idx, boolean selected, boolean hover) {
         String name = textureNames.get(idx);
-        PlayerPreviewEntity holder = holders[idx];
-        String currentTex = currentTextureName();
-        boolean selected = name.equals(currentTex);
-        boolean hover = mx >= x && mx < x + TEX_BTN_W && my >= y && my < y + TEX_BTN_H;
-        if (!theme.isRounded() || selected || hover) {
+        if (theme.isRounded()) {
+            int border = selected || hover ? theme.accent() : theme.softEdge();
+            WhiteRoundedUi.drawCard(g, x, y, TEX_BTN_W, TEX_BTN_H, 0, selected || hover ? 1 : 0,
+                    theme.cell(false, hover), border);
+        } else {
             g.fill(x, y, x + TEX_BTN_W, y + TEX_BTN_H, theme.cell(selected, hover));
         }
 
-        renderHolderPreview(g, x, y, holder, pt);
+        renderHolderPreview(g, x, y, holders[idx]);
         g.nextStratum();
         Component label = Component.literal(ModelMetadataPresenter.getLocalizedModelString(owner.renderContext, "files.player.texture.%s".formatted(name), name));
-        int textY = y + TEX_BTN_H - 12;
         var font = Minecraft.getInstance().font;
-        if (theme.isRounded()) {
-            String text = WhiteRoundedUi.fitText(font, label.getString(), TEX_BTN_W - 4);
-            g.text(font, text, x + (TEX_BTN_W - font.width(text)) / 2, textY - 2, theme.ink(), false);
-            if (selected) g.fill(x, y + TEX_BTN_H - 2, x + TEX_BTN_W, y + TEX_BTN_H, theme.accent());
-            return;
+        ModelButton.drawDisplayName(g, font, label, x, y, TEX_BTN_W, TEX_BTN_H, theme.ink());
+        if (hover && font.width(label) > TEX_BTN_W - 6) {
+            g.setTooltipForNextFrame(font, label, g.mouseX(), g.mouseY());
         }
-        g.text(font, label, x + (TEX_BTN_W - font.width(label)) / 2, textY, theme.ink(), false);
-        if (selected || hover) {
-            int border = selected ? theme.accent() : theme.muted();
-            g.fill(x, y, x + TEX_BTN_W, y + 1, border);
-            g.fill(x, y + TEX_BTN_H - 1, x + TEX_BTN_W, y + TEX_BTN_H, border);
-            g.fill(x, y, x + 1, y + TEX_BTN_H, border);
-            g.fill(x + TEX_BTN_W - 1, y, x + TEX_BTN_W, y + TEX_BTN_H, border);
+        if (theme.isRounded()) {
+            textureBars[idx].drawHorizontal(g, x + 6, y + TEX_BTN_H, TEX_BTN_W - 12, selected, hover);
+        } else if (selected || hover) {
+            g.outline(x, y, TEX_BTN_W, TEX_BTN_H, selected ? theme.accent() : theme.muted());
         }
     }
 
@@ -112,10 +113,11 @@ public final class TextureGrid extends OptionRow<Object> {
         return PlayerCapability.get(mc.player).map(PlayerCapability::getCurrentTextureName).orElse(StringPool.EMPTY);
     }
 
-    private void renderHolderPreview(GuiGraphicsExtractor g, int x, int y, PlayerPreviewEntity holder, float pt) {
+    private void renderHolderPreview(GuiGraphicsExtractor g, int x, int y, PlayerPreviewEntity holder) {
         Minecraft mc = Minecraft.getInstance();
         g.enableScissor(x, y, x + TEX_BTN_W, y + TEX_BTN_H - 20);
-        ModelPreviewRenderer.renderLivingEntityPreview(g, x + TEX_BTN_W / 2.0f, y + TEX_BTN_H / 2.0f + 24.0f, 35.0f, mc.getDeltaTracker().getGameTimeDeltaPartialTick(true), holder, RendererManager.getPlayerRenderer(), false, true);
+        ModelPreviewRenderer.renderLivingEntityPreview(g, x + TEX_BTN_W / 2.0f, y + TEX_BTN_H - 25.0f, 30.0f,
+                mc.getDeltaTracker().getGameTimeDeltaPartialTick(true), holder, RendererManager.getPlayerRenderer(), false, true);
         g.disableScissor();
     }
 
@@ -128,8 +130,8 @@ public final class TextureGrid extends OptionRow<Object> {
         double mouseX = event.x();
         double mouseY = event.y();
         int c = cols();
-        int slotW = TEX_BTN_W + TEX_GAP;
-        int slotH = TEX_BTN_H + TEX_GAP;
+        int slotW = TEX_BTN_W + COLUMN_GAP;
+        int slotH = TEX_BTN_H + ROW_GAP;
         int col = (int) ((mouseX - getX()) / slotW);
         int row = (int) ((mouseY - getY()) / slotH);
         if (col < 0 || col >= c) return;

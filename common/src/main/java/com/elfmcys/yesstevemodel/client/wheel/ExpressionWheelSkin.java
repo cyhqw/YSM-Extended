@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.wheel;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.client.gui.button.AnimationSlider;
 import com.elfmcys.yesstevemodel.client.gui.button.ConfigCheckBox;
 import com.elfmcys.yesstevemodel.gpu.Pie;
@@ -29,11 +30,11 @@ final class ExpressionWheelSkin {
     }
 
     static int surface() {
-        return isWhiteRounded() ? WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE) : DefaultUiTheme.DARK.surface();
+        return DefaultUiTheme.configured().surface();
     }
 
     static int cell() {
-        return DefaultUiTheme.palette().cell();
+        return DefaultUiTheme.configured().cell();
     }
 
     static int edge() {
@@ -49,11 +50,7 @@ final class ExpressionWheelSkin {
     }
 
     static int muted() {
-        return DefaultUiTheme.palette().muted();
-    }
-
-    static int selected() {
-        return DefaultUiTheme.palette().selected();
+        return DefaultUiTheme.configured().muted();
     }
 
     static void outerPlate(GuiGraphicsExtractor graphics, int left, int top, int right, int bottom, int color) {
@@ -66,93 +63,88 @@ final class ExpressionWheelSkin {
         }
     }
 
-    static void hub(GuiGraphicsExtractor graphics, WheelLayout layout, Component label, double heading, boolean pointing, boolean focused, float opacity) {
+    static void hub(GuiGraphicsExtractor graphics, WheelLayout layout, DefaultUiTheme theme, Component label,
+                    double heading, boolean pointing, boolean focused, float opacity) {
         float hub = layout.hubRadius();
-        boolean whiteRounded = isWhiteRounded();
-        int fill = whiteRounded ? (focused ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : WhiteRoundedUi.card())
-                : (focused ? DefaultUiTheme.DARK.selected() : DefaultUiTheme.DARK.surface());
-        int rim = whiteRounded ? WhiteRoundedUi.color(focused ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.OUTLINE)
-                : (focused ? DefaultUiTheme.DARK.accent() : DefaultUiTheme.DARK.edge());
+        boolean whiteRounded = theme.isRounded();
+        int fill = focused ? theme.selected() : theme.surface();
+        int rim = focused ? theme.accent() : theme.edge();
         if (whiteRounded) Pie.draw(graphics, layout.x(), layout.y() + 1.5f, 0, hub + 2, 0, Pie.tau, fade(0x28000000, opacity), 2.5f);
         Pie.draw(graphics, layout.x(), layout.y(), 0, hub, 0, Pie.tau, fade(fill, opacity));
         Pie.draw(graphics, layout.x(), layout.y(), hub - 1.5f, hub, 0, Pie.tau, fade(rim, opacity));
-        if (pointing) Pie.draw(graphics, layout.x(), layout.y(), hub - 3, hub, (float)heading - .31f, (float)heading + .31f, fade(accent(), opacity));
+        if (pointing) Pie.draw(graphics, layout.x(), layout.y(), hub - 3, hub, (float)heading - .31f, (float)heading + .31f, fade(theme.accent(), opacity));
         var font = Minecraft.getInstance().font;
         float scale = Math.min(1, hub * 1.65f / Math.max(1, font.width(label)));
         graphics.pose().pushMatrix();
         graphics.pose().translate(layout.x(), layout.y()).scale(scale);
-        int textColor = whiteRounded ? WhiteRoundedUi.color(focused ? WhiteRoundedUi.ON_PRIMARY_CONTAINER : WhiteRoundedUi.INK) : DefaultUiTheme.DARK.ink();
+        int textColor = whiteRounded && focused ? WhiteRoundedUi.MODERN_ON_PRIMARY_CONTAINER : theme.ink();
         graphics.text(font, label, -font.width(label) / 2, -9 / 2, fade(textColor, opacity), !whiteRounded);
         graphics.pose().popMatrix();
     }
 
-    static void sector(GuiGraphicsExtractor graphics, WheelLayout layout, float radius, float start, float end,
+    static void sector(GuiGraphicsExtractor graphics, WheelLayout layout, DefaultUiTheme theme, float radius, float start, float end,
                        boolean enabled, boolean active, boolean gear, boolean gearSelected, float opacity) {
-        boolean whiteRounded = isWhiteRounded();
-        int fill, rim, gearFill;
-        if (whiteRounded) {
-            fill = active ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : WhiteRoundedUi.color(enabled ? 0xF5FFFFFF : 0xCCF1F3F4);
-            rim = active ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(enabled ? WhiteRoundedUi.OUTLINE : 0x99DADCE0);
-            gearFill = WhiteRoundedUi.color(gearSelected ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.SURFACE_CONTAINER_HIGH);
-        } else {
-            fill = active ? DefaultUiTheme.DARK.selected() : enabled ? 0xFF202020 : 0xB0181818;
-            rim = active ? DefaultUiTheme.DARK.accent() : enabled ? DefaultUiTheme.DARK.edge() : 0x805C5C5C;
-            gearFill = gearSelected ? 0xFF686868 : 0xFF393939;
+        int fill = active ? theme.selected() : enabled ? theme.cell() : theme.toolbar();
+        int rim = active ? theme.accent() : enabled ? theme.edge() : theme.softEdge();
+        float innerRadius = layout.hubRadius() + 1;
+        if (gear) {
+            float gearRadius = radius * .50f;
+            int gearFill = gearSelected ? (theme.primary() & 0xFFFFFF) | (theme.control() & 0xFF000000) : theme.control();
+            Pie.draw(graphics, layout.x(), layout.y(), innerRadius, gearRadius, start, end, fade(gearFill, opacity));
+            innerRadius = gearRadius;
         }
-
-        Pie.draw(graphics, layout.x(), layout.y(), layout.hubRadius() + 1, radius, start, end, fade(fill, opacity));
-        Pie.draw(graphics, layout.x(), layout.y(), radius - (active ? 3 : whiteRounded ? 1.3f : 1.5f), radius, start, end, fade(rim, opacity), .45f);
-        if (gear) Pie.draw(graphics, layout.x(), layout.y(), layout.hubRadius() + 1, radius * .50f, start, end, fade(gearFill, opacity));
+        Pie.draw(graphics, layout.x(), layout.y(), innerRadius, radius, start, end, fade(fill, opacity));
+        float rimWidth = active ? 3 : theme.isRounded() ? 1.3f : 1.5f;
+        Pie.draw(graphics, layout.x(), layout.y(), radius - rimWidth, radius, start, end, fade(rim, opacity), .45f);
     }
 
     static void faders(GuiGraphicsExtractor graphics, int centerX, int centerY, int color) {
-        graphics.fill(centerX - 5, centerY - 3, centerX + 5, centerY - 2, color);
-        graphics.fill(centerX - 2, centerY - 4, centerX, centerY - 1, color);
-        graphics.fill(centerX - 5, centerY + 2, centerX + 5, centerY + 3, color);
-        graphics.fill(centerX + 1, centerY + 1, centerX + 3, centerY + 4, color);
+        UiIcon.SLIDERS.draw(graphics, centerX - 6, centerY - 6, 12, color);
     }
 
     static void slotIcon(GuiGraphicsExtractor graphics, int centerX, int centerY, WheelCatalog.Entry entry, boolean preset, int slot, float opacity) {
         int ink = fade(accent(), opacity);
         if (preset || entry != null && entry.configOnly()) { faders(graphics, centerX, centerY, ink); return; }
         if (entry != null && entry.key().startsWith("#")) {
-            if (entry.key().equals("#return")) {
-                graphics.fill(centerX - 4, centerY, centerX + 5, centerY + 2, ink);
-                graphics.fill(centerX + 3, centerY - 4, centerX + 5, centerY, ink);
-                for (int step = 0; step < 3; step++) graphics.fill(centerX - 5 + step, centerY - step, centerX - 4 + step, centerY + 2 + step, ink);
-            } else {
-                graphics.fill(centerX - 5, centerY - 4, centerX - 1, centerY - 2, ink);
-                graphics.outline(centerX - 5, centerY - 2, 11, 7, ink);
-            }
+            UiIcon icon = entry.key().equals("#return") ? UiIcon.BACK : UiIcon.FOLDER;
+            icon.draw(graphics, centerX - 6, centerY - 6, 12, ink);
         } else if (entry == null) {
-            for (int step = 0; step < 5; step++) graphics.fill(centerX - 2 + step, centerY - 4 + step, centerX - 1 + step, centerY + 5 - step, ink);
-        } else if (isWhiteRounded()) {
-            RoundedRect.fill(graphics, centerX - 7, centerY - 6, 14.0F, 12.0F, 4.0F, fade(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER), opacity));
-            RoundedRect.outline(graphics, centerX - 7, centerY - 6, 14.0F, 12.0F, 4.0F, 0.9F, fade(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER), opacity));
-            var font = Minecraft.getInstance().font;
-            graphics.text(font, KEYS[slot], centerX - font.width(KEYS[slot]) / 2, centerY - 4, ink, false);
+            UiIcon.PLAY.draw(graphics, centerX - 5, centerY - 5, 10, ink);
         } else {
-            graphics.fill(centerX - 7, centerY - 6, centerX + 7, centerY + 6, fade(0xFF404040, opacity));
-            graphics.centeredText(Minecraft.getInstance().font, KEYS[slot], centerX, centerY - 4, ink);
+            var font = Minecraft.getInstance().font;
+            graphics.text(font, KEYS[slot], centerX - font.width(KEYS[slot]) / 2, centerY - 4, ink, !isWhiteRounded());
         }
     }
 
     static Button button(int left, int top, int width, Component label, Runnable action, boolean primary) {
+        return button(left, top, width, label, action, primary, null);
+    }
+
+    static Button button(int left, int top, int width, Component label, Runnable action, boolean primary, UiIcon icon) {
         return new Button(left, top, width, 16, label, ignored -> action.run(), Supplier::get) {
             @Override public void extractContents(GuiGraphicsExtractor graphics) {
                 if (isWhiteRounded()) {
-                    WhiteRoundedUi.drawPillButton(graphics, Minecraft.getInstance().font, getX(), getY(), getWidth(), getHeight(), getMessage(),
+                    WhiteRoundedUi.drawPillButton(graphics, Minecraft.getInstance().font, getX(), getY(), getWidth(), getHeight(), icon == null ? getMessage() : Component.empty(),
                             primary, active, isHighlighted(), isFocused(), alpha);
+                    if (icon != null) drawIcon(graphics, WhiteRoundedUi.color(active ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_DISABLED));
                     return;
                 }
 
                 boolean selected = active && isHighlighted();
-                var theme = DefaultUiTheme.DARK;
-                graphics.fill(getX(), getY(), getRight(), getBottom(), fade(selected || primary && active ? theme.accent() : active ? theme.edge() : theme.cell(), alpha));
-                graphics.fill(getX() + 1, getY() + 1, getRight() - 1, getBottom() - 1,
+                var theme = DefaultUiTheme.configured();
+                graphics.fill(getX(), getY(), getRight(), getBottom(),
                         fade(primary && active ? (selected ? theme.accent() : theme.ink()) : selected ? theme.selected() : theme.cell(), alpha));
+                graphics.outline(getX(), getY(), getWidth(), getHeight(), fade(selected || primary && active ? theme.accent() : active ? theme.edge() : theme.cell(), alpha));
+                if (icon != null) {
+                    drawIcon(graphics, active ? theme.ink() : theme.muted());
+                    return;
+                }
                 extractScrollingStringOverContents(graphics.textRendererForWidget(this, HoveredTextEffects.NONE),
                         getMessage().copy().withColor(!active ? theme.muted() : primary ? theme.surface() : theme.ink()), 2);
+            }
+
+            private void drawIcon(GuiGraphicsExtractor graphics, int color) {
+                icon.draw(graphics, getX() + (getWidth() - 12) / 2, getY() + 2, 12, fade(color, alpha));
             }
         };
     }
@@ -179,9 +171,9 @@ final class ExpressionWheelSkin {
                     return;
                 }
 
-                var theme = DefaultUiTheme.DARK;
+                var theme = DefaultUiTheme.configured();
                 int color = fade(!active ? theme.edge() : checked || isHighlighted() ? theme.accent() : theme.muted(), alpha);
-                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHighlighted() ? theme.selected() : checked ? 0xFF404040 : theme.cell(), alpha));
+                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHighlighted() ? theme.selected() : checked ? theme.control() : theme.cell(), alpha));
                 if (radio) {
                     graphics.outline(left + 3, top + 2, 8, 8, color);
                     if (checked) graphics.fill(left + 5, top + 4, left + 9, top + 8, color);
