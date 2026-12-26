@@ -44,8 +44,7 @@ public final class MaidClientRenderer extends GeoReplacedEntityRenderer<LivingEn
         var model = animatable.getCurrentModel();
         LivingEntity entity = animatable.getEntity();
         if (model == null) return;
-        heldItems.extractHand(model, entity, entity.getMainHandItem(), false, pose, output);
-        heldItems.extractHand(model, entity, entity.getOffhandItem(), true, pose, output);
+        heldItems.extractHands(animatable, model, pose, output);
         ItemStack head = entity.getItemBySlot(EquipmentSlot.HEAD);
         if (!HumanoidArmorLayer.shouldRender(head, EquipmentSlot.HEAD)) {
             headItems.extractHead(model, entity, head, pose, output);

@@ -409,6 +409,7 @@ final class ModelDisableView implements AutoCloseable {
         private void drawDefault(GuiGraphicsExtractor g) {
             int base = style.color(danger ? "danger" : selected ? "selected" : "button");
             int color = blend(base, style.color(danger ? "danger" : "hover"), (float) hover.value(Util.getMillis()));
+            color = (color & 0xFFFFFF) | (base & 0xFF000000);
             g.fill(getX(), getY(), getRight(), getBottom(), color);
             if (isHighlighted()) outline(g, getX(), getY(), getWidth(), getHeight(), style.color(danger ? "dangerFocus" : "focus"));
             if (icon != null) {

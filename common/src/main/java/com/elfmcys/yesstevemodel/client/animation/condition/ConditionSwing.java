@@ -41,7 +41,14 @@ public class ConditionSwing {
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
+    private final boolean preferSpear;
+
     public ConditionSwing(InteractionHand hand) {
+        this(hand, false);
+    }
+
+    public ConditionSwing(InteractionHand hand, boolean preferSpear) {
+        this.preferSpear = preferSpear;
         if (hand == InteractionHand.MAIN_HAND) {
             this.idPre = "swing$";
             this.tagPre = "swing#";
@@ -117,6 +124,12 @@ public class ConditionSwing {
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
         if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
+            if (this.preferSpear && innerName.endsWith(":lance")) {
+                String spearName = innerName.substring(0, innerName.length() - ":lance".length()) + ":spear";
+                if (this.innerTest.contains(spearName)) {
+                    return spearName;
+                }
+            }
             return innerName;
         }
         ItemUseAnimation anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();

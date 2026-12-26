@@ -21,7 +21,6 @@ public final class YsmLivingRenderState extends AvatarRenderState implements Ysm
     public boolean cancelled;
     public boolean disableCulling;
     public ModelSwitchEffectSnapshot switchEffect;
-    public float switchWhiteFlash;
 
     public YsmLivingRenderState(EntityRenderer<?, ?> renderer) {
         this.renderer = renderer;

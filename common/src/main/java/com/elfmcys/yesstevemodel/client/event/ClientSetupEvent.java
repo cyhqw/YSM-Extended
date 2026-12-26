@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.input.DebugAnimationKey;
 import com.elfmcys.yesstevemodel.client.input.ExtraAnimationKey;
 import com.elfmcys.yesstevemodel.client.input.ExtraPlayerRenderKey;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.mojang.blaze3d.systems.RenderSystem;
 import dev.architectury.event.events.client.ClientLifecycleEvent;
 import dev.architectury.registry.client.keymappings.KeyMappingRegistry;
@@ -23,7 +24,10 @@ public final class ClientSetupEvent {
         ClientLifecycleEvent.CLIENT_STOPPING.register(client -> ClientModelManager.clearRetainedModels());
         AnimationRegister.registerAnimationState();
         // Client setup runs after configuration is loaded, before the GPU installation at client started.
-        ClientLifecycleEvent.CLIENT_SETUP.register(client -> ClientModelManager.prewarmDefaultModel());
+        ClientLifecycleEvent.CLIENT_SETUP.register(client -> {
+            ModelFolders.copyInstanceModelsToGlobal();
+            ClientModelManager.prewarmDefaultModel();
+        });
         ClientLifecycleEvent.CLIENT_STARTED.register(client -> {
             checkRenderInitialization();
             com.elfmcys.yesstevemodel.compat.bettercombat.BetterCombatClientBridge.initialize();

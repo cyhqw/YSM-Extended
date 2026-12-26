@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.renderer.layer;
 
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
+import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.renderer.state.ItemLayerSnapshot;
 import com.elfmcys.yesstevemodel.client.renderer.state.LayerSnapshot;
 import com.elfmcys.yesstevemodel.client.renderer.state.YsmLivingRenderState;
@@ -12,6 +13,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -28,11 +30,21 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
     @Override
     public void extract(CustomPlayerEntity animatable, YsmLivingRenderState state, PoseStack pose,
                         float partialTick, List<LayerSnapshot> output) {
-        LivingEntity entity = animatable.getEntity();
         AnimatedGeoModel model = animatable.getCurrentModel();
         if (model == null) return;
-        extractHand(model, entity, entity.getMainHandItem(), false, pose, output);
-        extractHand(model, entity, entity.getOffhandItem(), true, pose, output);
+        extractHands(animatable, model, pose, output);
+    }
+
+    public void extractHands(LivingAnimatable<?> animatable, AnimatedGeoModel model,
+                             PoseStack pose, List<LayerSnapshot> output) {
+        LivingEntity entity = animatable.getEntity();
+        // The default charge scales the hand locator back up. Skip all locators for the replaced item.
+        if (!animatable.usesCustomSpearForCharge(InteractionHand.MAIN_HAND)) {
+            extractHand(model, entity, entity.getMainHandItem(), false, pose, output);
+        }
+        if (!animatable.usesCustomSpearForCharge(InteractionHand.OFF_HAND)) {
+            extractHand(model, entity, entity.getOffhandItem(), true, pose, output);
+        }
     }
 
     public void extractHand(AnimatedGeoModel model, LivingEntity entity, ItemStack stack, boolean left,

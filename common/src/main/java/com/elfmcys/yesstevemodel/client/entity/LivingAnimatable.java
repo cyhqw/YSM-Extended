@@ -14,6 +14,7 @@ import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
 import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
@@ -22,6 +23,7 @@ import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.booleans.BooleanList;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -174,6 +176,21 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
         return getModelAssembly().getAnimationBundle().getConditionManager();
     }
 
+    /** The inherited charge supplies the arm pose, while the hold clip supplies the weapon. */
+    public boolean usesCustomSpearForCharge(InteractionHand hand) {
+        LivingEntity entity = getEntity();
+        if (!entity.isUsingItem() || entity.getUsedItemHand() != hand) return false;
+        boolean main = hand == InteractionHand.MAIN_HAND;
+        ConditionManager conditions = getModelConfig();
+        var hold = main ? conditions.getHoldMainhand() : conditions.getHoldOffhand();
+        if (!hold.usesCustomSpear(entity, hand)) return false;
+        var use = main ? conditions.getUseMainhand() : conditions.getUseOffhand();
+        String name = use.doTest(entity, hand);
+        if (!name.equals(main ? "use_mainhand:lance" : "use_offhand:lance")) return false;
+        Animation charge = getAnimation(name);
+        return charge != null && charge.isFromPrimaryAssembly;
+    }
+
     private void updateCurrentTexture() {
         // Texture selection can change again while an earlier selection is still uploading.
         if (getModelAssembly() != null && getRenderShape() instanceof LivingAnimatable<?>.TexturedModelWrapper wrapper
@@ -200,6 +217,31 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
     @Nullable
     public Animation getAnimation(String str) {
         return getModelAssembly().getAnimationBundle().getMainAnimations().get(str);
+    }
+
+    @Override
+    public List<BoneAnimation> getAnimationBones(Animation animation) {
+        if (!animation.isFromPrimaryAssembly) return animation.boneAnimations;
+        InteractionHand hand = switch (animation.animationName) {
+            case "use_mainhand:lance" -> InteractionHand.MAIN_HAND;
+            case "use_offhand:lance" -> InteractionHand.OFF_HAND;
+            default -> null;
+        };
+        if (hand == null) return animation.boneAnimations;
+
+        var bundle = getModelAssembly().getAnimationBundle();
+        BoneAnimation head = bundle.getLanceHeadCorrection();
+        boolean customWeapon = usesCustomSpearForCharge(hand);
+        if (head == null && !customWeapon) return animation.boneAnimations;
+
+        var tracks = new ArrayList<>(animation.boneAnimations);
+        if (head != null) tracks.add(head);
+        if (customWeapon) {
+            // Keep the hold layer in control of visibility through the first frame after release.
+            String locator = hand == InteractionHand.MAIN_HAND ? "RightHandLocator" : "LeftHandLocator";
+            tracks.removeIf(bone -> locator.equals(bone.boneName));
+        }
+        return tracks;
     }
 
     @Override

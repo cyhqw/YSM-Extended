@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
@@ -183,7 +184,7 @@ public final class GalleryThumbnails implements AutoCloseable {
     private static Path previewPath(String id) {
         try {
             byte[] hash = MessageDigest.getInstance("SHA-256").digest(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return Minecraft.getInstance().gameDirectory.toPath().resolve("config/yes_steve_model/disabled_previews")
+            return ModelFolders.CACHE.resolve("disabled_previews")
                     .resolve(HexFormat.of().formatHex(hash) + ".png");
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException("SHA-256 is unavailable", error);

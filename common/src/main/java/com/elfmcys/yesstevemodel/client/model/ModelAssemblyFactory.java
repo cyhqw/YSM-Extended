@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.gui.metadata.ModelDisplayAssets;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.file.AnimationControllerFile;
@@ -70,12 +71,14 @@ public class ModelAssemblyFactory {
                 destination.put(clip.getKey(), animation);
             }
         }
+        boolean mainSpear = hidesHandLocator(mainAnimations.get("hold_mainhand:spear"), "RightHandLocator");
+        boolean offSpear = hidesHandLocator(mainAnimations.get("hold_offhand:spear"), "LeftHandLocator");
         if (!isPrimary) {
             var primary = primaryAssembly.getAnimationBundle();
             primary.getMainAnimations().forEach(mainAnimations::putIfAbsent);
             primary.getArmAnimations().forEach(armAnimations::putIfAbsent);
         }
-        ConditionManager conditionManager = new ConditionManager();
+        ConditionManager conditionManager = new ConditionManager(mainSpear, offSpear);
         mainAnimations.keySet().forEach(conditionManager::addTest);
         ArmorConditions armorRegistry = new ArmorConditions();
         armAnimations.keySet().forEach(armorRegistry::addCondition);
@@ -122,6 +125,20 @@ public class ModelAssemblyFactory {
             }
         }
         return projectileMap;
+    }
+
+    /** A brief zero scale at the start of a draw animation does not replace the held item. */
+    private static boolean hidesHandLocator(Animation animation, String locatorName) {
+        if (animation == null) return false;
+        for (BoneAnimation bone : animation.boneAnimations) {
+            if (!locatorName.equals(bone.boneName) || bone.scaleKeyFrames.isEmpty()) continue;
+            for (var frame : bone.scaleKeyFrames) {
+                if (!frame.hasOnlyConstantValues() || frame.evaluate(null, 0).lengthSquared() != 0
+                        || frame.evaluate(null, 1).lengthSquared() != 0) return false;
+            }
+            return true;
+        }
+        return false;
     }
 
     private static Map<Identifier, VehicleModelBundle> buildVehicleModels(ClientModelInfo clientModelInfo, ModelResourceBundle resourceBundle, boolean isPrimary, List<OuterFileTexture> textureList) {

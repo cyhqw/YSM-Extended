@@ -80,7 +80,11 @@ public final class GalleryStyle {
         colors.addProperty("card", hex(theme.cell()));
         colors.addProperty("selected", hex(theme.selected()));
         colors.addProperty("button", hex(theme.control()));
-        if (!theme.isRounded()) return;
+        if (!theme.isRounded()) {
+            // Keep button fills at the same translucent opacity in hover/danger states.
+            fadeButtonColors(colors, theme.control() >>> 24);
+            return;
+        }
         colors.addProperty("text", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK)));
         colors.addProperty("muted", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY)));
         colors.addProperty("hover", hex(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)));
@@ -93,6 +97,13 @@ public final class GalleryStyle {
         colors.addProperty("treeSource", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)));
         colors.addProperty("treeFolder", hex(WhiteRoundedUi.color(WhiteRoundedUi.ACCENT_YELLOW)));
         colors.addProperty("treeFolderShade", hex(WhiteRoundedUi.color(WhiteRoundedUi.WARNING_DARK)));
+    }
+
+    private static void fadeButtonColors(JsonObject colors, int alpha) {
+        for (String key : new String[]{"hover", "danger", "dangerFocus", "focus"}) {
+            int color = Integer.parseUnsignedInt(colors.get(key).getAsString(), 16);
+            colors.addProperty(key, hex((alpha << 24) | (color & 0xFFFFFF)));
+        }
     }
 
     private static String hex(int argb) {

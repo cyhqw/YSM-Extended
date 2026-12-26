@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import java.util.Collections;
 import java.util.List;
@@ -50,16 +51,15 @@ public class FlatColorButton extends Button {
 
     public void extractContents(GuiGraphicsExtractor guiGraphics) {
         if (!WhiteRoundedUi.active()) {
-            if (selected) {
-                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + height, 0xFF1E90FF, 0xFF1E90FF);
-            } else {
-                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + height, 0xFF434242, 0xFF434242);
-            }
+            DefaultUiTheme theme = DefaultUiTheme.configured();
+            int fill = !active ? theme.cell() : selected ? theme.selected() : theme.control();
+            guiGraphics.fill(getX(), getY(), getX() + width, getY() + height, fill);
             if (isHighlighted()) {
-                guiGraphics.fillGradient(getX(), getY() + 1, getX() + 1, getY() + height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(getX(), getY(), getX() + width, getY() + 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(getX() + width - 1, getY() + 1, getX() + width, getY() + height - 1, 0xFFF3EFE0, 0xFFF3EFE0);
-                guiGraphics.fillGradient(getX(), getY() + height - 1, getX() + width, getY() + height, 0xFFF3EFE0, 0xFFF3EFE0);
+                int border = (fill & 0xFF000000) | 0xF3EFE0;
+                guiGraphics.fill(getX(), getY() + 1, getX() + 1, getY() + height - 1, border);
+                guiGraphics.fill(getX(), getY(), getX() + width, getY() + 1, border);
+                guiGraphics.fill(getX() + width - 1, getY() + 1, getX() + width, getY() + height - 1, border);
+                guiGraphics.fill(getX(), getY() + height - 1, getX() + width, getY() + height, border);
             }
             extractScrollingStringOverContents(
                     guiGraphics.textRendererForWidget(this, HoveredTextEffects.NONE), getMessage().copy().withColor(0xF3EFE0), 2);

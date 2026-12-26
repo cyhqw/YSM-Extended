@@ -3,7 +3,6 @@ package com.elfmcys.yesstevemodel.client.wheel;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.gui.ModelMenuScreen;
 import com.elfmcys.yesstevemodel.client.gui.custom.configs.RangeConfig;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.gpu.Pie;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
@@ -358,7 +357,6 @@ final class WheelEditor extends ModelMenuScreen {
     @Override
     protected void init() {
         theme = DefaultUiTheme.forConfigScreen();
-        boolean windowed = GeneralConfig.DEFAULT_UI_MODE.get() == GeneralConfig.DefaultUiMode.WINDOWED;
 
         clearFocus();
         clearWidgets();
@@ -369,9 +367,9 @@ final class WheelEditor extends ModelMenuScreen {
         draggingRangeSlider = false;
         dragStartSector = -1;
 
-        // Exact same windowed/fullscreen sizing convention as OptionScreen / ModelSettingsScreen
-        int frameW = windowed ? Math.clamp(width * 7 / 8, 1, 740) : width;
-        int frameH = windowed ? Math.clamp(height * 7 / 8, 1, 396) : height;
+        // Same windowed sizing convention as OptionScreen / ModelSettingsScreen
+        int frameW = Math.clamp(width * 7 / 8, 1, 740);
+        int frameH = Math.clamp(height * 7 / 8, 1, 396);
         frame = new ScreenRectangle((width - frameW) / 2, (height - frameH) / 2, frameW, frameH);
         int inset = frameW < 500 ? 6 : 16;
         panelL = frame.left() + inset;
@@ -992,7 +990,7 @@ final class WheelEditor extends ModelMenuScreen {
 
         g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
         int cardHeight = bodyB + 4 - panelT;
-        theme.drawPanelCard(g, stageL, panelT, stageR - stageL, cardHeight);
+        theme.drawPreviewCard(g, stageL, panelT, stageR - stageL, cardHeight);
         theme.drawPanelCard(g, paneL - 6, panelT, paneR - paneL + 12, cardHeight);
         drawWheelTitle(g);
         drawWheelCanvas(g, mx, my, dt);
