@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
@@ -9,7 +10,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.network.chat.Component;
 
 public class RadioOptionRow extends OptionRow<Integer> {
     private final List<String> labels;
@@ -23,7 +23,8 @@ public class RadioOptionRow extends OptionRow<Integer> {
 
     @Override
     protected int controlWidth() {
-        return Mth.clamp(width / 2, 100, 220);
+        if (theme.isDefaultConfig()) return Math.clamp(width / 3, 94, 150);
+        return Math.clamp(width / 2, 100, 220);
     }
 
     @Override
@@ -38,26 +39,27 @@ public class RadioOptionRow extends OptionRow<Integer> {
             int border = open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : (hover ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
             RoundedRect.fill(g, cx, cy, cw, ch, 4.0F, fill);
             RoundedRect.outline(g, cx, cy, cw, ch, 4.0F, open ? 1.3F : 1.0F, border);
-        } else {
+        } else if (!theme.isDefaultConfig()) {
             g.fill(cx, cy, cx + cw, cy + ch, hover || open ? theme.selected() : theme.surface());
             g.outline(cx, cy, cw, ch, theme.edge());
         }
 
-        Component text = Component.literal(labelAt(currentIndex()));
-        g.text(Minecraft.getInstance().font, text, cx + 6, cy + (ch - 8) / 2, theme.ink(), false);
-        int arrowX = cx + cw - 10;
-        int arrowY = cy + ch / 2 - 1;
-        int arrowColor = theme.isRounded() && open ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.muted();
-        g.fill(arrowX, arrowY, arrowX + 6, arrowY + 1, arrowColor);
-        g.fill(arrowX + 1, arrowY + 1, arrowX + 5, arrowY + 2, arrowColor);
-        g.fill(arrowX + 2, arrowY + 2, arrowX + 4, arrowY + 3, arrowColor);
+        var font = Minecraft.getInstance().font;
+        String text = WhiteRoundedUi.fitText(font, labelAt(currentIndex()), cw - 20);
+        boolean compact = theme.isDefaultConfig();
+        int arrowX = cx + cw - (compact ? 6 : 10);
+        int textX = compact ? arrowX - 5 - font.width(text) : cx + 6;
+        int ink = compact && (open || isHovered()) ? theme.accent() : theme.ink();
+        g.text(font, text, textX, cy + (ch - 8) / 2, ink, compact);
+        int arrowColor = compact || open ? theme.accent() : theme.muted();
+        (open ? UiIcon.CHEVRON_UP : UiIcon.CHEVRON_DOWN).draw(g, arrowX - 2, cy + ch / 2 - 5, 10, arrowColor);
     }
 
     @Override
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        if (!isMouseOverControl(mouseX, mouseY)) return;
+        if (!theme.isDefaultConfig() && !isMouseOverControl(mouseX, mouseY)) return;
         open = !open;
         if (open) {
             int cur = currentIndex();
@@ -93,26 +95,29 @@ public class RadioOptionRow extends OptionRow<Integer> {
             WhiteRoundedUi.drawCard(g, listX, listY, cw, listH, 6.0F, 2, theme.popup(), theme.edge());
         } else {
             g.fill(listX, listY, listX + cw, listY + listH, theme.popup());
+            if (theme.isDefaultConfig()) g.outline(listX, listY, cw, listH, theme.accent());
         }
 
         int first = firstVisible(visible);
         int current = currentIndex();
+        var font = Minecraft.getInstance().font;
         for (int i = 0; i < visible; i++) {
             int idx = first + i;
             if (idx >= labels.size()) break;
             int itemY = listY + 1 + i * 14;
             boolean hover = mouseX >= listX && mouseX < listX + cw && mouseY >= itemY && mouseY < itemY + 14;
             boolean selected = idx == current;
+            String label = WhiteRoundedUi.fitText(font, labelAt(idx), cw - 14);
             if (rounded) {
                 if (selected || hover) {
                     RoundedRect.fill(g, listX + 2, itemY + 1, cw - 4, 12.0F, 4.0F,
                             WhiteRoundedUi.color(selected ? WhiteRoundedUi.PRIMARY_CONTAINER : WhiteRoundedUi.SURFACE_HOVER));
                 }
-                g.text(Minecraft.getInstance().font, Component.literal(labelAt(idx)), listX + 7, itemY + 3,
+                g.text(font, label, listX + 7, itemY + 3,
                         selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : theme.ink(), false);
             } else {
                 g.fill(listX + 1, itemY, listX + cw - 1, itemY + 14, theme.cell(selected, hover));
-                g.text(Minecraft.getInstance().font, Component.literal(labelAt(idx)), listX + 6, itemY + 3, theme.ink(), false);
+                g.text(font, label, listX + 6, itemY + 3, selected ? theme.accent() : theme.ink(), theme.isDefaultConfig());
             }
         }
 
@@ -180,6 +185,6 @@ public class RadioOptionRow extends OptionRow<Integer> {
     private int currentIndex() {
         Integer cur = option.get();
         if (cur == null) return 0;
-        return Mth.clamp(cur, 0, Math.max(0, labels.size() - 1));
+        return Math.clamp(cur, 0, Math.max(0, labels.size() - 1));
     }
 }

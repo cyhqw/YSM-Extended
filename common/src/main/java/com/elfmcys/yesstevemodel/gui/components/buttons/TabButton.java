@@ -18,11 +18,7 @@ public class TabButton extends AbstractWidget {
     private final Consumer<OptionGroup> onSelect;
     private boolean selected;
     private boolean horizontal;
-    private boolean flat;
-
-    public void setFlat(boolean flat) {
-        this.flat = flat;
-    }
+    private final WhiteRoundedUi.SelectionBar selectionBar = new WhiteRoundedUi.SelectionBar();
 
     public TabButton(int x, int y, int width, int height, DefaultUiTheme theme, OptionGroup group, Consumer<OptionGroup> onSelect) {
         super(x, y, width, height, group.getTitle());
@@ -48,32 +44,25 @@ public class TabButton extends AbstractWidget {
         boolean highlight = isHighlighted();
         int ink;
         int textY;
-        if (flat) {
-            if (highlight) g.fill(getX(), getY(), getRight(), getBottom(), theme.control());
-            if (selected && horizontal) {
-                g.fill(getX() + 6, getBottom() - 5, getRight() - 6, getBottom() - 3, theme.accent());
-            } else if (selected) {
-                g.fill(getX() + 2, getY() + 4, getX() + 4, getBottom() - 4, theme.accent());
+        if (theme.isDefaultConfig()) {
+            g.fill(getX(), getY(), getRight(), getBottom(), selected || highlight ? theme.cell(selected, highlight) : theme.surface());
+            if (selected) {
+                if (horizontal) g.fill(getX(), getBottom() - 2, getRight(), getBottom(), theme.accent());
+                else g.fill(getX(), getY(), getX() + 2, getBottom(), theme.accent());
+            }
+            ink = selected ? theme.primary() : highlight ? theme.ink() : theme.muted();
+            textY = getY() + (height - 8) / 2;
+        } else if (theme.isRounded()) {
+            if (theme.isRoundedConfig() && (selected || highlight)) {
+                RoundedRect.fill(g, getX(), getY(), width, height, 6, selected ? theme.selected() : theme.softEdge());
+            }
+            if (horizontal) {
+                selectionBar.drawHorizontal(g, getX() + 6, getBottom(), width - 12, selected, highlight);
+            } else {
+                selectionBar.drawVertical(g, getX(), getY(), height, selected, highlight);
             }
             ink = selected ? WhiteRoundedUi.MODERN_ACCENT_BLUE : highlight ? theme.ink() : theme.muted();
             textY = getY() + (height - 9) / 2;
-        } else if (theme.isRounded()) {
-            int fill = selected ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : (highlight ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : 0);
-            if (fill != 0) {
-                RoundedRect.pill(g, getX(), getY(), width, height, fill);
-            }
-            if (isFocused()) {
-                RoundedRect.pillOutline(g, getX(), getY(), width, height, 1.0F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
-            }
-            if (selected && horizontal) {
-                int barW = Math.max(16, width - 20);
-                RoundedRect.pill(g, getX() + (width - barW) / 2.0F, getBottom() - 2.5F, barW, 2.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
-            } else if (selected) {
-                RoundedRect.pill(g, getX() + 3, getY() + 5, 2.5F, height - 10, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
-            }
-            ink = selected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER)
-                    : (highlight ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY));
-            textY = getY() + (height - 9) / 2 + 1;
         } else {
             g.fill(getX(), getY(), getRight(), getBottom(), theme.cell(selected, highlight));
             if (isFocused()) g.outline(getX(), getY(), width, height, theme.muted());
@@ -96,7 +85,11 @@ public class TabButton extends AbstractWidget {
         } else {
             textX = getX() + (theme.isRounded() ? 12 : 10);
         }
-        if (flat) {
+        if (theme.isDefaultConfig()) {
+            String label = WhiteRoundedUi.fitText(font, getMessage().getString(), width - (horizontal ? 4 : 16));
+            if (horizontal) textX = getX() + (width - font.width(label)) / 2;
+            g.text(font, label, textX, textY, ink, true);
+        } else if (theme.isRounded()) {
             String label = WhiteRoundedUi.fitText(font, getMessage().getString(), getRight() - textX - 5);
             g.text(font, label, textX, textY, ink, false);
         } else {

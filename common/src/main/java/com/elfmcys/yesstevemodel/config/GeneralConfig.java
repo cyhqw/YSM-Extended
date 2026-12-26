@@ -154,7 +154,7 @@ public class GeneralConfig {
         PANEL_TRANSPARENCY = builder.defineInRange("PanelTransparency", 55d, 0d, MAX_PANEL_TRANSPARENCY);
         builder.comment("Show default settings, animation preview and model info in a centered panel or across the game window.");
         DEFAULT_UI_MODE = builder.defineEnum("DefaultUiMode", DefaultUiMode.WINDOWED);
-        builder.comment("Visual style for all YSM user interfaces (DEFAULT classic dark style or ROUNDED style).");
+        builder.comment("Visual style for all YSM user interfaces (DEFAULT or ROUNDED).");
         UI_STYLE = builder.define("UiStyle", UiStyle.ROUNDED.name(), value -> value instanceof String name
                 && (UiStyle.DEFAULT.name().equalsIgnoreCase(name) || isRoundedStyle(name)));
         WHEEL_HOLD_MS = builder.defineInRange("WheelHoldMillis", 220d, 100d, 600d);

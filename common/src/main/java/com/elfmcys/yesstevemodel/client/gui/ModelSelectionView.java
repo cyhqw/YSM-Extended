@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.capability.AuthModelsCapability;
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
@@ -94,16 +95,16 @@ final class ModelSelectionView {
         if (focused) owner.setFocused(search);
 
         controls.clear();
-        parentButton = icon("up", 0, 32, this::navigateUp);
+        parentButton = icon("up", UiIcon.BACK, this::navigateUp);
         parentButton.setTooltipText("gui.back");
-        allModelsButton = icon("allModels", 32, 0, () -> changeCategory(Category.ALL));
+        allModelsButton = icon("allModels", UiIcon.GRID, () -> changeCategory(Category.ALL));
         allModelsButton.setTooltipText("gui.yes_steve_model.all_models");
-        authorizationButton = icon("auth", 48, 0, () -> changeCategory(Category.AUTH));
-        starModelsButton = icon("star", 0, 0, () -> changeCategory(Category.STAR));
+        authorizationButton = icon("auth", UiIcon.SHIELD_CHECK, () -> changeCategory(Category.AUTH));
+        starModelsButton = icon("star", UiIcon.STAR, () -> changeCategory(Category.STAR));
         starModelsButton.setTooltipText("gui.yes_steve_model.star_models");
         updateCategorySelection();
-        icon("settings", 16, 16, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
-        icon("folder", 80, 0, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
+        icon("settings", UiIcon.SETTINGS, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
+        icon("folder", UiIcon.FOLDER_OPEN, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
         previousButton = pageButton("previous", "gui.yes_steve_model.pre_page", -1);
         nextButton = pageButton("next", "gui.yes_steve_model.next_page", 1);
 
@@ -119,8 +120,8 @@ final class ModelSelectionView {
     private int uiWidth(String region) { return layout.region(region).width(); }
     private int uiHeight(String region) { return layout.region(region).height(); }
 
-    private IconButton icon(String region, int iconX, int iconY, Runnable action) {
-        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), iconX, iconY, ignored -> action.run());
+    private IconButton icon(String region, UiIcon icon, Runnable action) {
+        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), icon, ignored -> action.run());
         addControl(button);
         return button;
     }
@@ -389,7 +390,7 @@ final class ModelSelectionView {
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
         search.extractRenderState(guiGraphics);
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            guiGraphics.text(this.font, Component.translatable("gui.yes_steve_model.search"), uiX("search") + (rounded ? 6 : 4), uiY("search") + 4, style.color("muted"), !rounded);
+            WhiteRoundedUi.drawSearchHint(guiGraphics, font, search, Component.translatable("gui.yes_steve_model.search"), style.color("muted"));
         }
         if (page != null && page.maxPage() > 0) {
             String pageNumber = String.format("%d / %d", page.index() + 1, page.maxPage() + 1);

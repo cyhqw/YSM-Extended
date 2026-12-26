@@ -1,7 +1,9 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
 import com.elfmcys.yesstevemodel.client.wheel.RouletteSessionController;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
@@ -32,15 +34,15 @@ public class PauseScreenButtonBuilder {
                         }
                     }, true);
             skinButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.player_model.desc")));
-            Button extraRenderButton = WhiteRoundedUi.createActionButton(pauseScreen.width / 2 - 120, pauseScreen.height - 35, 50, 30,
-                    Component.literal("🔧"), () -> minecraft.gui.setScreen(new ExtraPlayerRenderScreen()), false);
+            Button extraRenderButton = new IconButton(pauseScreen.width / 2 - 120, pauseScreen.height - 35, 50, 30,
+                    UiIcon.SETTINGS, button -> minecraft.gui.setScreen(new ExtraPlayerRenderScreen()));
             extraRenderButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.open_extra_player_render.desc")));
-            Button rouletteButton = WhiteRoundedUi.createActionButton(pauseScreen.width / 2 + 69, pauseScreen.height - 35, 50, 30,
-                    Component.literal("😄"), () -> {
+            Button rouletteButton = new IconButton(pauseScreen.width / 2 + 69, pauseScreen.height - 35, 50, 30,
+                    UiIcon.SMILE, button -> {
                         if (minecraft.player != null) {
                             PlayerCapability.get(minecraft.player).ifPresent(cap -> RouletteSessionController.browse(cap, ""));
                         }
-                    }, false);
+                    });
             rouletteButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.animation_roulette.desc")));
             return List.of(skinButton, extraRenderButton, rouletteButton);
         }

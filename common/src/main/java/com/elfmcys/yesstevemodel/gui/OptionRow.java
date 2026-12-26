@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import com.elfmcys.yesstevemodel.gpu.RoundedRect;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -10,7 +9,9 @@ import net.minecraft.network.chat.Component;
 
 public abstract class OptionRow<T> extends AbstractWidget {
     protected final Option<T> option;
+    protected final WhiteRoundedUi.SelectionBar selectionBar = new WhiteRoundedUi.SelectionBar();
     protected DefaultUiTheme theme = DefaultUiTheme.DARK;
+    boolean startsSection;
 
     protected OptionRow(int x, int y, int width, int height, Option<T> option) {
         super(x, y, width, height, option == null ? Component.empty() : option.getLabel());
@@ -21,6 +22,10 @@ public abstract class OptionRow<T> extends AbstractWidget {
         return option;
     }
 
+    protected boolean usesSectionBackground() {
+        return option != null;
+    }
+
     public void refresh() {
     }
 
@@ -28,13 +33,10 @@ public abstract class OptionRow<T> extends AbstractWidget {
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         boolean dirty = option != null && option.isDirty();
         if (theme.isRounded()) {
-            int bg = dirty ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : (isHovered() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER) : theme.cell());
-            int border = dirty ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : theme.softEdge();
-            WhiteRoundedUi.drawCard(g, getX(), getY(), width, height, 6.0f, 0, bg, border);
-            if (dirty) {
-                // Marks dirty rows with a primary accent bar.
-                RoundedRect.pill(g, getX() + 2, getY() + 4, 2.5f, height - 8, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
-            }
+            selectionBar.drawVertical(g, getX(), getY(), height, dirty, isHovered());
+        } else if (theme.isDefaultConfig()) {
+            g.fill(getX(), getY(), getRight(), getBottom(), isHovered() ? theme.control() : theme.cell());
+            if (dirty) g.fill(getX(), getY(), getX() + 2, getBottom(), theme.accent());
         } else {
             g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(dirty, isHovered()));
         }
@@ -42,7 +44,13 @@ public abstract class OptionRow<T> extends AbstractWidget {
         Component label = getMessage();
         int textY = getY() + (height - 8) / 2;
         g.enableScissor(getX() + 8, getY(), controlX() - 3, getBottom());
-        g.text(Minecraft.getInstance().font, label, getX() + 8, textY, theme.ink(), false);
+        var font = Minecraft.getInstance().font;
+        if (theme.isDefaultConfig()) {
+            String text = WhiteRoundedUi.fitText(font, label.getString(), controlX() - getX() - 11);
+            g.text(font, text, getX() + 8, textY, dirty ? theme.accent() : theme.ink(), true);
+        } else {
+            g.text(font, label, getX() + 8, textY, theme.ink(), false);
+        }
         g.disableScissor();
         renderControl(g, mouseX, mouseY, partialTick);
     }

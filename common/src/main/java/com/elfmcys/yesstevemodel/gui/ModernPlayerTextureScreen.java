@@ -27,6 +27,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public class ModernPlayerTextureScreen extends OptionScreen {
+    private static final int SEARCH_HEIGHT = 18;
     private static final List<String> CATEGORY_ORDER = List.of("_textures", "main", "extra", "arm", "fp_arm", "tac", "carryon", "parcool", "swem", "slashblade", "tlm", "immersive_melodies", "irons_spell_books", "arrow");
 
     public final ModelAssembly renderContext;
@@ -57,7 +58,16 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         this.modelHolder = new PlayerPreviewEntity();
     }
 
-    @Override protected int defaultBodyBottom() { return panelBottom - 26; }
+    @Override
+    protected UiIcon titleIcon() {
+        return UiIcon.PALETTE;
+    }
+
+    @Override
+    protected void layoutAreas(boolean tabs) {
+        super.layoutAreas(tabs);
+        previewTop = rowAreaTop;
+    }
 
     @Override
     protected boolean shouldUseCompactTabs(int frameWidth) {
@@ -66,11 +76,15 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected int computeRowAreaRight() {
-        return panelRight - previewWidth() - (theme.isRounded() ? 12 : 6);
+        return panelRight - previewWidth() - panelGap();
     }
 
     private int previewWidth() {
         return (panelRight - rowAreaLeft) * (theme.isRounded() ? 54 : 46) / 100;
+    }
+
+    public boolean isTextureRowVisible(int y, int height) {
+        return y < rowAreaBottom && y + height > rowAreaTop;
     }
 
     @Override
@@ -112,59 +126,25 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void init() {
         super.init();
-        removeWidget(applyBtn);
-        removeWidget(undoBtn);
-        removeWidget(cancelBtn);
-        applyBtn.setVisible(false);
-        undoBtn.setVisible(false);
-        cancelBtn.setVisible(false);
-        applyBtn.active = false;
-        undoBtn.active = false;
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
-        saveBtn.setX(panelRight - saveBtn.getWidth());
-        if (theme.isRounded()) {
-            saveBtn.setFlat(true);
-            tabButtons.forEach(tab -> tab.setFlat(true));
-        }
+        useDoneButton();
 
         previewLeft = panelRight - previewWidth();
-        previewTop = rowAreaTop;
         previewRight = panelRight;
-        previewBottom = rowAreaBottom - 20;
+        previewBottom = rowAreaBottom - 22;
         int span = previewRight - previewLeft;
-        int third = (span - 4) / 3;
-        tool(previewLeft, third, "stop", () -> selectAnimation("idle"));
-        tool(previewLeft + third + 2, third, "reset", this::resetView);
-        groundButton = tool(previewLeft + 2 * third + 4, span - 2 * third - 4, showGround ? "ground_on" : "ground_off", () -> {
+        int floorLabel = Math.max(font.width(previewText("ground_on")), font.width(previewText("ground_off")));
+        int floorWidth = Math.min(span / 2, Math.max((span - 8) / 3, floorLabel + 10));
+        int toolWidth = (span - floorWidth - 8) / 2;
+        tool(previewLeft, toolWidth, "stop", () -> selectAnimation("idle"));
+        tool(previewLeft + toolWidth + 4, toolWidth, "reset", this::resetView);
+        groundButton = tool(previewRight - floorWidth, floorWidth, showGround ? "ground_on" : "ground_off", () -> {
             showGround = !showGround;
             groundButton.setMessage(previewText(showGround ? "ground_on" : "ground_off"));
         });
 
-        int searchW = theme.isRounded() ? Math.min(160, (panelRight - panelLeft) / 2)
-                : Math.clamp(panelRight - panelLeft - 258, 80, 140);
-        int searchX = panelRight - 2 - searchW;
         String oldQuery = searchBox != null ? searchBox.getValue() : "";
-        searchBox = new WhiteRoundedUi.RoundedEditBox(this.font, searchX, panelTop, searchW, 18, previewText("search")) {
-            @Override public boolean isBordered() { return false; }
-
-            @Override public int textInsetLeft() { return theme.isRounded() ? 6 : 0; }
-            @Override public int textInsetTop() { return theme.isRounded() ? Math.max(0, (getHeight() - 9) / 2) : 0; }
-            @Override public int getInnerWidth() { return getWidth() - (theme.isRounded() ? 12 : 8); }
-
-            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
-                if (theme.isRounded()) {
-                    int line = isFocused() ? theme.accent() : isHovered() ? theme.muted() : theme.edge();
-                    graphics.fill(getX(), getBottom() - 2, getRight(), getBottom() - 1, line);
-                } else {
-                    graphics.fill(getX(), getY(), getRight(), getBottom(), theme.control());
-                    graphics.outline(getX(), getY(), getWidth(), getHeight(), isFocused() ? theme.accent() : theme.edge());
-                }
-                super.extractWidgetRenderState(graphics);
-            }
-        };
-        searchBox.setTextShadow(false);
-        searchBox.setTextColor(theme.ink());
-        searchBox.setHint(previewText("search").copy().withColor(theme.muted()));
+        searchBox = WhiteRoundedUi.createSearchBox(font, rowAreaLeft, previewTop, rowAreaRight - rowAreaLeft,
+                SEARCH_HEIGHT, previewText("search"), true);
         searchBox.setMaxLength(64);
         searchBox.setValue(oldQuery);
         searchBox.setResponder(s -> applySearchFilter());
@@ -175,17 +155,17 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     private static Component previewText(String key) { return Component.translatable("gui.yes_steve_model.preview." + key); }
 
     private FooterButton tool(int left, int width, String key, Runnable action) {
-        var button = new FooterButton(left, previewBottom + 3, width, 17, theme, previewText(key), action);
-        button.setFlat(theme.isRounded());
-        return addRenderableWidget(button);
+        return addRenderableWidget(new FooterButton(left, previewBottom + 4, width, 18, theme, previewText(key), action));
     }
 
     @Override
     protected void selectGroup(OptionGroup group) {
+        boolean showSearch = !(group instanceof TextureGroup);
+        rowAreaTop = showSearch ? previewTop + SEARCH_HEIGHT + 4 : previewTop;
         super.selectGroup(group);
         if (searchBox != null) {
-            searchBox.setVisible(!(group instanceof TextureGroup));
-            if (group instanceof TextureGroup && getFocused() == searchBox) setFocused(null);
+            searchBox.setVisible(showSearch);
+            if (!showSearch && getFocused() == searchBox) setFocused(null);
         }
         applySearchFilter();
     }
@@ -228,36 +208,17 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        if (theme.isRounded()) {
-            int top = compactTabs ? tabAreaBottom + 1 : panelTop + 18;
-            int bottom = panelBottom - 23;
-            int divider = (rowAreaRight + previewLeft) / 2;
-            if (compactTabs) {
-                g.fill(panelLeft, top - 1, panelRight, top, theme.softEdge());
-            } else {
-                int left = (tabAreaRight + rowAreaLeft) / 2;
-                g.fill(left, top, left + 1, bottom, theme.softEdge());
-            }
-            g.fill(divider, top, divider + 1, bottom, theme.softEdge());
-            g.fill(divider + 1, previewBottom, previewRight, previewBottom + 1, theme.softEdge());
-        } else {
-            g.fill(previewLeft, previewTop, previewRight, previewBottom, theme.cell());
+        if (searchBox.isVisible() && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
+            WhiteRoundedUi.drawSearchHint(g, font, searchBox, previewText("search"), theme.muted());
         }
+        if (activeRows.isEmpty()) {
+            int available = rowAreaRight - rowAreaLeft;
+            theme.drawPanelCard(g, rowAreaLeft, rowAreaTop, available, 24);
+            String empty = WhiteRoundedUi.fitText(font, previewText("empty").getString(), available - 16);
+            g.text(font, empty, rowAreaLeft + 8, rowAreaTop + 8, theme.muted(), !theme.isRounded());
+        }
+        theme.drawPanelCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
-        if (activeRows.isEmpty()) g.text(font, previewText("empty"), rowAreaLeft + 4, rowAreaTop + 5, theme.muted(), false);
-    }
-
-    @Override
-    protected void renderDescription(GuiGraphicsExtractor g, int descY) {
-        if (!(hoveredRow instanceof AnimationRow row)) return;
-        Component label = row.getMessage().copy().append(" · " + row.animKey);
-        var lines = font.split(label, saveBtn.getX() - panelLeft - 10);
-        int lineY = saveBtn.getY() + (lines.size() == 1 ? 5 : 0);
-        for (var line : lines) {
-            g.text(font, line, panelLeft + 4, lineY, theme.muted(), false);
-            lineY += font.lineHeight;
-            if (lineY + font.lineHeight > panelBottom) break;
-        }
     }
 
     private void renderPreview(GuiGraphicsExtractor g, float partialTick) {

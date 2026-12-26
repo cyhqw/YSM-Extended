@@ -41,7 +41,7 @@ public final class WheelCamera {
         var camera = client.gameRenderer.mainCamera();
         if (!client.options.getCameraType().isFirstPerson() || client.player != heldPlayer
                 || camera.entity() != entity || !camera.isDetached() || camera.isPanoramicMode()
-                || !client.isWindowActive() || RealCameraCompat.isActive()) return null;
+                || RealCameraCompat.isActive()) return null;
         Vec3 eyes = entity.getPosition(partial).add(0, pressed.size.eyes() * heldPlayer.getScale(), 0);
         Vec3 toLens = camera.position().subtract(eyes);
         float blend = (float)ease((System.nanoTime() - heldSince) / 140_000_000d);
@@ -69,7 +69,7 @@ public final class WheelCamera {
     }
     static void clear() { owner = null; portrait = null; detached = false; }
     static void checkOwner(Minecraft client) {
-        if (owner != null && (owner != client.player || client.level != owner.level() || !client.isWindowActive() || !owner.isAlive())) clear();
+        if (owner != null && (owner != client.player || client.level != owner.level() || !owner.isAlive())) clear();
     }
     public static CameraType effective(CameraType original) {
         return detached && original.isFirstPerson() ? CameraType.THIRD_PERSON_FRONT : original;
@@ -89,7 +89,7 @@ public final class WheelCamera {
         if (camera != client.gameRenderer.mainCamera()) return null;
         if (!isEnabled() || !client.options.getCameraType().isFirstPerson()
                 || camera.entity() != owner || client.player != owner || !owner.isAlive()
-                || !client.isWindowActive() || camera.isPanoramicMode() || RealCameraCompat.isActive()
+                || camera.isPanoramicMode() || RealCameraCompat.isActive()
                 || (opening ? !RouletteSessionController.owns(client.gui.screen()) : client.gui.screen() != null)) {
             clear();
             return null;

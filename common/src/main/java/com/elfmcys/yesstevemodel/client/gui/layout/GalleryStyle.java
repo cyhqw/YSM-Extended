@@ -1,7 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui.layout;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
-import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -60,35 +60,31 @@ public final class GalleryStyle {
     }
 
     public static GalleryStyle load() {
-        boolean rounded = GeneralConfig.isRoundedUi();
+        DefaultUiTheme theme = DefaultUiTheme.configured();
         JsonObject defaults = bundled();
         JsonObject merged = defaults.deepCopy();
-        if (rounded) applyRoundedPalette(merged.getAsJsonObject("colors"));
+        applyPalette(merged.getAsJsonObject("colors"), theme);
         try (Reader reader = Minecraft.getInstance().getResourceManager().openAsReader(RESOURCE)) {
             merge(merged, resourceOverrides(defaults, JsonParser.parseReader(reader).getAsJsonObject()));
             return new GalleryStyle(merged);
         } catch (Exception error) {
             YesSteveModel.LOGGER.warn("[YSM] Invalid gallery resource; using bundled layout", error);
-            return new GalleryStyle(bundled(rounded));
+            applyPalette(defaults.getAsJsonObject("colors"), theme);
+            return new GalleryStyle(defaults);
         }
     }
 
-    private static JsonObject bundled(boolean rounded) {
-        JsonObject json = bundled();
-        if (rounded) applyRoundedPalette(json.getAsJsonObject("colors"));
-        return json;
-    }
-
-    private static void applyRoundedPalette(JsonObject colors) {
-        colors.addProperty("directory", hex(WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE)));
-        colors.addProperty("browser", hex(WhiteRoundedUi.frosted(WhiteRoundedUi.SURFACE_CARD)));
-        colors.addProperty("card", hex(WhiteRoundedUi.card()));
+    private static void applyPalette(JsonObject colors, DefaultUiTheme theme) {
+        colors.addProperty("directory", hex(theme.surface()));
+        colors.addProperty("browser", hex(theme.surface()));
+        colors.addProperty("card", hex(theme.cell()));
+        colors.addProperty("selected", hex(theme.selected()));
+        colors.addProperty("button", hex(theme.control()));
+        if (!theme.isRounded()) return;
         colors.addProperty("text", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK)));
         colors.addProperty("muted", hex(WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY)));
         colors.addProperty("hover", hex(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)));
-        colors.addProperty("selected", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER)));
         colors.addProperty("focus", hex(WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)));
-        colors.addProperty("button", hex(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER)));
         colors.addProperty("danger", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER)));
         colors.addProperty("dangerFocus", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER_HOVER)));
         colors.addProperty("error", hex(WhiteRoundedUi.color(WhiteRoundedUi.DANGER)));

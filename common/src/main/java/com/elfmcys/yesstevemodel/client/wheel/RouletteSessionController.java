@@ -29,14 +29,21 @@ public final class RouletteSessionController {
     public static boolean key(long window, int action, KeyEvent event) {
         var client = Minecraft.getInstance();
         if (window != client.getWindow().handle()) return false;
+        if (client.gui.screen() instanceof WheelEditor editor) {
+            if (event.key() == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS) {
+                if (editor.typing()) editor.unfocus(); else editor.handleEscape();
+                return true;
+            }
+            return false;
+        }
         if (event.key() == InputConstants.KEY_ESCAPE && action == InputConstants.PRESS && owns(client.gui.screen())) { close(); return true; }
-        if (client.gui.screen() instanceof WheelEditor editor && editor.typing()) return false;
         int code = event.key();
         boolean captured = gesture.state() != WheelGesture.State.IDLE && !mouseBinding && physicalKey == code;
         return (captured || InputUtil.isKeyPressed(event, AnimationRouletteKey.KEY_ROULETTE)) && handle(client, action, code, false);
     }
     public static boolean mouse(long window, int action, MouseButtonEvent event) {
         var client = Minecraft.getInstance();
+        if (client.gui.screen() instanceof WheelEditor) return false;
         return window == client.getWindow().handle() && AnimationRouletteKey.KEY_ROULETTE.matchesMouse(event) && handle(client, action, event.button(), true);
     }
     private static boolean handle(Minecraft client, int action, int code, boolean mouse) {
@@ -80,7 +87,10 @@ public final class RouletteSessionController {
     }
     private static boolean allowed() { return !NetworkHandler.isClientConnected() || ServerConfig.CAN_SWITCH_MODEL.get(); }
     private static boolean valid(Minecraft client) {
-        return client.isWindowActive() && client.gui.overlay() == null && player != null && client.player == player.getEntity() && client.player.isAlive()
+        // Losing window focus must not close an open wheel/editor screen: they are not pause screens, just like the
+        // model gallery, so the game should keep running. Abandoning the session here would leave the screen null and
+        // let vanilla's pause-on-lost-focus open the pause menu.
+        return client.gui.overlay() == null && player != null && client.player == player.getEntity() && client.player.isAlive()
                 && client.level == client.player.level() && player.getModelAssembly() == assembly && allowed();
     }
     public static void tick(Minecraft client) {

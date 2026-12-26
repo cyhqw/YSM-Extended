@@ -30,7 +30,10 @@ public class SliderOptionRow extends OptionRow<Double> {
     }
 
     @Override
-    protected int controlWidth() { return Math.clamp(width / 2, 100, 260); }
+    protected int controlWidth() {
+        if (theme.isDefaultConfig()) return Math.clamp(width * 2 / 5, 78, 165);
+        return Math.clamp(width / 2, 100, 260);
+    }
 
     private int trackEnd() {
         Font font = Minecraft.getInstance().font;
@@ -48,6 +51,10 @@ public class SliderOptionRow extends OptionRow<Double> {
         boolean highlight = dragging || isFocused() || isMouseOverControl(mouseX, mouseY);
         if (theme.isRounded()) {
             WhiteRoundedUi.drawSlider(g, left, right, middle, t, highlight, active, alpha);
+        } else if (theme.isDefaultConfig()) {
+            g.fill(left, middle - 1, right + 1, middle + 1, theme.softEdge());
+            g.fill(left, middle - 1, thumb, middle + 1, theme.accent());
+            g.fill(thumb - 2, middle - 4, thumb + 2, middle + 4, dragging || isHovered() ? theme.primary() : theme.ink());
         } else {
             g.fill(left, middle - 1, right + 1, middle + 1, theme.edge());
             g.fill(left, middle - 1, thumb, middle + 1, theme.muted());
@@ -59,7 +66,8 @@ public class SliderOptionRow extends OptionRow<Double> {
         int displayColor = theme.isRounded()
                 ? WhiteRoundedUi.color(highlight ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY)
                 : (highlight ? theme.ink() : theme.muted());
-        g.text(font, display, controlX() + controlWidth() - font.width(display), middle - 4, displayColor, false);
+        if (theme.isDefaultConfig()) displayColor = dragging || isHovered() ? theme.accent() : theme.ink();
+        g.text(font, display, controlX() + controlWidth() - font.width(display), middle - 4, displayColor, theme.isDefaultConfig());
     }
 
     @Override

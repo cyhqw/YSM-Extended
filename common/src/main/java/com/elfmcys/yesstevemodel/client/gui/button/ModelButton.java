@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.capability.StarModelsCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
@@ -17,6 +17,7 @@ import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
 import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.resource.models.Metadata;
@@ -34,7 +35,6 @@ import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
@@ -50,10 +50,8 @@ public class ModelButton extends Button {
             WhiteRoundedUi.ACCENT_BLUE, WhiteRoundedUi.ACCENT_RED,
             WhiteRoundedUi.ACCENT_YELLOW, WhiteRoundedUi.ACCENT_GREEN
     };
-    private static final Identifier ICON_TEXTURE = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
 
     public final boolean isStarred;
-    private final int backgroundColor;
     public final ModelAssembly renderContext;
     public final PlayerPreviewEntity modelIdHolder;
     private final String modelId;
@@ -95,7 +93,6 @@ public class ModelButton extends Button {
         this.detailedTooltipLines = null;
         this.lastHoverTime = -1L;
         this.isStarred = isAuthLocked;
-        this.backgroundColor = isAuthLocked ? 0x7F000000 : 0xFF434242;
         this.renderContext = textureRegistry;
         this.modelIdHolder = playerPreviewEntity;
         this.disablePreviewRotation = textureRegistry.getModelData().getModelProperties().isDisablePreviewRotation();
@@ -160,18 +157,18 @@ public class ModelButton extends Button {
         int x = getX();
         int y = getY();
         int previewHeight = Math.max(1, this.height - 20);
-        boolean whiteRounded = WhiteRoundedUi.active();
+        var theme = DefaultUiTheme.configured();
+        boolean whiteRounded = theme.isRounded();
         boolean highlighted = !this.isStarred && isHighlighted();
         boolean equipped = minecraft.player != null && PlayerCapability.get(minecraft.player)
                 .map(cap -> this.targetModelId.equals(cap.getModelId())).orElse(false);
         // Model cards stay square even in the rounded UI theme.
         if (whiteRounded) {
-            int cardBg = this.isStarred ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER_HIGH)
-                    : (highlighted ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CARD));
+            int cardBg = this.isStarred ? theme.toolbar() : theme.cell(false, highlighted);
             int cardBorder = (highlighted || equipped) ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT);
             WhiteRoundedUi.drawCard(guiGraphics, x, y, this.width, this.height, 0.0f, (highlighted || equipped) ? 1 : 0, cardBg, cardBorder);
         } else {
-            guiGraphics.fillGradient(x, y, x + this.width, y + this.height, this.backgroundColor, this.backgroundColor);
+            guiGraphics.fill(x, y, x + this.width, y + this.height, this.isStarred ? 0x7F000000 : theme.cell(false, highlighted));
         }
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
             guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(),
@@ -228,7 +225,7 @@ public class ModelButton extends Button {
         if (minecraft.player != null) {
             StarModelsCapability.get(minecraft.player).ifPresent(cap -> {
                 if (cap.containsModel(this.targetModelId)) {
-                    guiGraphics.blit(GuiPipeline.TEXTURED, ICON_TEXTURE, x + this.width - 14, y, 16.0f, 0.0f, 16, 16, 256, 256);
+                    UiIcon.STAR_FILLED.draw(guiGraphics, x + this.width - 14, y + 1, 13, WhiteRoundedUi.ACCENT_YELLOW);
                 }
             });
         }
