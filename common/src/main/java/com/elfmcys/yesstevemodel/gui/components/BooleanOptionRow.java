@@ -12,7 +12,10 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
     }
 
     @Override
-    protected int controlWidth() { return theme.isRounded() ? 28 : 24; }
+    protected int controlWidth() {
+        if (theme.isDefaultConfig()) return 12;
+        return theme.isRounded() ? 28 : 24;
+    }
 
     @Override
     protected void renderControl(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
@@ -20,6 +23,11 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
         boolean highlight = isMouseOverControl(mouseX, mouseY) || isFocused();
         if (theme.isRounded()) {
             WhiteRoundedUi.drawSwitch(g, controlX(), getY() + (height - 14) / 2, controlWidth(), 14, value, highlight, active, alpha);
+        } else if (theme.isDefaultConfig()) {
+            int x = controlX(), y = getY() + (height - 12) / 2;
+            g.fill(x, y, x + 12, y + 12, theme.surface());
+            g.outline(x, y, 12, 12, value || isHovered() ? theme.accent() : theme.edge());
+            if (value) g.fill(x + 2, y + 2, x + 10, y + 10, theme.accent());
         } else {
             int left = controlX(), top = getY() + (height - 12) / 2, right = left + controlWidth();
             g.fill(left, top, right, top + 12, value ? theme.primary() : theme.toolbar());
@@ -33,7 +41,7 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
     public void onClick(MouseButtonEvent event, boolean doubleClick) {
         double mouseX = event.x();
         double mouseY = event.y();
-        if (isMouseOverControl(mouseX, mouseY)) {
+        if (theme.isDefaultConfig() || isMouseOverControl(mouseX, mouseY)) {
             option.setPending(!option.get());
         }
     }

@@ -1,14 +1,20 @@
 package com.elfmcys.yesstevemodel.gui;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 
-public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell, int toolbar, int control, int selected,
+public record DefaultUiTheme(Variant variant, int surface, int cell, int toolbar, int control, int selected,
                              int popup, int edge, int softEdge, int ink, int muted, int accent, int primary, int onPrimary,
                              int disabledInk) {
-    public static final DefaultUiTheme DARK = new DefaultUiTheme(GeneralConfig.UiStyle.DEFAULT,
+    public enum Variant { DARK, DEFAULT_CONFIG, ROUNDED, ROUNDED_CONFIG }
+
+    public static final DefaultUiTheme DARK = new DefaultUiTheme(Variant.DARK,
             0xFF141414, 0xFF2A2A2A, 0xFF202020, 0xFF393939, 0xFF515151, 0xFF111111,
             0xFF737373, 0xFF565656, 0xFFF2F2F2, 0xFFBDBDBD, 0xFFFFFFFF, 0xFFD2D2D2, 0xFF141414, 0xFF929292);
-    public static final DefaultUiTheme ROUNDED = new DefaultUiTheme(GeneralConfig.UiStyle.ROUNDED,
+    public static final DefaultUiTheme ROUNDED = new DefaultUiTheme(Variant.ROUNDED,
             WhiteRoundedUi.MODERN_SURFACE, WhiteRoundedUi.MODERN_SURFACE_CARD, WhiteRoundedUi.MODERN_SURFACE_CONTAINER,
             WhiteRoundedUi.MODERN_SURFACE_CONTAINER, WhiteRoundedUi.MODERN_PRIMARY_CONTAINER, WhiteRoundedUi.MODERN_SURFACE_CARD,
             WhiteRoundedUi.MODERN_OUTLINE, 0x3D94A3B8, WhiteRoundedUi.MODERN_INK, WhiteRoundedUi.MODERN_INK_SECONDARY,
@@ -16,7 +22,35 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
             WhiteRoundedUi.MODERN_INK_DISABLED);
 
     public boolean isRounded() {
-        return style == GeneralConfig.UiStyle.ROUNDED;
+        return variant == Variant.ROUNDED || isRoundedConfig();
+    }
+
+    public boolean isRoundedConfig() {
+        return variant == Variant.ROUNDED_CONFIG;
+    }
+
+    public boolean isDefaultConfig() {
+        return variant == Variant.DEFAULT_CONFIG;
+    }
+
+    public static DefaultUiTheme forConfigScreen() {
+        DefaultUiTheme theme = configured();
+        if (theme.isRounded()) {
+            // Standalone cards have no window behind them. At 55% transparency their alpha is 178/255.
+            int card = WhiteRoundedUi.frosted(0xF6000000 | (theme.cell & 0xFFFFFF));
+            int description = WhiteRoundedUi.frosted(0xFF000000 | theme.surface);
+            return new DefaultUiTheme(Variant.ROUNDED_CONFIG, description, card, theme.toolbar,
+                    theme.control, WhiteRoundedUi.withAlpha(theme.selected, 0.5F), theme.popup,
+                    theme.edge, theme.softEdge, theme.ink, theme.muted, theme.accent, theme.primary,
+                    theme.onPrimary, theme.disabledInk);
+        }
+        return new DefaultUiTheme(Variant.DEFAULT_CONFIG, theme.surface, theme.cell, theme.toolbar,
+                theme.control, theme.selected, theme.popup, theme.edge, theme.softEdge, theme.ink,
+                theme.muted, theme.accent, theme.accent, theme.onPrimary, theme.disabledInk);
+    }
+
+    private static double panelTransparency() {
+        return GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
     }
 
     private record Settings(DefaultUiTheme base, double transparency, DefaultUiTheme theme) {}
@@ -27,7 +61,7 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
     }
 
     public static DefaultUiTheme configured() {
-        double transparency = GeneralConfig.PANEL_TRANSPARENCY == null ? 0.0 : GeneralConfig.PANEL_TRANSPARENCY.get();
+        double transparency = panelTransparency();
         DefaultUiTheme base = palette();
         Settings current = lastSettings;
         if (current == null || current.base != base || current.transparency != transparency) {
@@ -64,7 +98,7 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
             selected = fade(selected, rowAmount * 0.45);
             muted = 0xFFE0E0E0;
         }
-        return new DefaultUiTheme(this.style, surface, cell, toolbar, control, selected, popup,
+        return new DefaultUiTheme(this.variant, surface, cell, toolbar, control, selected, popup,
                 this.edge, this.softEdge, this.ink, muted, this.accent, this.primary, this.onPrimary, this.disabledInk);
     }
 
@@ -81,5 +115,19 @@ public record DefaultUiTheme(GeneralConfig.UiStyle style, int surface, int cell,
         if (isSelected) return selected;
         if (!hover) return cell;
         return isRounded() ? WhiteRoundedUi.MODERN_SURFACE_HOVER : control;
+    }
+
+    public void drawPanelCard(GuiGraphicsExtractor g, int x, int y, int width, int height) {
+        if (isRounded()) RoundedRect.fill(g, x, y, width, height, 8, cell);
+        else g.fill(x, y, x + width, y + height, cell);
+    }
+
+    public void drawInlineTitle(GuiGraphicsExtractor g, Font font, UiIcon icon, Component title,
+                                int left, int centerY, int right) {
+        icon.draw(g, left, centerY - 7, 14, isRounded() ? ink : accent);
+        int textLeft = left + 18;
+        if (right - textLeft < font.width("…")) return;
+        String label = WhiteRoundedUi.fitText(font, title.getString(), right - textLeft);
+        g.text(font, label, textLeft, centerY - 4, ink, !isRounded());
     }
 }

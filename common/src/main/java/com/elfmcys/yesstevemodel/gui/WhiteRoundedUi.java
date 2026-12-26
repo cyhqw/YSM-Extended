@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.gui;
 
+import com.elfmcys.yesstevemodel.client.gui.layout.UiMotion;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.gpu.Pie;
 import com.elfmcys.yesstevemodel.gpu.RoundedRect;
@@ -17,6 +18,7 @@ import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
 
 public final class WhiteRoundedUi {
     public static final int SURFACE = 0xFFF8F9FA;
@@ -147,6 +149,28 @@ public final class WhiteRoundedUi {
         return alpha << 24 | color & 0xFFFFFF;
     }
 
+    public static final class SelectionBar {
+        private static final float THICKNESS = 2.5F;
+        private final UiMotion hover = new UiMotion(0);
+
+        public void drawVertical(GuiGraphicsExtractor g, int x, int y, int height, boolean selected, boolean highlighted) {
+            draw(g, x + 2, y + 4, THICKNESS, height - 8, selected, highlighted);
+        }
+
+        public void drawHorizontal(GuiGraphicsExtractor g, int x, int bottom, int width, boolean selected, boolean highlighted) {
+            draw(g, x, bottom - THICKNESS - 1, width, THICKNESS, selected, highlighted);
+        }
+
+        private void draw(GuiGraphicsExtractor g, float x, float y, float width, float height, boolean selected, boolean highlighted) {
+            long now = Util.getMillis();
+            hover.to(highlighted && !selected ? 1 : 0, 120, now);
+            float opacity = selected ? 1.0F : 0.38F * (float) hover.value(now);
+            if (opacity > 0) {
+                RoundedRect.pill(g, x, y, width, height, withAlpha(MODERN_PRIMARY, opacity));
+            }
+        }
+    }
+
     public static void drawCard(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius, int elevation, int fill, int border) {
         drawCard(g, x, y, w, h, radius, elevation, fill, border, 1.0F);
     }
@@ -167,15 +191,19 @@ public final class WhiteRoundedUi {
         }
     }
 
-    public static void drawDialogSurface(GuiGraphicsExtractor g, int x, int y, int w, int h, float radius) {
-        drawCard(g, x, y, w, h, radius, 3, frosted(SURFACE_CARD), color(OUTLINE));
+    public static void drawPillButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, Component label, boolean primary, boolean active, boolean highlighted, boolean focused, float alpha) {
+        drawPillButton(g, font, x, y, w, h, label, primary, active, highlighted, focused, alpha, 0);
     }
 
-    public static void drawPillButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, Component label, boolean primary, boolean active, boolean highlighted, boolean focused, float alpha) {
+    public static void drawPillButton(GuiGraphicsExtractor g, Font font, int x, int y, int w, int h, Component label,
+                                      boolean primary, boolean active, boolean highlighted, boolean focused, float alpha, int idleFill) {
         int border = 0;
         int fill;
         int ink;
-        if (!active) {
+        if (idleFill != 0 && !primary && (!active || !highlighted)) {
+            fill = withAlpha(idleFill, alpha);
+            ink = withAlpha(active ? MODERN_INK : MODERN_INK_DISABLED, alpha);
+        } else if (!active) {
             fill = withAlpha(color(SURFACE_CONTAINER), alpha);
             border = withAlpha(color(OUTLINE_VARIANT), alpha);
             ink = withAlpha(color(INK_DISABLED), alpha);
@@ -240,16 +268,7 @@ public final class WhiteRoundedUi {
     public static void drawCheckboxMark(GuiGraphicsExtractor g, int x, int y, int size, boolean checked, boolean highlighted, boolean active, float alpha) {
         if (checked) {
             RoundedRect.fill(g, x, y, size, size, 2.5F, withAlpha(color(active ? PRIMARY : INK_DISABLED), alpha));
-            int ink = withAlpha(ON_PRIMARY, alpha);
-            int cx = x + size / 2;
-            int cy = y + size / 2;
-            g.fill(cx - 3, cy, cx - 2, cy + 1, ink);
-            g.fill(cx - 2, cy + 1, cx - 1, cy + 2, ink);
-            g.fill(cx - 1, cy + 2, cx, cy + 3, ink);
-            g.fill(cx, cy + 1, cx + 1, cy + 2, ink);
-            g.fill(cx + 1, cy, cx + 2, cy + 1, ink);
-            g.fill(cx + 2, cy - 1, cx + 3, cy, ink);
-            g.fill(cx + 3, cy - 2, cx + 4, cy - 1, ink);
+            UiIcon.CHECK.draw(g, x, y, size, withAlpha(ON_PRIMARY, alpha));
         } else {
             RoundedRect.fill(g, x, y, size, size, 2.5F, withAlpha(card(), alpha));
             RoundedRect.outline(g, x, y, size, size, 2.5F, 1.1F, withAlpha(color(highlighted ? PRIMARY : OUTLINE_STRONG), alpha));
@@ -307,12 +326,9 @@ public final class WhiteRoundedUi {
 
     public static AbstractWidget createCheckbox(Font font, int x, int y, int maxWidth, Component label, boolean initial, boolean floatingPill, Consumer<Boolean> onChange) {
         if (!active()) {
-            Checkbox.Builder builder = Checkbox.builder(label, font).pos(x, y).selected(initial).onValueChange((checkbox, selected) -> onChange.accept(selected));
-            if (maxWidth > 0) {
-                builder.maxWidth(maxWidth);
-            }
-
-            return builder.build();
+            int width = font.width(label) + 21;
+            if (maxWidth > 0) width = Math.min(width, maxWidth);
+            return new IconCheckbox(x, y, width, 17, font, label, initial, false, onChange);
         }
 
         int textW = font.width(label);
@@ -322,14 +338,14 @@ public final class WhiteRoundedUi {
             width = Math.max(width, maxWidth);
         }
 
-        return new RoundedCheckbox(x, y, width, 18, font, label, initial, floatingPill, onChange);
+        return new IconCheckbox(x, y, width, 18, font, label, initial, floatingPill, onChange);
     }
 
     public static boolean isChecked(AbstractWidget widget) {
         if (widget instanceof Checkbox checkbox) {
             return checkbox.selected();
         }
-        return widget instanceof RoundedCheckbox rounded && rounded.selected();
+        return widget instanceof IconCheckbox rounded && rounded.selected();
     }
 
     /** Implemented by text inputs that inset their text without moving the widget's own bounds. */
@@ -358,6 +374,14 @@ public final class WhiteRoundedUi {
         public int getInnerWidth() {
             return Math.max(1, getWidth() - textInsetLeft() * 2);
         }
+    }
+
+    public static void drawSearchHint(GuiGraphicsExtractor g, Font font, EditBox box, Component label, int tint) {
+        int x = box.getX() + (active() ? 5 : 4);
+        int middle = box.getY() + box.getHeight() / 2;
+        UiIcon.SEARCH.draw(g, x, middle - 5, 10, tint);
+        String hint = fitText(font, label.getString(), Math.max(1, box.getRight() - x - 16));
+        g.text(font, hint, x + 12, middle - 4, tint, !active());
     }
 
     public static EditBox createSearchBox(Font font, int x, int y, int w, int h, Component title, boolean pill) {
@@ -414,13 +438,13 @@ public final class WhiteRoundedUi {
         Pie.draw(g, cx, cy, 0.0F, radius, 0.0F, (float) (Math.PI * 2), argb);
     }
 
-    private static final class RoundedCheckbox extends AbstractButton {
+    private static final class IconCheckbox extends AbstractButton {
         private final Font font;
         private final boolean floatingPill;
         private final Consumer<Boolean> onChange;
         private boolean state;
 
-        RoundedCheckbox(int x, int y, int width, int height, Font font, Component label, boolean initial, boolean floatingPill, Consumer<Boolean> onChange) {
+        IconCheckbox(int x, int y, int width, int height, Font font, Component label, boolean initial, boolean floatingPill, Consumer<Boolean> onChange) {
             super(x, y, width, height, label);
             this.font = font;
             this.floatingPill = floatingPill;
@@ -453,6 +477,13 @@ public final class WhiteRoundedUi {
             int y = getY();
             int w = getWidth();
             int h = getHeight();
+            if (!WhiteRoundedUi.active()) {
+                int tint = withAlpha(!active ? 0xFF999999 : isHighlighted() ? 0xFF91C9FF : 0xFFFFFFFF, alpha);
+                (state ? UiIcon.SELECT_ALL : UiIcon.SQUARE).draw(g, x, y, 17, tint);
+                String label = fitText(font, getMessage().getString(), Math.max(1, w - 21));
+                g.text(font, label, x + 21, y + 4, tint, true);
+                return;
+            }
             if (floatingPill) {
                 drawCard(g, x, y, w, h, h * 0.5F, 1, frosted(SURFACE_CARD), color(isHighlighted() ? PRIMARY : OUTLINE));
             }

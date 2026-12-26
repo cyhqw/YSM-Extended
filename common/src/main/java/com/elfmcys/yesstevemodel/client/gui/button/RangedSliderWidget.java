@@ -114,6 +114,7 @@ public class RangedSliderWidget extends AbstractSliderButton {
     }
 
     private double snapToNearest(double value) {
+        if (this.maxValue == this.minValue) return 0.5D;
         if (stepSize <= 0D) return Math.clamp(value, 0D, 1D);
         value = Mth.lerp(Math.clamp(value, 0D, 1D), this.minValue, this.maxValue);
         value = minValue + stepSize * Math.round((value - minValue) / stepSize);

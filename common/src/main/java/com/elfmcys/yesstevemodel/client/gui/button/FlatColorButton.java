@@ -37,6 +37,13 @@ public class FlatColorButton extends Button {
         }
     }
 
+    protected int iconTint() {
+        if (!WhiteRoundedUi.active()) return active ? 0xFFFFFFFF : 0xFF999999;
+        if (!active) return WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
+        if (selected) return WhiteRoundedUi.ON_PRIMARY;
+        return WhiteRoundedUi.color(isHighlighted() ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY);
+    }
+
     public boolean isSelected() {
         return selected;
     }
