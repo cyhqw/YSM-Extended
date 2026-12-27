@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.geckolib3.geo.render.built;
 
 import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
+import com.elfmcys.yesstevemodel.geckolib3.geo.BakedGeometry;
 import com.elfmcys.yesstevemodel.resource.models.GeometryDescription;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
@@ -89,23 +90,16 @@ public class GeoModel {
         public int parentIdx = -1;
         public float pivotX, pivotY, pivotZ;
         public float rotX, rotY, rotZ;
-        public List<BakedCube> cubes = new ObjectArrayList<>();
+        public BakedGeometry geometry = BakedGeometry.EMPTY;
         public int partMask;
     }
 
-    public static class BakedCube {
-        public boolean cullable = false;
-        //        public float pivotX, pivotY, pivotZ;
-//        public float rotX, rotY, rotZ;
-        public List<BakedQuad> quads = new ObjectArrayList<>();
-    }
-
-    public static class BakedQuad {
-        public final float[] positions = new float[12];
-        public final float[] uvs = new float[8];
-        public final float[] normal = new float[3];
-        public boolean isTranslucent;
-        public int alphaPassOffset = -1;
+    public long bakedGeometryBytes() {
+        long bytes = (long) faceAlphaPasses.length + translucentTexture.length;
+        if (bakedBones != null) {
+            for (var bone : bakedBones) bytes += bone.geometry.estimatedBytes();
+        }
+        return bytes;
     }
 
     /** @deprecated Java geometry owns no native or per-model GPU allocation to release. */
@@ -182,11 +176,11 @@ public class GeoModel {
         this.alphaTextureCount = textureCount;
     }
 
-    public int alphaPasses(BakedQuad quad, int textureIndex) {
-        if (quad.alphaPassOffset < 0 || textureIndex < 0 || textureIndex >= alphaTextureCount) {
+    public int alphaPasses(int offset, int textureIndex) {
+        if (offset < 0 || textureIndex < 0 || textureIndex >= alphaTextureCount) {
             return TextureAlpha.BOTH_PASSES;
         }
-        return faceAlphaPasses[quad.alphaPassOffset + textureIndex];
+        return faceAlphaPasses[offset + textureIndex];
     }
 
     public void setTranslucentTexture(int i, boolean translucent) {

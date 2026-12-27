@@ -16,17 +16,16 @@ import net.minecraft.util.LightCoordsUtil;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
 
-import java.util.function.IntFunction;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.IntPredicate;
 
 /** CPU bone transforms and vertex submission using the Java renderer. */
 public class JavaModelRenderer {
 
-    interface VertexSink {
-        void vertex(float x, float y, float z, float u, float v, int light,
-                float nx, float ny, float nz, int quadFlags);
+    private interface BoneSink {
+        void draw(int part, BakedGeometry geometry, int light);
     }
 
     /** Extract once while the animation is current; never retain a scratch lease in a render state. */
@@ -40,15 +39,18 @@ public class JavaModelRenderer {
     static PreparedModelMesh prepareMesh(PoseStack.Pose localPose, GeoModel model,
             float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
             int packedOverlay, float red, float green, float blue, float alpha, int textureIndex) {
+        int color = PreparedModelMesh.packColor(red, green, blue, alpha);
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
-            return new PreparedModelMesh.Builder(0, packedOverlay, red, green, blue, alpha).build();
+            return new PreparedModelMesh(List.of(), packedOverlay, color);
         }
-        PreparedModelMesh.Builder result = new PreparedModelMesh.Builder(packedOverlay, red, green, blue, alpha);
-        try (MeshRenderScratch lease = MeshRenderScratch.acquire(model.bakedBones.size())) {
-            renderModelInto(selectPart(result, renderPartMask), localPose, null, true, model, boneParams, stateBuffer,
-                    packedLight, textureIndex, lease);
+        var parts = new ArrayList<PreparedModelMesh.Part>();
+        try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
+            renderModelInto(selectPart(renderPartMask), (mask, geometry, light) ->
+                    parts.add(PreparedModelMesh.Part.capture(geometry, model, textureIndex, light,
+                            scratch.globalBone, scratch.globalNormal, scratch)),
+                    localPose, null, model, boneParams, stateBuffer, packedLight, scratch);
         }
-        return result.build();
+        return new PreparedModelMesh(parts, packedOverlay, color);
     }
 
     public record HandMeshes(PreparedModelMesh left, PreparedModelMesh right, PreparedModelMesh background) {}
@@ -59,26 +61,31 @@ public class JavaModelRenderer {
 
     public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots,
             int light, int overlay, int textureIndex) {
-        var left = model.hasCustomLeftHand ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
-        var right = model.hasCustomRightHand ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
-        var background = model.hasCustomLimbs ? new PreparedModelMesh.Builder(overlay, 1, 1, 1, 1) : null;
+        var left = model.hasCustomLeftHand ? new ArrayList<PreparedModelMesh.Part>() : null;
+        var right = model.hasCustomRightHand ? new ArrayList<PreparedModelMesh.Part>() : null;
+        var background = model.hasCustomLimbs ? new ArrayList<PreparedModelMesh.Part>() : null;
         if ((left != null || right != null || background != null) && model.bakedBones != null && !model.bakedBones.isEmpty()) {
-            VertexSink shared = (x, y, z, u, v, packedLight, nx, ny, nz, flags) -> {
-                if (left != null) left.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
-                if (right != null) right.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
-                if (background != null) background.vertex(x, y, z, u, v, packedLight, nx, ny, nz, flags);
+            IntPredicate selected = part -> switch (part) {
+                case LayerTypeConstants.TYPE_LEFT -> left != null;
+                case LayerTypeConstants.TYPE_RIGHT -> right != null;
+                case 3 -> true;
+                default -> false;
             };
             try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
-                renderModelInto(part -> switch (part) {
-                    case LayerTypeConstants.TYPE_LEFT -> left;
-                    case LayerTypeConstants.TYPE_RIGHT -> right;
-                    case 3 -> shared;
-                    default -> null;
-                }, pose, null, true, model, params, pivots, light, textureIndex, scratch);
+                renderModelInto(selected, (part, geometry, packedLight) -> {
+                    var frozen = PreparedModelMesh.Part.capture(geometry, model, textureIndex, packedLight,
+                            scratch.globalBone, scratch.globalNormal, scratch);
+                    if (left != null && (part == LayerTypeConstants.TYPE_LEFT || part == 3)) left.add(frozen);
+                    if (right != null && (part == LayerTypeConstants.TYPE_RIGHT || part == 3)) right.add(frozen);
+                    if (background != null && part == 3) background.add(frozen);
+                }, pose, null, model, params, pivots, light, scratch);
             }
         }
-        return new HandMeshes(left == null ? null : left.build(), right == null ? null : right.build(),
-                background == null ? null : background.build());
+        return new HandMeshes(handMesh(left, overlay), handMesh(right, overlay), handMesh(background, overlay));
+    }
+
+    private static PreparedModelMesh handMesh(List<PreparedModelMesh.Part> parts, int overlay) {
+        return parts == null ? null : new PreparedModelMesh(parts, overlay, 0xffffffff);
     }
 
     /** Native deferred submission: callbacks only read owned geometry, never a live model or pool. */
@@ -97,9 +104,8 @@ public class JavaModelRenderer {
                         (pose, consumer) -> mesh.emitTransformed(consumer, submission, 0));
                 return;
             }
-            // Disjoint passes transform each face only once. Keep a shared copy for outlines
-            // and faces with both opaque and translucent pixels.
-            if (!mesh.hasSharedFaces()) {
+            // Bones exclusive to a single pass can be transformed directly at submission.
+            if (!mesh.hasSharedTransforms()) {
                 if ((passes & TextureAlpha.OPAQUE_PASS) != 0) {
                     nodes.submitCustomGeometry(identity, CustomEntityTranslucentRenderType.opaquePass(texture),
                             (pose, consumer) -> mesh.emitTransformed(consumer, submission, TextureAlpha.OPAQUE_PASS));
@@ -171,115 +177,80 @@ public class JavaModelRenderer {
             boolean isPreview) {
 
         if (mesh.bakedBones == null || mesh.bakedBones.isEmpty()) return;
-        try (MeshRenderScratch lease = MeshRenderScratch.acquire(mesh.bakedBones.size())) {
-            VertexSink sink = (x, y, z, u, v, light, nx, ny, nz, flags) -> vertexConsumer
-                    .addVertex(x, y, z).setColor(r, g, b, a).setUv(u, v)
-                    .setOverlay(packedOverlay).setLight(light).setNormal(nx, ny, nz);
-            renderModelInto(selectPart(sink, renderPartMask), pose, projectionMatrix,
-                    isCompatMode || (!isPreview && IrisCompat.isRenderingShadowPass()), mesh,
-                    boneParams, stateBuffer, packedLight, -1, lease);
+        int color = PreparedModelMesh.packColor(r, g, b, a);
+        boolean disableCulling = isCompatMode || (!isPreview && IrisCompat.isRenderingShadowPass());
+        Matrix4fc projection = disableCulling ? null : projectionMatrix;
+        try (var scratch = MeshRenderScratch.acquire(mesh.bakedBones.size())) {
+            var current = new PreparedModelMesh.SubmissionPose(scratch.globalBone, scratch.globalNormal,
+                    projection == null ? null : scratch.projectedBone);
+            renderModelInto(selectPart(renderPartMask), (mask, geometry, light) ->
+                    PreparedModelMesh.Part.unposed(geometry, light).emit(vertexConsumer, color, packedOverlay, 0, current, scratch),
+                    pose, projection, mesh, boneParams, stateBuffer, packedLight, scratch);
         }
     }
 
-    private static IntFunction<VertexSink> selectPart(VertexSink sink, int mask) {
-        return part -> mask == 0 || part == mask || part == 3 ? sink : null;
+    private static IntPredicate selectPart(int mask) {
+        return part -> mask == 0 || part == mask || part == 3;
     }
 
-    private static void renderModelInto(IntFunction<VertexSink> parts, PoseStack.Pose pose, Matrix4fc projection,
-            boolean disableCulling, GeoModel mesh, float[] boneParams, float[] stateBuffer,
-            int packedLight, int textureIndex, MeshRenderScratch scratch) {
-        Matrix4f rootPoseMat = pose.pose();
-        Matrix3f rootNormalMC = pose.normal();
-
-        Matrix4f globalBoneMat = scratch.globalBone;
-        Matrix4f projBoneMat = scratch.projectedBone;
-        Matrix3f localNormalMat = scratch.localNormal;
-        Matrix3f globalNormalMat = scratch.globalNormal;
-
-        Vector4f p1 = scratch.p1;
-        Vector4f p2 = scratch.p2;
-        Vector4f p3 = scratch.p3;
-        Vector4f tempPos = scratch.position;
-        Vector3f tempNorm = scratch.normal;
-        Matrix4f[] boneLocalTransforms = scratch.matrices;
-        boolean[] boneVisible = scratch.visible;
-
+    private static void renderModelInto(IntPredicate selected, BoneSink sink, PoseStack.Pose pose, Matrix4fc projection,
+            GeoModel mesh, float[] boneParams, float[] stateBuffer, int packedLight, MeshRenderScratch scratch) {
+        Matrix4f rootPose = pose.pose();
+        Matrix3f rootNormal = pose.normal();
+        Matrix4f previous = null;
         for (int i = 0; i < mesh.bakedBones.size(); i++) {
             GeoModel.BakedBone bone = mesh.bakedBones.get(i);
-            VertexSink sink = bone.cubes.isEmpty() ? null : parts.apply(bone.partMask);
-            if (sink == null && (stateBuffer == null || boneParams[i * 12 + 11] == 0f)) continue;
+            int offset = i * 12;
+            boolean draw = bone.geometry.faceCount() > 0 && selected.test(bone.partMask);
+            if (!draw && (stateBuffer == null || boneParams[offset + 11] == 0f)) continue;
+            // A visible child will resolve a hidden parent if it needs the inherited transform.
+            if (boneParams[offset + 9] != 0f) continue;
             resolveBoneMatrix(i, mesh.bakedBones, boneParams, stateBuffer, scratch);
-            if (sink == null || !boneVisible[i]) continue;
+            if (!draw || !scratch.visible[i]) continue;
 
-            Matrix4f localBoneMat = boneLocalTransforms[i];
-            globalBoneMat.set(rootPoseMat).mul(localBoneMat);
-            if (!disableCulling && projection != null) projBoneMat.set(projection).mul(globalBoneMat);
-
-            // 法線全域矩陣
-            localBoneMat.normal(localNormalMat);
-            globalNormalMat.set(rootNormalMC).mul(localNormalMat);
-
-            int currentPackedLight = bone.glow ? LightCoordsUtil.FULL_BRIGHT : packedLight;
-
-            for (GeoModel.BakedCube cube : bone.cubes) {
-                for (GeoModel.BakedQuad quad : cube.quads) {
-                    if (cube.cullable && !disableCulling && projection != null) {
-                        p1.set(quad.positions[0], quad.positions[1], quad.positions[2], 1.0f).mul(projBoneMat);
-                        p2.set(quad.positions[3], quad.positions[4], quad.positions[5], 1.0f).mul(projBoneMat);
-                        p3.set(quad.positions[6], quad.positions[7], quad.positions[8], 1.0f).mul(projBoneMat);
-                        float det = p1.x() * (p2.y() * p3.w() - p3.y() * p2.w()) - p2.x() * (p1.y() * p3.w() - p3.y() * p1.w()) + p3.x() * (p1.y() * p2.w() - p2.y() * p1.w());
-                        if (det <= 0.0f) {
-                            continue;
-                        }
-                    }
-                    tempNorm.set(quad.normal[0], quad.normal[1], quad.normal[2]).mul(globalNormalMat).normalize();
-                    int flags = PreparedModelMesh.quadFlags(cube.cullable, mesh.alphaPasses(quad, textureIndex));
-                    for (int v = 0; v < 4; v++) {
-                        int positionOffset = v * 3;
-                        int uvOffset = v * 2;
-                        tempPos.set(quad.positions[positionOffset], quad.positions[positionOffset + 1], quad.positions[positionOffset + 2], 1.0f).mul(globalBoneMat);
-                        sink.vertex(tempPos.x(), tempPos.y(), tempPos.z(), quad.uvs[uvOffset],
-                                quad.uvs[uvOffset + 1], currentPackedLight, tempNorm.x(), tempNorm.y(),
-                                tempNorm.z(), flags);
-                    }
-                }
+            Matrix4f local = scratch.resolved[i];
+            if (local != previous) {
+                scratch.globalBone.set(rootPose).mul(local);
+                if (projection != null) scratch.projectedBone.set(projection).mul(scratch.globalBone);
+                local.normal(scratch.localNormal);
+                scratch.globalNormal.set(rootNormal).mul(scratch.localNormal);
+                previous = local;
             }
+            sink.draw(bone.partMask, bone.geometry, bone.glow ? LightCoordsUtil.FULL_BRIGHT : packedLight);
         }
     }
 
-    private static void resolveBoneMatrix(int index, java.util.List<GeoModel.BakedBone> bones,
+    private static void resolveBoneMatrix(int index, List<GeoModel.BakedBone> bones,
             float[] params, float[] states, MeshRenderScratch scratch) {
         int depth = 0;
-        while (index != -1 && !scratch.calculated[index]) {
+        while (index != -1 && scratch.resolved[index] == null) {
             if (depth == bones.size()) throw new IllegalArgumentException("Cyclic bone hierarchy");
             scratch.ancestors[depth++] = index;
             index = bones.get(index).parentIdx;
         }
         while (depth > 0) {
             int child = scratch.ancestors[--depth];
-            GeoModel.BakedBone bone = bones.get(child);
-            Matrix4f parent = index == -1 ? scratch.identity : scratch.matrices[index];
-            applyBone(child, bone, params, scratch.matrices[child].set(parent), index == -1 || scratch.childrenVisible[index],
-                    scratch.visible, scratch.childrenVisible, states);
-            scratch.calculated[child] = true;
+            Matrix4f parent = index == -1 ? scratch.identity : scratch.resolved[index];
+            scratch.resolved[child] = applyBone(child, bones.get(child), params, parent, scratch.matrices[child],
+                    index == -1 || scratch.childrenVisible[index], scratch.visible, scratch.childrenVisible, states, true);
             index = child;
         }
     }
 
     /** Public transform/visibility helper retained for consumers of the Java model API. */
-    public static Matrix4f calculateBoneMatrix(int idx, java.util.List<GeoModel.BakedBone> bones, float[] boneParams, Matrix4f[] cache, boolean[] visibleCache, boolean[] childrenVisibleCache, Matrix4f rootPose, float[] stateBuffer) {
+    public static Matrix4f calculateBoneMatrix(int idx, List<GeoModel.BakedBone> bones, float[] boneParams, Matrix4f[] cache, boolean[] visibleCache, boolean[] childrenVisibleCache, Matrix4f rootPose, float[] stateBuffer) {
         if (cache[idx] != null) return cache[idx];
         GeoModel.BakedBone bone = bones.get(idx);
         Matrix4f parent = bone.parentIdx == -1 ? rootPose : calculateBoneMatrix(bone.parentIdx, bones, boneParams, cache,
                 visibleCache, childrenVisibleCache, rootPose, stateBuffer);
-        Matrix4f local = new Matrix4f(parent);
-        applyBone(idx, bone, boneParams, local, bone.parentIdx == -1 || childrenVisibleCache[bone.parentIdx],
-                visibleCache, childrenVisibleCache, stateBuffer);
-        return cache[idx] = local;
+        return cache[idx] = applyBone(idx, bone, boneParams, parent, new Matrix4f(),
+                bone.parentIdx == -1 || childrenVisibleCache[bone.parentIdx], visibleCache, childrenVisibleCache,
+                stateBuffer, false);
     }
 
-    private static void applyBone(int idx, GeoModel.BakedBone bone, float[] boneParams, Matrix4f localMat,
-            boolean ancestorsVisible, boolean[] visibleCache, boolean[] childrenVisibleCache, float[] stateBuffer) {
+    private static Matrix4f applyBone(int idx, GeoModel.BakedBone bone, float[] boneParams, Matrix4f parent,
+            Matrix4f localMat, boolean ancestorsVisible, boolean[] visibleCache, boolean[] childrenVisibleCache,
+            float[] stateBuffer, boolean shareParent) {
         int pOffset = idx * 12;
         float animRx = boneParams[pOffset];
         float animRy = boneParams[pOffset + 1];
@@ -299,12 +270,13 @@ public class JavaModelRenderer {
         childrenVisibleCache[idx] = ancestorsVisible && !hideChildren && !collapsed;
 
         visibleCache[idx] = isVisible;
+        if (shareParent && !isVisible && !childrenVisibleCache[idx]) return parent;
         if (animRx == 0 && animRy == 0 && animRz == 0 && animTx == 0 && animTy == 0 && animTz == 0
                 && animSx == 1 && animSy == 1 && animSz == 1 && (!trackTransform || stateBuffer == null)) {
-            return;
+            return shareParent ? parent : localMat.set(parent);
         }
 
-        localMat.translate(
+        localMat.set(parent).translate(
                 (bone.pivotX - animTx) * 0.0625f,
                 (bone.pivotY + animTy) * 0.0625f,
                 (bone.pivotZ + animTz) * 0.0625f
@@ -321,13 +293,13 @@ public class JavaModelRenderer {
             int offset = idx * 4;
             // bone pivot abs
             if (offset + 2 < stateBuffer.length) {
-                stateBuffer[offset + 0] =-localMat.m30() * 16;
+                stateBuffer[offset] = -localMat.m30() * 16;
                 stateBuffer[offset + 1] = localMat.m31() * 16;
                 stateBuffer[offset + 2] = localMat.m32() * 16;
             }
         }
 
-        localMat.translate(-bone.pivotX / 16f, -bone.pivotY / 16f, -bone.pivotZ / 16f);
+        return localMat.translate(-bone.pivotX / 16f, -bone.pivotY / 16f, -bone.pivotZ / 16f);
     }
 
 }

@@ -16,6 +16,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.file.*;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.resource.models.*;
+import com.elfmcys.yesstevemodel.geckolib3.geo.BakedGeometry;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
@@ -275,8 +276,9 @@ public class YSMClientMapper {
             bb.pivotX = rb.pivot[0]; bb.pivotY = rb.pivot[1]; bb.pivotZ = rb.pivot[2];
             bb.rotX = rb.rotation[0]; bb.rotY = rb.rotation[1]; bb.rotZ = rb.rotation[2];
             boolean forceCull = allCutout;
+            var geometry = new BakedGeometry.Builder();
             for (var rc : rb.cubes) {
-                var bc = new GeoModel.BakedCube();
+                int firstFace = geometry.faceCount();
                 boolean cubeHasHole = false;
                 for (var rf : rc.faces) {
                     int passOffset = alphaPasses == null ? -1 : faceIndex * textureCount;
@@ -289,26 +291,24 @@ public class YSMClientMapper {
                         cubeHasHole |= (state & TranslucencyScanner.FLAG_HAS_HOLE) != 0;
                         if (!forceCull && isNegativeSizedFace(rf)) forceCull = true;
                     }
-                    var bq = new GeoModel.BakedQuad();
-                    bq.isTranslucent = (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0;
-                    bq.alphaPassOffset = passOffset;
-                    System.arraycopy(rf.normal, 0, bq.normal, 0, 3);
-                    System.arraycopy(rf.positions, 0, bq.positions, 0, 12);
-                    System.arraycopy(rf.uvs, 0, bq.uvs, 0, 8);
-                    bc.quads.add(bq);
+                    geometry.addFace(rf.positions, rf.normal, rf.uvs,
+                            (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0, passOffset);
                 }
+                int visibleFaces = geometry.faceCount() - firstFace;
+                boolean cullable = false;
                 if (previous != null) {
-                    bc.cullable = previous.culled[cubeIndex] != 0;
-                } else if (!bc.quads.isEmpty()) {
+                    cullable = previous.culled[cubeIndex] != 0;
+                } else if (visibleFaces > 0) {
                     // Test only facts that can still change the routing, preserving the original shell.
-                    bc.cullable = forceCull || (!cubeHasHole && bc.quads.size() >= 5)
+                    cullable = forceCull || (!cubeHasHole && visibleFaces >= 5)
                             || CubeFaceCulling.hasInvertedFaces(rc)
-                            || (!cubeHasHole && bc.quads.size() > 1 && isZeroThickness(bc));
+                            || (!cubeHasHole && visibleFaces > 1 && geometry.isZeroThickness(firstFace));
                 }
-                if (next != null) next.culled[cubeIndex] = (byte) (bc.cullable ? 1 : 0);
+                if (cullable) geometry.markCullable(firstFace);
+                if (next != null) next.culled[cubeIndex] = (byte) (cullable ? 1 : 0);
                 cubeIndex++;
-                if (!bc.quads.isEmpty()) bb.cubes.add(bc);
             }
+            bb.geometry = geometry.build();
             bakedBones.add(bb);
         }
         int[] parents = previous != null ? previous.parents : next != null ? next.parents : new int[bakedBones.size()];
@@ -336,21 +336,6 @@ public class YSMClientMapper {
         mesh.bakedBones = bakedBones;
         if (alphaPasses != null) mesh.setFaceAlphaPasses(alphaPasses, textureCount);
         return mesh;
-    }
-
-    private static boolean isZeroThickness(GeoModel.BakedCube cube) {
-        float[] normal = cube.quads.getFirst().normal;
-        float[] base = cube.quads.getFirst().positions;
-        for (var quad : cube.quads) {
-            for (int i = 0; i < 4; i++) {
-                int offset = i * 3;
-                float dx = quad.positions[offset] - base[0];
-                float dy = quad.positions[offset + 1] - base[1];
-                float dz = quad.positions[offset + 2] - base[2];
-                if (Math.abs(dx * normal[0] + dy * normal[1] + dz * normal[2]) > 1e-3f) return false;
-            }
-        }
-        return true;
     }
 
     public static ServerModelInfo buildModelInfo(RawYsmModel raw/*, String modelId*/) {
