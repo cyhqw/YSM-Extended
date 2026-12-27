@@ -64,9 +64,7 @@ public final class TextureGrid extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX();
-        int mouseY = g.mouseY();
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         String currentTexture = currentTextureName();
         int c = cols();
         int slotW = TEX_BTN_W + COLUMN_GAP;
@@ -78,11 +76,11 @@ public final class TextureGrid extends OptionRow<Object> {
             int y = getY() + row * slotH;
             if (!owner.isTextureRowVisible(y, TEX_BTN_H)) continue;
             boolean hover = isHovered() && mouseX >= x && mouseX < x + TEX_BTN_W && mouseY >= y && mouseY < y + TEX_BTN_H;
-            renderSlot(g, x, y, i, textureNames.get(i).equals(currentTexture), hover);
+            renderSlot(g, x, y, i, textureNames.get(i).equals(currentTexture), hover, mouseX, mouseY);
         }
     }
 
-    private void renderSlot(GuiGraphicsExtractor g, int x, int y, int idx, boolean selected, boolean hover) {
+    private void renderSlot(GuiGraphicsExtractor g, int x, int y, int idx, boolean selected, boolean hover, int mouseX, int mouseY) {
         String name = textureNames.get(idx);
         if (theme.isRounded()) {
             int border = selected || hover ? theme.accent() : theme.softEdge();
@@ -98,7 +96,7 @@ public final class TextureGrid extends OptionRow<Object> {
         var font = Minecraft.getInstance().font;
         ModelButton.drawDisplayName(g, font, label, x, y, TEX_BTN_W, TEX_BTN_H, theme.ink());
         if (hover && font.width(label) > TEX_BTN_W - 6) {
-            g.setTooltipForNextFrame(font, label, g.mouseX(), g.mouseY());
+            g.setTooltipForNextFrame(font, label, mouseX, mouseY);
         }
         if (theme.isRounded()) {
             textureBars[idx].drawHorizontal(g, x + 6, y + TEX_BTN_H, TEX_BTN_W - 12, selected, hover);

@@ -1,9 +1,10 @@
 package com.elfmcys.yesstevemodel.gpu;
 
 import com.elfmcys.yesstevemodel.mixin.client.GuiGraphicsExtractorAccessor;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -219,8 +220,8 @@ public final class RoundedRect {
         }
 
         @Override
-        public GuiPipeline pipeline() {
-            return GuiPipeline.DEFAULT;
+        public RenderPipeline pipeline() {
+            return RenderPipelines.GUI;
         }
 
         @Override

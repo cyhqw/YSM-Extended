@@ -224,7 +224,7 @@ final class WheelEditor extends ModelMenuScreen {
         confirmResetInline = false;
         if (searchBox != null) {
             boolean showSearch = tab != Tab.STEPS;
-            searchBox.setVisible(showSearch);
+            searchBox.visible = showSearch;
             searchBox.active = showSearch && !confirmDiscardModal;
             searchBox.setMessage(searchLabel());
             if (!showSearch && getFocused() == searchBox) clearFocus();
@@ -296,23 +296,23 @@ final class WheelEditor extends ModelMenuScreen {
         if (pageNextBtn != null) pageNextBtn.active = !confirmDiscardModal && page + 1 < pages;
         if (pageDelBtn != null) {
             boolean canDel = lastPageEmpty();
-            pageDelBtn.setVisible(canDel);
+            pageDelBtn.visible = canDel;
             pageDelBtn.active = !confirmDiscardModal && canDel;
         }
     }
 
     private void syncResetButtons() {
         if (resetBtn == null) return;
-        resetBtn.setVisible(!confirmResetInline);
+        resetBtn.visible = !confirmResetInline;
         resetBtn.active = !confirmDiscardModal && !confirmResetInline;
-        resetConfirmBtn.setVisible(confirmResetInline);
+        resetConfirmBtn.visible = confirmResetInline;
         resetConfirmBtn.active = !confirmDiscardModal && confirmResetInline;
-        resetCancelBtn.setVisible(confirmResetInline);
+        resetCancelBtn.visible = confirmResetInline;
         resetCancelBtn.active = !confirmDiscardModal && confirmResetInline;
     }
 
     private void clickSound() {
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
+        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 
     // ------------------------------------------------------------------ theme helpers (aligned with OptionScreen)
@@ -341,10 +341,10 @@ final class WheelEditor extends ModelMenuScreen {
             @Override public boolean isBordered() { return false; }
 
             @Override
-            public void extractWidgetRenderState(GuiGraphicsExtractor g) {
+            public void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
                 g.fill(getX(), getY(), getRight(), getBottom(), isHovered() ? theme.control() : theme.cell());
                 if (isFocused()) g.fill(getX(), getBottom() - 1, getRight(), getBottom(), theme.accent());
-                super.extractWidgetRenderState(g);
+                super.extractWidgetRenderState(g, mouseX, mouseY, partialTick);
             }
         };
         box.setTextShadow(false);
@@ -450,7 +450,7 @@ final class WheelEditor extends ModelMenuScreen {
         searchBox = editorField(paneL, searchT, paneR - paneL, searchLabel(), true);
         searchBox.setMaxLength(100);
         searchBox.setValue(searchQuery);
-        searchBox.setVisible(tab != Tab.STEPS);
+        searchBox.visible = tab != Tab.STEPS;
         searchBox.setResponder(val -> {
             searchQuery = val;
             collapsedSearchGroups.clear();
@@ -968,13 +968,12 @@ final class WheelEditor extends ModelMenuScreen {
 
     // ------------------------------------------------------------------ rendering (matches OptionScreen & ModelSettingsScreen)
 
-    @Override
     public void extractBackground(GuiGraphicsExtractor graphics) {
         extractBlurredBackground(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         long now = System.nanoTime();
         if (lastFrameNanos == 0L) lastFrameNanos = now;
         float dt = Math.min(0.1F, (now - lastFrameNanos) / 1.0e9F);
@@ -984,8 +983,8 @@ final class WheelEditor extends ModelMenuScreen {
         scrollDisplay += (scrollOffset - scrollDisplay) * lerp;
         if (Math.abs(scrollOffset - scrollDisplay) < 0.5F) scrollDisplay = (float) scrollOffset;
 
-        int mx = confirmDiscardModal ? -1000 : g.mouseX();
-        int my = confirmDiscardModal ? -1000 : g.mouseY();
+        int mx = confirmDiscardModal ? -1000 : mouseX;
+        int my = confirmDiscardModal ? -1000 : mouseY;
         boolean rounded = theme.isRounded();
 
         g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
@@ -997,8 +996,8 @@ final class WheelEditor extends ModelMenuScreen {
         drawSlotSummary(g, mx, my);
         if (showTabBar()) drawTabs(g, mx, my);
         drawListArea(g, mx, my);
-        super.extractRenderState(g);
-        if (searchBox.isVisible() && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
+        super.extractRenderState(g, mouseX, mouseY, partialTick);
+        if (searchBox.visible && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
             WhiteRoundedUi.drawSearchHint(g, font, searchBox, searchBox.getMessage(), theme.muted());
         }
 
@@ -1020,7 +1019,7 @@ final class WheelEditor extends ModelMenuScreen {
                 g.text(font, line, modalX + 12, ly, theme.muted(), false);
                 ly += font.lineHeight + 2;
             }
-            for (var b : modalButtons) b.extractRenderState(g);
+            for (var b : modalButtons) b.extractRenderState(g, mouseX, mouseY, partialTick);
         }
     }
 

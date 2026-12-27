@@ -27,7 +27,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.social.EntityPortraitWidget;
+import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -229,16 +229,12 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         super.removed();
     }
 
-    @Override
     public void extractBackground(GuiGraphicsExtractor graphics) {
         extractBlurredBackground(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
-        int mouseX = guiGraphics.mouseX();
-        int mouseY = guiGraphics.mouseY();
-        float partialTick = guiGraphics.partialTicks();
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         double progress = modeMotion.value(Util.getMillis());
         boolean switching = progress != (disableMode ? 1 : 0);
         if (!switching) releaseInactiveMode();
@@ -256,16 +252,14 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         int hoverX = suppressHover ? -1000 : mouseX;
         int hoverY = suppressHover ? -1000 : mouseY;
         if (progress < 1) {
-            renderModelPreview(guiGraphics, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+            renderModelPreview(guiGraphics, mouseX, mouseY, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
         }
         if (progress > 0 && disableView != null) {
             guiGraphics.nextStratum();
             ModelDisableView activeView = disableView;
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress));
-            else activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
+            activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
         }
-        if (suppressHover) guiGraphics.extractWithoutMouse(() -> renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress));
-        else renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
+        renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
 
         guiGraphics.nextStratum();
         if (!disableMode) {
@@ -274,30 +268,28 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             guiGraphics.text(this.font, version, versionX, uiY("version"), galleryStyle.color("muted"), !WhiteRoundedUi.active());
         }
         for (AbstractWidget widget : stageWidgets) {
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            if (suppressHover) widget.extractRenderState(guiGraphics, hoverX, hoverY, partialTick);
             else {
-                widget.extractRenderState(guiGraphics);
+                widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
                 if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
             }
         }
         for (AbstractWidget widget : sharedWidgets) {
             if (widget == modeButton && !occluded) {
-                widget.extractRenderState(guiGraphics);
+                widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
                 modeButton.renderTooltip(guiGraphics, this, mouseX, mouseY);
-            } else if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            } else if (suppressHover) widget.extractRenderState(guiGraphics, hoverX, hoverY, partialTick);
             else {
-                widget.extractRenderState(guiGraphics);
+                widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
                 if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
             }
         }
         if (disableMode) {
             ModelDisableView activeView = disableView;
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderControls(guiGraphics, hoverX, hoverY, partialTick));
-            else activeView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
+            activeView.renderControls(guiGraphics, hoverX, hoverY, partialTick);
             disableView.renderTreeMenu(guiGraphics, mouseX, mouseY, partialTick);
         } else {
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching));
-            else selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching);
+            selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching);
         }
     }
 
@@ -327,7 +319,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         }
     }
 
-    public void renderModelPreview(GuiGraphicsExtractor guiGraphics, float partialTick) {
+    public void renderModelPreview(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer != null) {
             int px = uiX("playerPreview");
@@ -336,9 +328,9 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             int ph = uiHeight("playerPreview");
             guiGraphics.nextStratum();
             renderStageFloor(guiGraphics, px, py, pw, ph);
-            EntityPortraitWidget.extractEntityInInventoryFollowsMouse(guiGraphics,
+            InventoryScreen.extractEntityInInventoryFollowsMouse(guiGraphics,
                     px, py, px + pw, py + ph,
-                    72, 0.0625f, localPlayer);
+                    72, 0.0625f, mouseX, mouseY, localPlayer);
             guiGraphics.nextStratum();
             PlayerCapability.get(localPlayer).ifPresent(cap -> {
                 String rawName = ClientModelManager.getModelContext(cap.getModelId()).map(it -> {
@@ -388,7 +380,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         if (selection.clickControls(event, doubleClick)) return true;
         if (!super.mouseClicked(event, doubleClick)) return selection.clickBackground(event);
         // A folder click can replace its own widget before Minecraft assigns focus.
-        if (getFocused() instanceof AbstractWidget widget && (!widget.isVisible() || !children().contains(widget))) {
+        if (getFocused() instanceof AbstractWidget widget && (!widget.visible || !children().contains(widget))) {
             setFocused(null);
         }
         return true;

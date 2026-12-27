@@ -33,7 +33,7 @@ public final class AnimationRow extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         boolean selected = animKey.equals(owner.currentAnimation());
         var font = Minecraft.getInstance().font;
         int textY = getY() + (height - 8) / 2;
@@ -42,7 +42,7 @@ public final class AnimationRow extends OptionRow<Object> {
             if (selected) {
                 RoundedRect.fill(g, getX() + 3, getY(), width - 6, height, 5, theme.selected());
             }
-            selectionBar.drawVertical(g, getX(), getY(), height, selected, isHighlighted());
+            selectionBar.drawVertical(g, getX(), getY(), height, selected, isHoveredOrFocused());
             g.text(font, label, getX() + 8, textY, selected ? WhiteRoundedUi.MODERN_ACCENT_BLUE : theme.ink(), false);
         } else {
             g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));

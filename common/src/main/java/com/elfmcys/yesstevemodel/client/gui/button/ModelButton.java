@@ -28,7 +28,7 @@ import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.InputWithModifiers;
@@ -137,7 +137,7 @@ public class ModelButton extends Button {
         ClientModelManager.selectModel(this.targetModelId, this.modelIdHolder.isModelReady() ? this.modelIdHolder.getCurrentTextureName() : null);
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         AnimationTracker animationTracker = this.modelIdHolder.getAnimationStateMachine();
         if (isHovered()) {
             this.lastHoverTime = Util.getMillis();
@@ -159,7 +159,7 @@ public class ModelButton extends Button {
         int previewHeight = Math.max(1, this.height - 20);
         var theme = DefaultUiTheme.configured();
         boolean whiteRounded = theme.isRounded();
-        boolean highlighted = !this.isStarred && isHighlighted();
+        boolean highlighted = !this.isStarred && isHoveredOrFocused();
         boolean equipped = minecraft.player != null && PlayerCapability.get(minecraft.player)
                 .map(cap -> this.targetModelId.equals(cap.getModelId())).orElse(false);
         // Model cards stay square even in the rounded UI theme.
@@ -171,7 +171,7 @@ public class ModelButton extends Button {
             guiGraphics.fill(x, y, x + this.width, y + this.height, this.isStarred ? 0x7F000000 : theme.cell(false, highlighted));
         }
         if (this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent()) {
-            guiGraphics.blit(GuiPipeline.TEXTURED, this.backgroundTexture.getResourceLocation().get(),
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.backgroundTexture.getResourceLocation().get(),
                     x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
@@ -186,7 +186,7 @@ public class ModelButton extends Button {
         }
         guiGraphics.nextStratum();
         if (this.foregroundTexture != null && this.foregroundTexture.getResourceLocation().isPresent()) {
-            guiGraphics.blit(GuiPipeline.TEXTURED, this.foregroundTexture.getResourceLocation().get(),
+            guiGraphics.blit(RenderPipelines.GUI_TEXTURED, this.foregroundTexture.getResourceLocation().get(),
                     x, y, 0.0f, 0.0f, this.width, this.height, this.width, this.height);
         }
         boolean hasCustomBackground = this.backgroundTexture != null && this.backgroundTexture.getResourceLocation().isPresent();

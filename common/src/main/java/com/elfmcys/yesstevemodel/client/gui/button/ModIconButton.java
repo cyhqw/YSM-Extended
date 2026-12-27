@@ -38,8 +38,8 @@ public class ModIconButton extends FlatColorButton {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
-        super.extractContents(guiGraphics);
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(guiGraphics, mouseX, mouseY, partialTick);
         int iconOffsetX = (width - 16) / 2;
         int iconOffsetY = (height - 16) / 2;
         LocalPlayer localPlayer = Minecraft.getInstance().player;

@@ -189,15 +189,15 @@ final class ModelSelectionView {
         var grid = layout.grid();
         page = ModelListQuery.page(matches, requestedPage, grid.pageSize());
         setRequestedPage(page.index());
-        parentButton.setVisible(canNavigateUp());
-        parentButton.active = parentButton.isVisible();
+        parentButton.visible = canNavigateUp();
+        parentButton.active = parentButton.visible;
         boolean multiPage = page.maxPage() > 0;
         if (previousButton != null) {
-            previousButton.setVisible(multiPage);
+            previousButton.visible = multiPage;
             previousButton.active = multiPage && page.index() > 0;
         }
         if (nextButton != null) {
-            nextButton.setVisible(multiPage);
+            nextButton.visible = multiPage;
             nextButton.active = multiPage && page.index() < page.maxPage();
         }
         cards.show(grid, page.entries(), registerAll);
@@ -317,7 +317,7 @@ final class ModelSelectionView {
         }
         if (InputConstants.getKey(event).getNumericKeyValue().isPresent()) return true;
         String previous = search.getValue();
-        if (!search.keyPressed(event)) return search.isFocused() && search.isVisible() && !event.isEscape();
+        if (!search.keyPressed(event)) return search.isFocused() && search.visible && !event.isEscape();
         refreshIfSearchChanged(previous);
         return true;
     }
@@ -354,7 +354,7 @@ final class ModelSelectionView {
     }
 
     private static void playClick() {
-        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK));
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
     }
 
     boolean isOccluding(int mouseX, int mouseY) {
@@ -388,7 +388,7 @@ final class ModelSelectionView {
         }
         int separatorX = uiX("separator"), separatorY = uiY("separator");
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
-        search.extractRenderState(guiGraphics);
+        search.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
         if (search.getValue().isEmpty() && !search.isFocused()) {
             WhiteRoundedUi.drawSearchHint(guiGraphics, font, search, Component.translatable("gui.yes_steve_model.search"), style.color("muted"));
         }
@@ -400,13 +400,13 @@ final class ModelSelectionView {
         renderBreadcrumb(guiGraphics, mouseX, mouseY);
         renderSyncStatus(guiGraphics);
         for (AbstractWidget widget : controls) {
-            if (!widget.isVisible()) continue;
-            widget.extractRenderState(guiGraphics);
+            if (!widget.visible) continue;
+            widget.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
             if (widget instanceof IconButton icon) icon.renderTooltip(guiGraphics, owner, mouseX, mouseY);
         }
         if (switching) return;
         cards.renderTooltips(guiGraphics, mouseX, mouseY);
-        suggestions.extractRenderState(guiGraphics);
+        suggestions.extractRenderState(guiGraphics, mouseX, mouseY, partialTick);
         if (search.isHovered() && !suggestions.isVisible()) {
             MutableComponent tip = Component.translatable("gui.yes_steve_model.search.tip").withStyle(ChatFormatting.GRAY);
             guiGraphics.nextStratum();

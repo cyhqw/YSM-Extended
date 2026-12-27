@@ -40,8 +40,8 @@ public class TabButton extends AbstractWidget {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
-        boolean highlight = isHighlighted();
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        boolean highlight = isHoveredOrFocused();
         int ink;
         int textY;
         if (theme.isDefaultConfig()) {

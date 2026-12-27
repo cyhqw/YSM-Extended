@@ -6,7 +6,6 @@ import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
-import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
@@ -22,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -32,7 +32,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     public final ModelAssembly renderContext;
     public final String modelId;
-    public final OrderedStringMap<String, ? extends OuterFileTexture> textureMap;
+    public final OrderedStringMap<String, ? extends AbstractTexture> textureMap;
     private final PlayerPreviewEntity modelHolder;
     private EditBox searchBox;
     private String currentAnimation = StringPool.EMPTY;
@@ -149,7 +149,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         searchBox.setValue(oldQuery);
         searchBox.setResponder(s -> applySearchFilter());
         addRenderableWidget(searchBox);
-        searchBox.setVisible(activeGroup != null && !(activeGroup instanceof TextureGroup));
+        searchBox.visible = activeGroup != null && !(activeGroup instanceof TextureGroup);
     }
 
     private static Component previewText(String key) { return Component.translatable("gui.yes_steve_model.preview." + key); }
@@ -164,7 +164,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         rowAreaTop = showSearch ? previewTop + SEARCH_HEIGHT + 4 : previewTop;
         super.selectGroup(group);
         if (searchBox != null) {
-            searchBox.setVisible(showSearch);
+            searchBox.visible = showSearch;
             if (!showSearch && getFocused() == searchBox) setFocused(null);
         }
         applySearchFilter();
@@ -208,7 +208,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-        if (searchBox.isVisible() && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
+        if (searchBox.visible && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
             WhiteRoundedUi.drawSearchHint(g, font, searchBox, previewText("search"), theme.muted());
         }
         if (activeRows.isEmpty()) {

@@ -68,7 +68,7 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
             }
 
             @Override
-            protected void extractContents(GuiGraphicsExtractor g) {
+            protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
                 int y = getInnerTop();
                 for (var line : lines) {
                     g.text(font, line, getInnerLeft(), y, theme.ink(), !theme.isRounded());
@@ -77,10 +77,10 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
             }
 
             @Override
-            protected void extractScrollbar(GuiGraphicsExtractor g) {
+            protected void extractScrollbar(GuiGraphicsExtractor g, int mouseX, int mouseY) {
                 if (!scrollable()) return;
                 int x = scrollBarX() + 1;
-                int color = isHighlighted() ? theme.accent() : theme.muted();
+                int color = isHoveredOrFocused() ? theme.accent() : theme.muted();
                 if (theme.isRounded()) RoundedRect.pill(g, x, scrollBarY(), 3, scrollerHeight(), color);
                 else g.fill(x, scrollBarY(), x + 4, scrollBarY() + scrollerHeight(), color);
             }
@@ -109,13 +109,12 @@ abstract class ModelNoticeScreen extends ModelMenuScreen {
         return addRenderableWidget(button);
     }
 
-    @Override
     public void extractBackground(GuiGraphicsExtractor g) {
         extractBlurredBackground(g);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
-        ScreenRenderHelper.renderWidgets(this, g, g.mouseX(), g.mouseY(), g.partialTicks());
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        ScreenRenderHelper.renderWidgets(this, g, mouseX, mouseY, partialTick);
     }
 }

@@ -110,16 +110,12 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
         }
     }
 
-    @Override
     public void extractBackground(GuiGraphicsExtractor graphics) {
         extractBlurredBackground(graphics);
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
-        int mouseX = guiGraphics.mouseX();
-        int mouseY = guiGraphics.mouseY();
-        float partialTick = guiGraphics.partialTicks();
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         int boxLeft = this.mouseStartX;
         int boxTop = this.mouseStartY;
         int boxRight = (int) (boxLeft + this.rotationX);

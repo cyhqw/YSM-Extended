@@ -6,7 +6,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.Vector3v;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionManager;
 import com.elfmcys.yesstevemodel.client.animation.condition.ArmorConditions;
-import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.controllers.FirstPersonArmAnimationController;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.controllers.PlayerAnimationController;
@@ -17,10 +16,10 @@ import com.elfmcys.yesstevemodel.client.entity.PlayerGeoEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import org.jetbrains.annotations.Nullable;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 
-import java.util.List;
 import java.util.function.Consumer;
+import java.util.List;
 
 public class PlayerModelBundle {
 
@@ -38,11 +37,11 @@ public class PlayerModelBundle {
 
     private final Object2ReferenceMap<String, AnimationController> animationEntries;
 
-    private final OrderedStringMap<String, ? extends OuterFileTexture> textures;
+    private final OrderedStringMap<String, ? extends AbstractTexture> textures;
 
     private final String defaultTextureName;
 
-    private final OuterFileTexture defaultTexture;
+    private final AbstractTexture defaultTexture;
 
     private final Consumer<CustomPlayerEntity> playerControllerInstaller;
 
@@ -52,15 +51,10 @@ public class PlayerModelBundle {
 
     private final boolean fallFlyingPitchHandledByAnimation;
 
-    @Nullable
     private final BoneAnimation lanceHeadCorrection;
 
-    @Nullable
     public BoneAnimation getLanceHeadCorrection() { return lanceHeadCorrection; }
 
-    // Some rigs counter-rotate a child of Head on the same keys as UpperBody. The inherited
-    // charge replaces both UpperBody and Head, so blend that extra rotation out with them.
-    @Nullable
     private static BoneAnimation lanceHeadCorrection(GeoModel model, Animation run) {
         if (run == null || run.isFromPrimaryAssembly || model.bakedBones == null) return null;
         BoneAnimation torso = null;
@@ -125,8 +119,8 @@ public class PlayerModelBundle {
                              ConditionManager conditionManager,
                              ArmorConditions modelProcessor,
                              Object2ReferenceMap<String, AnimationController> animationEntries,
-                             OrderedStringMap<String, ? extends OuterFileTexture> textures,
-                             String defaultTextureName, OuterFileTexture defaultTexture, ModelResourceBundle modelResourceBundle) {
+                             OrderedStringMap<String, ? extends AbstractTexture> textures,
+                             String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle) {
         this.mainModel = mainModel;
         this.fallFlyingPitchHandledByAnimation = detectsFallFlyingRootRotation(mainModel, mainAnimations);
         this.lanceHeadCorrection = lanceHeadCorrection(mainModel, mainAnimations.get("run"));
@@ -172,7 +166,7 @@ public class PlayerModelBundle {
         return this.animationEntries;
     }
 
-    public OrderedStringMap<String, ? extends OuterFileTexture> getTextures() {
+    public OrderedStringMap<String, ? extends AbstractTexture> getTextures() {
         return this.textures;
     }
 
@@ -180,7 +174,7 @@ public class PlayerModelBundle {
         return this.defaultTextureName;
     }
 
-    public OuterFileTexture getDefaultTexture() {
+    public AbstractTexture getDefaultTexture() {
         return this.defaultTexture;
     }
 
