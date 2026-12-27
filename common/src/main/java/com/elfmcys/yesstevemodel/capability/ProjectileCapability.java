@@ -15,6 +15,11 @@ import java.util.Optional;
 public class ProjectileCapability extends GeckoProjectileEntity {
 
     @ExpectPlatform
+    public static Optional<ProjectileCapability> find(Entity entity) {
+        throw new AssertionError();
+    }
+
+    @ExpectPlatform
     public static Optional<ProjectileCapability> get(Entity entity) {
         throw new AssertionError();
     }

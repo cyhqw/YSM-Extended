@@ -9,6 +9,9 @@ import java.util.Optional;
 
 public final class ProjectileModelCapabilityImpl {
     private ProjectileModelCapabilityImpl() {}
+    public static Optional<ProjectileModelCapability> find(Entity entity) {
+        return EntityModelState.find(entity, ProjectileModelCapability.class);
+    }
     public static Optional<ProjectileModelCapability> get(Entity entity) {
         return EntityModelState.get(entity, ProjectileModelCapability.class, ProjectileModelCapability::new);
     }

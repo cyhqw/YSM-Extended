@@ -18,11 +18,16 @@ public final class ClientEntityStateStore {
     private final Map<Entity, Map<Class<?>, Object>> STATES = new IdentityHashMap<>();
     private final Map<Entity, Long> REMOVED_PROJECTILES = new IdentityHashMap<>();
 
+    public synchronized <T> Optional<T> find(Entity entity, Class<T> type) {
+        // Keep removed projectiles discoverable for the lifetime of their pickup particle.
+        Map<Class<?>, Object> states = STATES.get(entity);
+        return states == null ? Optional.empty() : Optional.ofNullable(type.cast(states.get(type)));
+    }
+
     public synchronized <T> Optional<T> get(Entity entity, Class<T> type, Supplier<T> factory) {
         if (entity == null || !entity.level().isClientSide()) return Optional.empty();
-        Map<Class<?>, Object> states = STATES.get(entity);
-        T state = states == null ? null : type.cast(states.get(type));
-        if (state != null) return Optional.of(state);
+        Optional<T> existing = find(entity, type);
+        if (existing.isPresent()) return existing;
         if (!RenderSystem.isOnRenderThread() || entity.isRemoved()) return Optional.empty();
 
         T created = Objects.requireNonNull(factory.get());
