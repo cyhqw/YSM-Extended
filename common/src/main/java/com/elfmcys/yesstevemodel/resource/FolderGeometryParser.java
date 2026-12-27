@@ -1,14 +1,20 @@
 package com.elfmcys.yesstevemodel.resource;
 
+import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+
+import java.io.IOException;
 
 final class FolderGeometryParser {
     private FolderGeometryParser() {}
@@ -16,21 +22,44 @@ final class FolderGeometryParser {
     // Legacy main-geometry metadata is a fallback; the owning model assembly decides how to apply it.
     record Result(RawYsmModel.RawGeometry geometry, @Nullable JsonObject legacyMetadata) {}
 
-    static Result parse(JsonObject root, int modelType, String hash) {
-        JsonArray geometries = root.has("minecraft:geometry") ? root.getAsJsonArray("minecraft:geometry") : null;
-        if (geometries == null || geometries.isEmpty()) return new Result(new RawYsmModel.RawGeometry(), null);
+    static Result parse(JsonReader reader, int modelType) throws IOException {
+        Result result = null;
+        reader.beginObject();
+        while (reader.hasNext()) {
+            if (!"minecraft:geometry".equals(reader.nextName())) {
+                reader.skipValue();
+                continue;
+            }
+            reader.beginArray();
+            result = reader.hasNext() ? readFirstGeometry(reader, modelType) : null;
+            while (reader.hasNext()) reader.skipValue();
+            reader.endArray();
+        }
+        reader.endObject();
+        return result != null ? result : new Result(new RawYsmModel.RawGeometry(), null);
+    }
 
-        JsonObject geoObj = geometries.get(0).getAsJsonObject();
+    private static Result readFirstGeometry(JsonReader reader, int modelType) throws IOException {
         RawYsmModel.RawGeometry geo = new RawYsmModel.RawGeometry();
-        geo.sha256 = hash;
-        JsonObject legacyMetadata = null;
-
         geo.modelType = modelType;
         geo.unkFloat1 = 0.7f;
         geo.unkFloat2 = 0.7f;
-
-        if (geoObj.has("description")) {
-            JsonObject desc = geoObj.getAsJsonObject("description");
+        JsonObject desc = null;
+        reader.beginObject();
+        while (reader.hasNext()) {
+            switch (reader.nextName()) {
+                case "description" -> desc = JsonParser.parseReader(reader).getAsJsonObject();
+                case "bones" -> {
+                    geo.bones.clear();
+                    if (reader.peek() == JsonToken.BEGIN_ARRAY) readBones(reader, geo);
+                    else reader.skipValue();
+                }
+                default -> reader.skipValue();
+            }
+        }
+        reader.endObject();
+        JsonObject legacyMetadata = null;
+        if (desc != null) {
             geo.identifier = getStr(desc, "identifier", "");
             geo.textureWidth = (float) getDouble(desc, "texture_width", 64.0);
             geo.textureHeight = (float) getDouble(desc, "texture_height", 64.0);
@@ -49,69 +78,89 @@ final class FolderGeometryParser {
             }
         }
 
-        if (geoObj.has("bones") && geoObj.get("bones").isJsonArray()) {
-            CubeBaker baker = new CubeBaker();
-            for (JsonElement boneElem : geoObj.getAsJsonArray("bones")) {
-                if (!boneElem.isJsonObject()) continue;
-                JsonObject bObj = boneElem.getAsJsonObject();
-                RawYsmModel.RawBone bone = new RawYsmModel.RawBone();
-                bone.name = getStr(bObj, "name", "");
-                bone.parentName = getStr(bObj, "parent", "");
-
-                if (bObj.has("pivot")) {
-                    JsonArray pivot = bObj.getAsJsonArray("pivot");
-                    bone.pivot = new float[]{-pivot.get(0).getAsFloat(), pivot.get(1).getAsFloat(), pivot.get(2).getAsFloat()};
+        // Description may follow bones. Keep UV edges in pixels until the final texture size is known.
+        for (var bone : geo.bones) {
+            for (var cube : bone.cubes) {
+                for (var face : cube.faces) {
+                    float[] uv = face.uvs;
+                    uv[0] = uv[6] = uv[0] / geo.textureWidth;
+                    uv[2] = uv[4] = uv[2] / geo.textureWidth;
+                    uv[1] = uv[3] = uv[1] / geo.textureHeight;
+                    uv[5] = uv[7] = uv[5] / geo.textureHeight;
                 }
-                if (bObj.has("rotation")) {
-                    JsonArray rot = bObj.getAsJsonArray("rotation");
-                    bone.rotation = new float[]{(float) -Math.toRadians(rot.get(0).getAsFloat()), (float) -Math.toRadians(rot.get(1).getAsFloat()), (float) Math.toRadians(rot.get(2).getAsFloat())};
-                }
-
-                float boneInflate = (float) getDouble(bObj, "inflate", 0.0);
-                boolean boneMirror = getBool(bObj, "mirror", false);
-
-                if (bObj.has("cubes") && bObj.get("cubes").isJsonArray()) {
-                    for (JsonElement cElem : bObj.getAsJsonArray("cubes")) {
-                        if (!cElem.isJsonObject()) continue;
-                        JsonObject cObj = cElem.getAsJsonObject();
-                        RawYsmModel.RawCube cube = new RawYsmModel.RawCube();
-
-                        float inflate = cObj.has("inflate") ? cObj.get("inflate").getAsFloat() : boneInflate;
-                        boolean mirror = cObj.has("mirror") ? cObj.get("mirror").getAsBoolean() : boneMirror;
-
-                        float[] origin = getFloatArray(cObj, "origin", 3);
-                        float[] size = getFloatArray(cObj, "size", 3);
-
-                        float cx = -origin[0] - size[0] - inflate;
-                        float cy = origin[1] - inflate;
-                        float cz = origin[2] - inflate;
-                        float cw = size[0] + inflate * 2;
-                        float ch = size[1] + inflate * 2;
-                        float cd = size[2] + inflate * 2;
-
-                        Matrix4f cubeBakeMat = baker.pose.identity();
-                        if (cObj.has("rotation") || cObj.has("pivot")) {
-                            float[] cpvt = getFloatArray(cObj, "pivot", 3);
-                            float[] crot = getFloatArray(cObj, "rotation", 3);
-                            cubeBakeMat.translate(-cpvt[0] / 16f, cpvt[1] / 16f, cpvt[2] / 16f);
-                            cubeBakeMat.rotateZ((float) Math.toRadians(crot[2]));
-                            cubeBakeMat.rotateY((float) -Math.toRadians(crot[1]));
-                            cubeBakeMat.rotateX((float) -Math.toRadians(crot[0]));
-                            cubeBakeMat.translate(cpvt[0] / 16f, -cpvt[1] / 16f, -cpvt[2] / 16f);
-                        }
-                        JsonElement uv = cObj.get("uv");
-                        if (uv != null && (uv.isJsonObject() || uv.isJsonArray())) {
-                            baker.prepare(cx, cy, cz, cw, ch, cd);
-                            if (uv.isJsonObject()) baker.faces(cube, uv.getAsJsonObject(), mirror, geo);
-                            else baker.box(cube, uv.getAsJsonArray(), size, mirror, geo);
-                        }
-                        bone.cubes.add(cube);
-                    }
-                }
-                geo.bones.add(bone);
             }
         }
         return new Result(geo, legacyMetadata);
+    }
+
+    private static void readBones(JsonReader reader, RawYsmModel.RawGeometry geo) throws IOException {
+        CubeBaker baker = new CubeBaker();
+        reader.beginArray();
+        while (reader.hasNext()) {
+            if ((geo.bones.size() & 31) == 0) ModelLoadCheckpoint.check();
+            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                geo.bones.add(parseBone(JsonParser.parseReader(reader).getAsJsonObject(), baker));
+            } else reader.skipValue();
+        }
+        reader.endArray();
+    }
+
+    private static RawYsmModel.RawBone parseBone(JsonObject bObj, CubeBaker baker) {
+        RawYsmModel.RawBone bone = new RawYsmModel.RawBone();
+        bone.name = getStr(bObj, "name", "");
+        bone.parentName = getStr(bObj, "parent", "");
+
+        if (bObj.has("pivot")) {
+            JsonArray pivot = bObj.getAsJsonArray("pivot");
+            bone.pivot = new float[]{-pivot.get(0).getAsFloat(), pivot.get(1).getAsFloat(), pivot.get(2).getAsFloat()};
+        }
+        if (bObj.has("rotation")) {
+            JsonArray rot = bObj.getAsJsonArray("rotation");
+            bone.rotation = new float[]{(float) -Math.toRadians(rot.get(0).getAsFloat()), (float) -Math.toRadians(rot.get(1).getAsFloat()), (float) Math.toRadians(rot.get(2).getAsFloat())};
+        }
+
+        float boneInflate = (float) getDouble(bObj, "inflate", 0.0);
+        boolean boneMirror = getBool(bObj, "mirror", false);
+
+        if (bObj.has("cubes") && bObj.get("cubes").isJsonArray()) {
+            for (JsonElement cElem : bObj.getAsJsonArray("cubes")) {
+                if (!cElem.isJsonObject()) continue;
+                JsonObject cObj = cElem.getAsJsonObject();
+                RawYsmModel.RawCube cube = new RawYsmModel.RawCube();
+
+                float inflate = cObj.has("inflate") ? cObj.get("inflate").getAsFloat() : boneInflate;
+                boolean mirror = cObj.has("mirror") ? cObj.get("mirror").getAsBoolean() : boneMirror;
+
+                float[] origin = getFloatArray(cObj, "origin", 3);
+                float[] size = getFloatArray(cObj, "size", 3);
+
+                float cx = -origin[0] - size[0] - inflate;
+                float cy = origin[1] - inflate;
+                float cz = origin[2] - inflate;
+                float cw = size[0] + inflate * 2;
+                float ch = size[1] + inflate * 2;
+                float cd = size[2] + inflate * 2;
+
+                Matrix4f cubeBakeMat = baker.pose.identity();
+                if (cObj.has("rotation") || cObj.has("pivot")) {
+                    float[] cpvt = getFloatArray(cObj, "pivot", 3);
+                    float[] crot = getFloatArray(cObj, "rotation", 3);
+                    cubeBakeMat.translate(-cpvt[0] / 16f, cpvt[1] / 16f, cpvt[2] / 16f);
+                    cubeBakeMat.rotateZ((float) Math.toRadians(crot[2]));
+                    cubeBakeMat.rotateY((float) -Math.toRadians(crot[1]));
+                    cubeBakeMat.rotateX((float) -Math.toRadians(crot[0]));
+                    cubeBakeMat.translate(cpvt[0] / 16f, -cpvt[1] / 16f, -cpvt[2] / 16f);
+                }
+                JsonElement uv = cObj.get("uv");
+                if (uv != null && (uv.isJsonObject() || uv.isJsonArray())) {
+                    baker.prepare(cx, cy, cz, cw, ch, cd);
+                    if (uv.isJsonObject()) baker.faces(cube, uv.getAsJsonObject(), mirror);
+                    else baker.box(cube, uv.getAsJsonArray(), size, mirror);
+                }
+                bone.cubes.add(cube);
+            }
+        }
+        return bone;
     }
 
     private enum Side {
@@ -152,12 +201,12 @@ final class FolderGeometryParser {
             }
         }
 
-        void faces(RawYsmModel.RawCube cube, JsonObject faces, boolean mirror, RawYsmModel.RawGeometry geo) {
+        void faces(RawYsmModel.RawCube cube, JsonObject faces, boolean mirror) {
             for (Side side : Side.ORDER) {
                 JsonObject face = faces.getAsJsonObject(side.uvSide(mirror).key);
                 if (face == null) continue;
                 JsonArray uv = face.getAsJsonArray("uv"), size = face.getAsJsonArray("uv_size");
-                face(cube, side, mirror, geo, component(uv, 0), component(uv, 1), component(size, 0), component(size, 1));
+                face(cube, side, mirror, component(uv, 0), component(uv, 1), component(size, 0), component(size, 1));
             }
         }
 
@@ -165,33 +214,34 @@ final class FolderGeometryParser {
             return values == null || index >= values.size() ? 0 : values.get(index).getAsFloat();
         }
 
-        void box(RawYsmModel.RawCube cube, JsonArray origin, float[] size, boolean mirror, RawYsmModel.RawGeometry geo) {
+        void box(RawYsmModel.RawCube cube, JsonArray origin, float[] size, boolean mirror) {
             float left = origin.get(0).getAsFloat(), top = origin.get(1).getAsFloat();
             float width = (float) Math.floor(size[0]), height = (float) Math.floor(size[1]), depth = (float) Math.floor(size[2]);
             float front = left + depth, right = front + width, middle = top + depth;
-            face(cube, Side.NORTH, mirror, geo, front, middle, width, height);
-            face(cube, Side.SOUTH, mirror, geo, right + depth, middle, width, height);
-            face(cube, Side.EAST, mirror, geo, mirror ? right : left, middle, depth, height);
-            face(cube, Side.WEST, mirror, geo, mirror ? left : right, middle, depth, height);
-            face(cube, Side.UP, mirror, geo, front, top, width, depth);
-            face(cube, Side.DOWN, mirror, geo, right, middle, width, -depth);
+            face(cube, Side.NORTH, mirror, front, middle, width, height);
+            face(cube, Side.SOUTH, mirror, right + depth, middle, width, height);
+            face(cube, Side.EAST, mirror, mirror ? right : left, middle, depth, height);
+            face(cube, Side.WEST, mirror, mirror ? left : right, middle, depth, height);
+            face(cube, Side.UP, mirror, front, top, width, depth);
+            face(cube, Side.DOWN, mirror, right, middle, width, -depth);
         }
 
-        void face(RawYsmModel.RawCube cube, Side side, boolean mirror, RawYsmModel.RawGeometry geo,
+        void face(RawYsmModel.RawCube cube, Side side, boolean mirror,
                   float left, float top, float width, float height) {
             var face = new RawYsmModel.RawFace();
             normal.set(side.normalX, side.normalY, side.normalZ).mul(normalMatrix).normalize();
             face.normal[0] = normal.x; face.normal[1] = normal.y; face.normal[2] = normal.z;
             for (int vertex = 0; vertex < 4; vertex++) {
                 var corner = corners[side.corners[vertex]];
-                float[] position = face.positions[vertex];
-                position[0] = corner.x; position[1] = corner.y; position[2] = corner.z;
+                int offset = vertex * 3;
+                face.positions[offset] = corner.x;
+                face.positions[offset + 1] = corner.y;
+                face.positions[offset + 2] = corner.z;
             }
-            float minU = left / geo.textureWidth, maxU = (left + width) / geo.textureWidth;
-            face.u[0] = face.u[3] = mirror ? minU : maxU;
-            face.u[1] = face.u[2] = mirror ? maxU : minU;
-            face.v[0] = face.v[1] = top / geo.textureHeight;
-            face.v[2] = face.v[3] = (top + height) / geo.textureHeight;
+            face.uvs[0] = mirror ? left : left + width;
+            face.uvs[2] = mirror ? left + width : left;
+            face.uvs[1] = top;
+            face.uvs[5] = top + height;
             cube.faces.add(face);
         }
     }

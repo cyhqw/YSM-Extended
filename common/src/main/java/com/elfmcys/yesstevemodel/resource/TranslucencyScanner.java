@@ -61,13 +61,14 @@ public class TranslucencyScanner {
     }
 
     int scan(RawYsmModel.RawFace face, byte[] alphaPasses, int passOffset) {
-        float minU = face.u[0], maxU = face.u[0];
-        float minV = face.v[0], maxV = face.v[0];
-        for (int i = 1; i < 4; i++) {
-            minU = Math.min(minU, face.u[i]);
-            maxU = Math.max(maxU, face.u[i]);
-            minV = Math.min(minV, face.v[i]);
-            maxV = Math.max(maxV, face.v[i]);
+        float[] uvs = face.uvs;
+        float minU = uvs[0], maxU = uvs[0];
+        float minV = uvs[1], maxV = uvs[1];
+        for (int i = 2; i < uvs.length; i += 2) {
+            minU = Math.min(minU, uvs[i]);
+            maxU = Math.max(maxU, uvs[i]);
+            minV = Math.min(minV, uvs[i + 1]);
+            maxV = Math.max(maxV, uvs[i + 1]);
         }
         boolean finiteBounds = Float.isFinite(minU) && Float.isFinite(maxU)
                 && Float.isFinite(minV) && Float.isFinite(maxV);

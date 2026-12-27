@@ -323,7 +323,7 @@ final class ClientModelRequests {
             ModelLoadProfiler.duration("default model wait", parsedAt, defaultReady);
             ModelLoadCheckpoint.check();
             String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
-            var deferred = request.priority == ModelLoadPriority.PREVIEW ? new DeferredExpressions() : null;
+            var deferred = request.priority == ModelLoadPriority.PREVIEW ? new DeferredExpressions(raw.properties.previewAnimation) : null;
             ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture, deferred);
             long assembling = System.nanoTime();
             ModelAssembly assembly;

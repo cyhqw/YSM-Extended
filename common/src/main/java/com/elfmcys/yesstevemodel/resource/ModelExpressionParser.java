@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.resource;
 
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.Vector3v;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.MolangParser;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.FloatValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
@@ -36,6 +37,11 @@ public final class ModelExpressionParser implements AutoCloseable {
         ModelExpressionParser scope = new ModelExpressionParser(CURRENT.get(), deferred);
         CURRENT.set(scope);
         return scope;
+    }
+
+    static DeferredExpressions preview() {
+        var scope = CURRENT.get();
+        return scope == null ? null : scope.deferred;
     }
 
     public static IValue parse(String expression, boolean script) {
@@ -84,9 +90,23 @@ public final class ModelExpressionParser implements AutoCloseable {
         }
     }
 
-    /** One model's deferred values. Registration ends before the model can be used or upgraded. */
+    /** Registration ends before a preview is published. Upgrades run on the model worker. */
     public static final class DeferredExpressions {
+        private final String previewAnimation;
         private volatile List<DeferredValue> pending = new ArrayList<>();
+        private volatile List<ModelAnimationConverter.DeferredBones> tracks = new ArrayList<>();
+
+        public DeferredExpressions() { this(null); }
+
+        public DeferredExpressions(String previewAnimation) { this.previewAnimation = previewAnimation; }
+
+        boolean usesClip(String name) {
+            return "idle".equals(name) || name.equals(previewAnimation);
+        }
+
+        void defer(ModelAnimationConverter.DeferredBones bones) {
+            tracks.add(bones);
+        }
 
         private IValue add(String source, boolean script) {
             DeferredValue value = new DeferredValue(source, script);
@@ -95,10 +115,22 @@ public final class ModelExpressionParser implements AutoCloseable {
         }
 
         public boolean isFullyPrepared() {
-            return pending.isEmpty();
+            return pending.isEmpty() && tracks.isEmpty();
         }
 
-        public void prepareAll() {
+        public synchronized void prepareAll() {
+            if (!tracks.isEmpty()) {
+                Vector3v.beginConstantPooling();
+                try (var expressions = ModelExpressionParser.begin()) {
+                    for (var track : tracks) {
+                        ModelLoadCheckpoint.check();
+                        track.prepareInScope();
+                    }
+                    tracks = List.of();
+                } finally {
+                    Vector3v.endConstantPooling();
+                }
+            }
             List<DeferredValue> remaining = pending;
             if (remaining.isEmpty()) return;
             MolangParser parser = GeckoLibCache.getMolangParser();

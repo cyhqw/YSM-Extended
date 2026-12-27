@@ -15,8 +15,9 @@ public final class CubeFaceCulling {
         double maxX = Double.NEGATIVE_INFINITY, maxY = maxX, maxZ = maxX;
         double coordinateUlp = 0;
         for (var face : cube.faces) {
-            for (float[] point : face.positions) {
-                float x = point[0], y = point[1], z = point[2];
+            float[] points = face.positions;
+            for (int p = 0; p < points.length; p += 3) {
+                float x = points[p], y = points[p + 1], z = points[p + 2];
                 if (!Float.isFinite(x) || !Float.isFinite(y) || !Float.isFinite(z)) return false;
                 centerX += x;
                 centerY += y;
@@ -40,8 +41,9 @@ public final class CubeFaceCulling {
             double normalLength = Math.sqrt(nx * nx + ny * ny + nz * nz);
             if (!Double.isFinite(normalLength) || normalLength == 0) continue;
             double x = 0, y = 0, z = 0;
-            for (float[] point : face.positions) {
-                x += point[0]; y += point[1]; z += point[2];
+            float[] points = face.positions;
+            for (int p = 0; p < points.length; p += 3) {
+                x += points[p]; y += points[p + 1]; z += points[p + 2];
             }
             double distance = ((x / 4 - centerX) * nx + (y / 4 - centerY) * ny + (z / 4 - centerZ) * nz) / normalLength;
             if (distance >= -tolerance) continue;

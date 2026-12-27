@@ -293,11 +293,8 @@ public class YSMClientMapper {
                     bq.isTranslucent = (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0;
                     bq.alphaPassOffset = passOffset;
                     System.arraycopy(rf.normal, 0, bq.normal, 0, 3);
-                    for (int vertex = 0; vertex < 4; vertex++) {
-                        System.arraycopy(rf.positions[vertex], 0, bq.positions, vertex * 3, 3);
-                        bq.uvs[vertex * 2] = rf.u[vertex];
-                        bq.uvs[vertex * 2 + 1] = rf.v[vertex];
-                    }
+                    System.arraycopy(rf.positions, 0, bq.positions, 0, 12);
+                    System.arraycopy(rf.uvs, 0, bq.uvs, 0, 8);
                     bc.quads.add(bq);
                 }
                 if (previous != null) {
@@ -556,17 +553,14 @@ public class YSMClientMapper {
     }
 
     private static boolean isNegativeSizedFace(RawYsmModel.RawFace f) {
-        float[] p0 = f.positions[0];
-        float[] p1 = f.positions[1];
-        float[] p2 = f.positions[2];
+        float[] points = f.positions;
+        float ax = points[3] - points[0];
+        float ay = points[4] - points[1];
+        float az = points[5] - points[2];
 
-        float ax = p1[0] - p0[0];
-        float ay = p1[1] - p0[1];
-        float az = p1[2] - p0[2];
-
-        float bx = p2[0] - p0[0];
-        float by = p2[1] - p0[1];
-        float bz = p2[2] - p0[2];
+        float bx = points[6] - points[0];
+        float by = points[7] - points[1];
+        float bz = points[8] - points[2];
 
         float nx = ay * bz - az * by;
         float ny = az * bx - ax * bz;
@@ -574,11 +568,9 @@ public class YSMClientMapper {
 
         float len2 = nx * nx + ny * ny + nz * nz;
         if (len2 <= 1e-10f) {
-            float[] p3 = f.positions[3];
-
-            bx = p3[0] - p0[0];
-            by = p3[1] - p0[1];
-            bz = p3[2] - p0[2];
+            bx = points[9] - points[0];
+            by = points[10] - points[1];
+            bz = points[11] - points[2];
 
             nx = ay * bz - az * by;
             ny = az * bx - ax * bz;

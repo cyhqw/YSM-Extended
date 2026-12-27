@@ -10,6 +10,7 @@ import java.util.*;
 public class YSMBinaryDeserializer implements AutoCloseable{
 
     private final YSMByteBuf reader;
+    private final AnimationValuePool animationValues = new AnimationValuePool();
     private final int format;
     private final RawYsmModel model;
 
@@ -477,9 +478,9 @@ public class YSMBinaryDeserializer implements AutoCloseable{
                     RawYsmModel.RawFace face = new RawYsmModel.RawFace();
                     readVector3D(face.normal);
                     for (int v = 0; v < 4; v++) {
-                        readVector3D(face.positions[v]);
-                        face.u[v] = reader.readFloat(); // u
-                        face.v[v] = reader.readFloat(); // v
+                        readVector3D(face.positions, v * 3);
+                        face.uvs[v * 2] = reader.readFloat();
+                        face.uvs[v * 2 + 1] = reader.readFloat();
                     }
                     cube.faces.add(face);
                 }
@@ -745,7 +746,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             int boneCount = reader.readVarInt();
             for (int i = 0; i < boneCount; ++i) {
                 RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
-                ba.boneName = reader.readString();
+                ba.boneName = animationValues.text(reader.readString());
                 parseChannel(ba.rotation);
                 parseChannel(ba.position);
                 parseChannel(ba.scale);
@@ -814,7 +815,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             case 2 -> zExpression = reader.readString();
             default -> absent |= 4;
         }
-        return new RawMolangVector(x, y, z, xExpression, yExpression, zExpression, absent);
+        return animationValues.vector(x, y, z, xExpression, yExpression, zExpression, absent);
     }
 
     private void parseAnimationControllers(List<RawYsmModel.RawAnimationControllerFile> targetList, boolean readName) {
@@ -963,9 +964,13 @@ public class YSMBinaryDeserializer implements AutoCloseable{
     }
 
     private void readVector3D(float[] target) {
-        target[0] = reader.readFloat();
-        target[1] = reader.readFloat();
-        target[2] = reader.readFloat();
+        readVector3D(target, 0);
+    }
+
+    private void readVector3D(float[] target, int offset) {
+        target[offset] = reader.readFloat();
+        target[offset + 1] = reader.readFloat();
+        target[offset + 2] = reader.readFloat();
     }
 
     private void assignMainModels(List<RawYsmModel.RawGeometry> tempMainModels) {
