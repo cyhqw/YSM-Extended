@@ -16,6 +16,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.*;
@@ -302,7 +303,7 @@ public class SearchSuggestions {
         return cachedWidth;
     }
 
-    public void extractRenderState(GuiGraphicsExtractor guiGraphics) {
+    public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         float dt = tickDelta();
         float target = isVisible() ? 1.0f : 0.0f;
         openDisplay += (target - openDisplay) * (1.0f - (float) Math.exp(-dt * 22.0f));

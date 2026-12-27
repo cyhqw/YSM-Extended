@@ -46,7 +46,7 @@ public class AnimationSlider extends RangedSliderWidget implements ISpecialWidge
     }
 
     @Override
-    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics) {
+    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         Minecraft minecraft = Minecraft.getInstance();
         if (displayedMessage != getMessage() || displayedWidth != width) {
             displayedMessage = getMessage();
@@ -60,9 +60,9 @@ public class AnimationSlider extends RangedSliderWidget implements ISpecialWidge
 
         if (WhiteRoundedUi.active()) {
             WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 5.0F, 0,
-                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.SURFACE_CARD,
-                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
-            WhiteRoundedUi.drawSlider(guiGraphics, getX() + 6, getX() + width - 6, getY() + height - 3, value, isHighlighted(), active, alpha);
+                    isHoveredOrFocused() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER) : WhiteRoundedUi.SURFACE_CARD,
+                    isHoveredOrFocused() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
+            WhiteRoundedUi.drawSlider(guiGraphics, getX() + 6, getX() + width - 6, getY() + height - 3, value, isHoveredOrFocused(), active, alpha);
             guiGraphics.text(minecraft.font, displayText, getX() + (width - minecraft.font.width(displayText)) / 2, getY() + 1,
                     WhiteRoundedUi.withAlpha(active ? WhiteRoundedUi.color(WhiteRoundedUi.INK) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED), alpha), false);
         } else {

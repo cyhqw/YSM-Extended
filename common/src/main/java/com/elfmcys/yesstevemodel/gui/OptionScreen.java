@@ -337,7 +337,6 @@ public abstract class OptionScreen extends ModelMenuScreen {
         if (activeGroup != null) activeGroup.undo();
     }
 
-    @Override
     public void extractBackground(GuiGraphicsExtractor graphics) {
         extractBlurredBackground(graphics);
     }
@@ -364,10 +363,7 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor g) {
-        int mouseX = g.mouseX();
-        int mouseY = g.mouseY();
-        float partialTick = g.partialTicks();
+    public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         renderNavigation(g);
         g.enableScissor(frame.left(), frame.top(), frame.right(), frame.bottom());
 

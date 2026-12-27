@@ -18,7 +18,7 @@ public class FlatIconButton extends AbstractWidget implements ISpecialWidget {
         this.headerHeight = headerHeight;
     }
 
-    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics) {
+    public void extractWidgetRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (WhiteRoundedUi.active()) {
             WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), getWidth(), headerHeight, 6.0F, 0,
                     WhiteRoundedUi.SURFACE_CARD, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));

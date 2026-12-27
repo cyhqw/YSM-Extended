@@ -329,8 +329,8 @@ public final class WhiteRoundedUi {
 
         return new Button(x, y, w, h, label, b -> onPress.run(), Supplier::get) {
             @Override
-            protected void extractContents(GuiGraphicsExtractor g) {
-                drawPillButton(g, Minecraft.getInstance().font, getX(), getY(), getWidth(), getHeight(), getMessage(), primary, active, isHighlighted(), isFocused(), alpha);
+            protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+                drawPillButton(g, Minecraft.getInstance().font, getX(), getY(), getWidth(), getHeight(), getMessage(), primary, active, isHoveredOrFocused(), isFocused(), alpha);
             }
         };
     }
@@ -403,7 +403,7 @@ public final class WhiteRoundedUi {
             }
 
             @Override
-            public void extractWidgetRenderState(GuiGraphicsExtractor g) {
+            public void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
                 if (active()) {
                     float r = pill ? getHeight() * 0.5F : 4.0F;
                     int fill = isFocused() ? card() : color(SURFACE_CONTAINER);
@@ -417,7 +417,7 @@ public final class WhiteRoundedUi {
                     g.fill(getX(), getY(), getRight(), getBottom(), fill);
                     g.fill(getX(), getBottom() - 1, getRight(), getBottom(), (fill & 0xFF000000) | (line & 0xFFFFFF));
                 }
-                super.extractWidgetRenderState(g);
+                super.extractWidgetRenderState(g, mouseX, mouseY, partialTick);
             }
         };
         box.setTextShadow(false);
@@ -489,26 +489,26 @@ public final class WhiteRoundedUi {
         }
 
         @Override
-        public void extractContents(GuiGraphicsExtractor g) {
+        public void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
             int x = getX();
             int y = getY();
             int w = getWidth();
             int h = getHeight();
             if (!WhiteRoundedUi.active()) {
-                int tint = withAlpha(!active ? 0xFF999999 : isHighlighted() ? 0xFF91C9FF : 0xFFFFFFFF, alpha);
+                int tint = withAlpha(!active ? 0xFF999999 : isHoveredOrFocused() ? 0xFF91C9FF : 0xFFFFFFFF, alpha);
                 (state ? UiIcon.SELECT_ALL : UiIcon.SQUARE).draw(g, x, y, 17, tint);
                 String label = fitText(font, getMessage().getString(), Math.max(1, w - 21));
                 g.text(font, label, x + 21, y + 4, tint, true);
                 return;
             }
             if (floatingPill) {
-                drawCard(g, x, y, w, h, h * 0.5F, 1, frosted(SURFACE_CARD), color(isHighlighted() ? PRIMARY : OUTLINE));
+                drawCard(g, x, y, w, h, h * 0.5F, 1, frosted(SURFACE_CARD), color(isHoveredOrFocused() ? PRIMARY : OUTLINE));
             }
 
             int boxSize = 11;
             int bx = x + (floatingPill ? 5 : 2);
             int by = y + (h - boxSize) / 2;
-            drawCheckboxMark(g, bx, by, boxSize, state, isHighlighted(), active, alpha);
+            drawCheckboxMark(g, bx, by, boxSize, state, isHoveredOrFocused(), active, alpha);
             int tx = bx + boxSize + 5;
             int maxTextW = Math.max(1, x + w - tx - (floatingPill ? 6 : 2));
             String text = fitText(font, getMessage().getString(), maxTextW);

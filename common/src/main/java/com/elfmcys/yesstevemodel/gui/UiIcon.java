@@ -15,10 +15,10 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.renderer.texture.TextureContents;
-import net.minecraft.client.renderer.texture.TextureProvider2d;
+import net.minecraft.client.renderer.texture.ReloadableTexture;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -41,24 +41,25 @@ public enum UiIcon {
         int cell = 16 * Math.clamp(client.getWindow().getGuiScale(), 1, 8);
         if (cell != cachedSize) {
             // Replacing the provider releases the old texture. Reloads reuse the current scale.
-            client.getTextureManager().registerProvider(ATLAS, new Atlas(cell));
+            client.getTextureManager().registerAndLoad(ATLAS, new Atlas(cell));
             cachedSize = cell;
         }
-        g.blit(GuiPipeline.TEXTURED, ATLAS, x, y, ordinal() % COLUMNS * cell, ordinal() / COLUMNS * cell,
+        g.blit(RenderPipelines.GUI_TEXTURED, ATLAS, x, y, ordinal() % COLUMNS * cell, ordinal() / COLUMNS * cell,
                 size, size, cell, cell, COLUMNS * cell, ROWS * cell, tint);
     }
 
-    private static final class Atlas extends TextureProvider2d {
+    private static final class Atlas extends ReloadableTexture {
         private final int cell;
 
         Atlas(int cell) {
+            super(ATLAS);
             this.cell = cell;
         }
 
         @Override
-        public TextureContents prepareState(ResourceManager resources, Identifier location) throws IOException {
+        public TextureContents loadContents(ResourceManager resources) throws IOException {
             BufferedImage raster;
-            try (var stream = resources.open(location)) {
+            try (var stream = resources.open(resourceId())) {
                 raster = rasterize(stream, cell);
             }
             int[] pixels = ((DataBufferInt) raster.getRaster().getDataBuffer()).getData();

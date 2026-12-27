@@ -29,10 +29,10 @@ public class FooterButton extends AbstractButton {
     }
 
     @Override
-    protected void extractContents(GuiGraphicsExtractor g) {
+    protected void extractContents(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         Minecraft client = Minecraft.getInstance();
         if (flat) {
-            boolean highlight = active && isHighlighted();
+            boolean highlight = active && isHoveredOrFocused();
             if (highlight) g.fill(getX(), getY(), getRight(), getBottom(), theme.control());
             int ink = primary || highlight ? WhiteRoundedUi.MODERN_ACCENT_BLUE : theme.ink();
             if (icon != null) {
@@ -46,12 +46,12 @@ public class FooterButton extends AbstractButton {
         }
         if (theme.isRounded()) {
             WhiteRoundedUi.drawPillButton(g, client.font, getX(), getY(), width, height, icon == null ? getMessage() : Component.empty(),
-                    primary, active, isHighlighted(), isFocused(), alpha, theme.isRoundedConfig() ? theme.cell() : 0);
+                    primary, active, isHoveredOrFocused(), isFocused(), alpha, theme.isRoundedConfig() ? theme.cell() : 0);
             if (icon != null) drawIcon(g, active ? theme.primary() : theme.disabledInk());
             return;
         }
 
-        boolean highlight = active && isHighlighted();
+        boolean highlight = active && isHoveredOrFocused();
         if (theme.isDefaultConfig()) {
             int fill = !active ? theme.cell() : highlight ? theme.selected() : theme.toolbar();
             int ink = !active ? theme.disabledInk() : primary || highlight ? theme.primary() : theme.ink();

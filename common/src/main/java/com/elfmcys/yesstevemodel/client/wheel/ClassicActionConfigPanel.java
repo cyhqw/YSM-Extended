@@ -179,15 +179,15 @@ final class ClassicActionConfigPanel {
         layout = ConfigPopupLayout.fit(owner.width, owner.height, wheel, anchorY, header, rows.size(), scroll);
         scroll = layout.scroll();
         boolean scrollable = rows.size() > layout.rows();
-        up.setVisible(scrollable);
-        down.setVisible(scrollable);
+        up.visible = scrollable;
+        down.visible = scrollable;
         up.active = scroll > 0; down.active = scroll + layout.rows() < rows.size();
         for (int index = scroll; index < end(); index++) {
             var row = rows.get(index);
             for (var widget : row.controls) { widget.setWidth(contentWidth / row.columns); owner.panelWidget(widget); }
         }
-        if (up.isVisible()) { owner.panelWidget(up); owner.panelWidget(down); }
-        back.setWidth(contentWidth - (up.isVisible() ? 40 : 0)); owner.panelWidget(back);
+        if (up.visible) { owner.panelWidget(up); owner.panelWidget(down); }
+        back.setWidth(contentWidth - (up.visible ? 40 : 0)); owner.panelWidget(back);
         positionedAt = -1; position(progress());
         if (needsRead) { needsRead = false; readValues(); }
     }
@@ -270,12 +270,12 @@ final class ClassicActionConfigPanel {
                         graphics.fill(widget.getX(), rowTop + 1, widget.getRight(), rowTop + ConfigPopupLayout.ROW - 1, fade(ExpressionWheelSkin.cell(), progress));
                     }
                 }
-                widget.extractRenderState(graphics);
+                widget.extractRenderState(graphics, mouseX, mouseY, partial);
             }
         }
         if (rows.isEmpty()) graphics.text(font, WheelScreen.text("no_controls"), left + 10, bodyTop + 6, fade(ExpressionWheelSkin.muted(), progress), false);
         graphics.disableScissor();
-        if (up.isVisible()) {
+        if (up.visible) {
             int track = layout.rows() * ConfigPopupLayout.ROW, thumb = Math.max(6, track * layout.rows() / rows.size());
             int thumbY = bodyTop + scroll * (track - thumb) / (rows.size() - layout.rows());
             if (whiteRounded) {
@@ -285,8 +285,8 @@ final class ClassicActionConfigPanel {
                 graphics.fill(right - 5, bodyTop, right - 3, bodyTop + track, fade(ExpressionWheelSkin.cell(), progress));
                 graphics.fill(right - 5, thumbY, right - 3, thumbY + thumb, fade(ExpressionWheelSkin.accent(), progress));
             }
-            up.extractRenderState(graphics); down.extractRenderState(graphics);
+            up.extractRenderState(graphics, mouseX, mouseY, partial); down.extractRenderState(graphics, mouseX, mouseY, partial);
         }
-        back.extractRenderState(graphics);
+        back.extractRenderState(graphics, mouseX, mouseY, partial);
     }
 }

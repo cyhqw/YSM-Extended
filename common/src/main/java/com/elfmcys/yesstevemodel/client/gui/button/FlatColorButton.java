@@ -42,19 +42,19 @@ public class FlatColorButton extends Button {
         if (!WhiteRoundedUi.active()) return active ? 0xFFFFFFFF : 0xFF999999;
         if (!active) return WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
         if (selected) return WhiteRoundedUi.ON_PRIMARY;
-        return WhiteRoundedUi.color(isHighlighted() ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY);
+        return WhiteRoundedUi.color(isHoveredOrFocused() ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY);
     }
 
     public boolean isSelected() {
         return selected;
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         if (!WhiteRoundedUi.active()) {
             DefaultUiTheme theme = DefaultUiTheme.configured();
             int fill = !active ? theme.cell() : selected ? theme.selected() : theme.control();
             guiGraphics.fill(getX(), getY(), getX() + width, getY() + height, fill);
-            if (isHighlighted()) {
+            if (isHoveredOrFocused()) {
                 int border = (fill & 0xFF000000) | 0xF3EFE0;
                 guiGraphics.fill(getX(), getY() + 1, getX() + 1, getY() + height - 1, border);
                 guiGraphics.fill(getX(), getY(), getX() + width, getY() + 1, border);
@@ -66,7 +66,7 @@ public class FlatColorButton extends Button {
             return;
         }
 
-        boolean highlight = active && isHighlighted();
+        boolean highlight = active && isHoveredOrFocused();
         int minSize = Math.min(width, height);
         float radius = minSize <= 22 ? minSize * 0.5F : 6.0F;
         int fill;

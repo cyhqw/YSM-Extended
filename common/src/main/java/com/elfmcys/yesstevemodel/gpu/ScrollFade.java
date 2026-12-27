@@ -2,37 +2,35 @@ package com.elfmcys.yesstevemodel.gpu;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.mixin.client.GuiGraphicsExtractorAccessor;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.BindGroupLayouts;
-import net.minecraft.client.renderer.pipeline.RenderPipelines;
-import net.minecraft.client.renderer.pipeline.variant.GuiRenderPipelineVariant;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import net.minecraft.resources.Identifier;
 
 /** Composite a scrolled viewport from the transparent GUI layer, including text and previews. */
 public final class ScrollFade implements GuiElementRenderState {
     private static final int FADE_SIZE = 12;
-    private static final GuiPipeline PIPELINE = GuiPipeline.of(() -> RenderPipeline.builder(RenderPipelines.GLOBALS_SNIPPET)
+    private static final RenderPipeline PIPELINE = RenderPipeline.builder()
             .withLocation(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "pipeline/scroll_fade"))
             .withVertexShader("core/position_tex_color")
             .withFragmentShader(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "core/scroll_fade"))
             .withBindGroupLayout(BindGroupLayouts.PROJECTION)
             .withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
             .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-            .withColorTargetState(GuiRenderPipelineVariant.TEXTURED_PREMULTIPLIED_ALPHA.colorTargetState())
+            .withColorTargetState(RenderPipelines.GUI_TEXTURED_PREMULTIPLIED_ALPHA.getColorTargetStates().getFirst())
             .withPrimitiveTopology(PrimitiveTopology.QUADS)
             .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
-            .build());
+            .build();
 
     private final ScreenRectangle area;
     private final boolean horizontal;
@@ -56,7 +54,7 @@ public final class ScrollFade implements GuiElementRenderState {
 
     public record Begin(ScreenRectangle bounds) implements GuiElementRenderState {
         @Override public ScreenRectangle scissorArea() { return bounds; }
-        @Override public GuiPipeline pipeline() { return GuiPipeline.DEFAULT; }
+        @Override public RenderPipeline pipeline() { return RenderPipelines.GUI; }
         @Override public TextureSetup textureSetup() { return TextureSetup.noTexture(); }
         @Override public void buildVertices(VertexConsumer vertices) {}
     }
@@ -80,7 +78,7 @@ public final class ScrollFade implements GuiElementRenderState {
 
     @Override public ScreenRectangle bounds() { return area; }
     @Override public ScreenRectangle scissorArea() { return area; }
-    @Override public GuiPipeline pipeline() { return PIPELINE; }
+    @Override public RenderPipeline pipeline() { return PIPELINE; }
     @Override public TextureSetup textureSetup() { return texture; }
 
     @Override

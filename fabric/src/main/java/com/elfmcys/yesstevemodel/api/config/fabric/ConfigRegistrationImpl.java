@@ -1,11 +1,11 @@
 package com.elfmcys.yesstevemodel.api.config.fabric;
 
 import com.elfmcys.yesstevemodel.config.ConfigCorrector;
+import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
+import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.config.ModConfigs;
 import net.neoforged.neoforge.common.ModConfigSpec;
-import fuzs.forgeconfigapiport.fabric.fml.config.ModConfig;
-import fuzs.forgeconfigapiport.fabric.fml.config.ModConfigs;
-import fuzs.forgeconfigapiport.fabric.api.v6.ConfigRegistry;
-import fuzs.forgeconfigapiport.fabric.api.v6.ModConfigEvents;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,9 +15,9 @@ public final class ConfigRegistrationImpl {
 
     private ConfigRegistrationImpl() {}
 
-    public static void registerClient(String modId, ModConfigSpec spec) {
+    public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
         registerCorrectionEvents(modId);
-        ConfigRegistry.INSTANCE.register(modId, ModConfig.Type.CLIENT, spec);
+        ConfigRegistry.INSTANCE.register(modId, type, spec);
     }
 
     public static boolean isLoadedFromDisk(String fileName) {
@@ -27,7 +27,7 @@ public final class ConfigRegistrationImpl {
 
     public static void registerServer(String modId, ModConfigSpec spec) {
         registerCorrectionEvents(modId);
-        ConfigRegistry.INSTANCE.register(modId, ModConfig.Type.SYNCED, spec, modId + "-server.toml");
+        ConfigRegistry.INSTANCE.register(modId, ModConfig.Type.SERVER, spec);
     }
 
     private static void registerCorrectionEvents(String modId) {

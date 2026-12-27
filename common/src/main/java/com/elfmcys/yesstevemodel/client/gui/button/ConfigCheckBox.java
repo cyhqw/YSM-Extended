@@ -34,7 +34,7 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
         this(x, y, 115, component, consumer);
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         int tint = Math.round(alpha * 255.0F) << 24 | (active ? textColor() : disabledTextColor());
         drawIndicator(guiGraphics, isStateTriggered, tint);
         Font font = Minecraft.getInstance().font;
@@ -66,9 +66,9 @@ public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
 
     protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {
         if (WhiteRoundedUi.active()) {
-            WhiteRoundedUi.drawCheckboxMark(graphics, getX() + 2, getY() + 1, 10, checked, isHighlighted(), active, alpha);
+            WhiteRoundedUi.drawCheckboxMark(graphics, getX() + 2, getY() + 1, 10, checked, isHoveredOrFocused(), active, alpha);
         } else {
-            int color = active && isHighlighted() ? (tint & 0xFF000000) | 0x91C9FF : tint;
+            int color = active && isHoveredOrFocused() ? (tint & 0xFF000000) | 0x91C9FF : tint;
             (checked ? UiIcon.SELECT_ALL : UiIcon.SQUARE).draw(graphics, getX(), getY(), 12, color);
         }
     }

@@ -122,15 +122,15 @@ final class ExpressionWheelSkin {
 
     static Button button(int left, int top, int width, Component label, Runnable action, boolean primary, UiIcon icon) {
         return new Button(left, top, width, 16, label, ignored -> action.run(), Supplier::get) {
-            @Override public void extractContents(GuiGraphicsExtractor graphics) {
+            @Override public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
                 if (isWhiteRounded()) {
                     WhiteRoundedUi.drawPillButton(graphics, Minecraft.getInstance().font, getX(), getY(), getWidth(), getHeight(), icon == null ? getMessage() : Component.empty(),
-                            primary, active, isHighlighted(), isFocused(), alpha);
+                            primary, active, isHoveredOrFocused(), isFocused(), alpha);
                     if (icon != null) drawIcon(graphics, WhiteRoundedUi.color(active ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_DISABLED));
                     return;
                 }
 
-                boolean selected = active && isHighlighted();
+                boolean selected = active && isHoveredOrFocused();
                 var theme = DefaultUiTheme.configured();
                 graphics.fill(getX(), getY(), getRight(), getBottom(),
                         fade(primary && active ? (selected ? theme.accent() : theme.ink()) : selected ? theme.selected() : theme.cell(), alpha));
@@ -163,17 +163,17 @@ final class ExpressionWheelSkin {
             @Override protected void drawIndicator(GuiGraphicsExtractor graphics, boolean checked, int tint) {
                 int left = getX(), top = getY();
                 if (isWhiteRounded()) {
-                    int rowBg = isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)
+                    int rowBg = isHoveredOrFocused() ? WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_HOVER)
                             : checked ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER) : WhiteRoundedUi.card();
                     RoundedRect.fill(graphics, left, top - 1, getWidth() - 2, getHeight() + 2, 5.0F, fade(rowBg, alpha));
-                    if (radio) WhiteRoundedUi.drawRadio(graphics, left + 7.0F, top + 6.0F, 4.0F, checked, isHighlighted(), active, alpha);
-                    else WhiteRoundedUi.drawSwitch(graphics, left + 1, top + 2, 16, 9, checked, isHighlighted(), active, alpha);
+                    if (radio) WhiteRoundedUi.drawRadio(graphics, left + 7.0F, top + 6.0F, 4.0F, checked, isHoveredOrFocused(), active, alpha);
+                    else WhiteRoundedUi.drawSwitch(graphics, left + 1, top + 2, 16, 9, checked, isHoveredOrFocused(), active, alpha);
                     return;
                 }
 
                 var theme = DefaultUiTheme.configured();
-                int color = fade(!active ? theme.edge() : checked || isHighlighted() ? theme.accent() : theme.muted(), alpha);
-                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHighlighted() ? theme.selected() : checked ? theme.control() : theme.cell(), alpha));
+                int color = fade(!active ? theme.edge() : checked || isHoveredOrFocused() ? theme.accent() : theme.muted(), alpha);
+                graphics.fill(left, top - 1, getRight() - 2, getBottom() + 1, fade(isHoveredOrFocused() ? theme.selected() : checked ? theme.control() : theme.cell(), alpha));
                 if (radio) {
                     graphics.outline(left + 3, top + 2, 8, 8, color);
                     if (checked) graphics.fill(left + 5, top + 4, left + 9, top + 8, color);
@@ -192,7 +192,7 @@ final class ExpressionWheelSkin {
             private int previousWidth, valueWidth;
             private String number, title;
 
-            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+            @Override public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
                 Font font = Minecraft.getInstance().font;
                 if (previous != getMessage() || previousWidth != width) {
                     previous = getMessage(); previousWidth = width;
@@ -209,7 +209,7 @@ final class ExpressionWheelSkin {
                     int valueColor = active ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
                     graphics.text(font, title, left + 3, top, fade(titleColor, alpha), false);
                     graphics.text(font, number, getRight() - 3 - valueWidth, top, fade(valueColor, alpha), false);
-                    WhiteRoundedUi.drawSlider(graphics, left + 4, getRight() - 4, track + 1, value, isHighlighted(), active, alpha);
+                    WhiteRoundedUi.drawSlider(graphics, left + 4, getRight() - 4, track + 1, value, isHoveredOrFocused(), active, alpha);
                     return;
                 }
 
@@ -219,7 +219,7 @@ final class ExpressionWheelSkin {
                 graphics.text(font, number, getRight() - 3 - valueWidth, top, fade(active ? theme.accent() : theme.muted(), alpha), false);
                 graphics.fill(left + 4, track, getRight() - 3, track + 2, fade(theme.edge(), alpha));
                 graphics.fill(left + 4, track, thumb, track + 2, fade(active ? theme.accent() : theme.muted(), alpha));
-                graphics.fill(thumb - 2, track - 1, thumb + 2, track + 3, fade(isHighlighted() ? theme.ink() : theme.muted(), alpha));
+                graphics.fill(thumb - 2, track - 1, thumb + 2, track + 3, fade(isHoveredOrFocused() ? theme.ink() : theme.muted(), alpha));
             }
         };
     }

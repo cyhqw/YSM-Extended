@@ -13,7 +13,7 @@ import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Button.OnPress;
 import net.minecraft.client.gui.screens.Screen;
@@ -36,7 +36,7 @@ public class PackIconButton extends Button {
         this.fallbackIcon = builtinIcon != null && Minecraft.getInstance().getResourceManager().getResource(builtinIcon).isPresent() ? builtinIcon : DEFAULT_PACK_ICON;
     }
 
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
         Minecraft minecraft = Minecraft.getInstance();
         Font font = minecraft.font;
         var theme = DefaultUiTheme.configured();
@@ -46,15 +46,15 @@ public class PackIconButton extends Button {
             // Subtle top stack cue distinguishes model packs/folders from single models while keeping the same card geometry.
             RoundedRect.fill(guiGraphics, getX() + 6, getY() - 2, Math.max(1, width - 12), 3, 0.0F,
                     WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.7F));
-            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 0.0F, isHighlighted() ? 1 : 0,
-                    isHighlighted() ? theme.cell(false, true) : theme.toolbar(),
-                    isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
+            WhiteRoundedUi.drawCard(guiGraphics, getX(), getY(), width, height, 0.0F, isHoveredOrFocused() ? 1 : 0,
+                    isHoveredOrFocused() ? theme.cell(false, true) : theme.toolbar(),
+                    isHoveredOrFocused() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_VARIANT));
         } else {
-            guiGraphics.fill(getX(), getY(), getRight(), getBottom(), theme.cell(false, isHighlighted()));
+            guiGraphics.fill(getX(), getY(), getRight(), getBottom(), theme.cell(false, isHoveredOrFocused()));
         }
 
         Identifier icon = UploadManager.isNamedTextureReady(uploadedIcon) ? uploadedIcon : fallbackIcon;
-        guiGraphics.blit(GuiPipeline.TEXTURED, icon, getX(), getY(), 0.0F, 0.0F, width, height, width, height);
+        guiGraphics.blit(RenderPipelines.GUI_TEXTURED, icon, getX(), getY(), 0.0F, 0.0F, width, height, width, height);
         // Folder labels sit on the pack artwork itself, so keep the classic dark ink in both themes.
         int textColor = 0xFF555555;
         String raw = getMessage().getString();
@@ -64,7 +64,7 @@ public class PackIconButton extends Button {
                 : raw;
         guiGraphics.text(font, fitted, getX() + (width - font.width(fitted)) / 2, getY() + height - 14, textColor, false);
 
-        if (isHighlighted()) {
+        if (isHoveredOrFocused()) {
             if (whiteRounded) {
                 RoundedRect.outline(guiGraphics, getX(), getY(), width, height, 0.0F, 1.5F, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {

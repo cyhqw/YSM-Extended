@@ -7,7 +7,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -74,14 +74,14 @@ final class ModelInfoSection extends OptionRow<Object> {
     }
 
     @Override
-    protected void extractWidgetRenderState(GuiGraphicsExtractor g) {
+    protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         if (layout == null) return;
         Font font = Minecraft.getInstance().font;
         theme.drawPanelCard(g, getX(), getY(), getWidth(), getHeight());
         int x = getX() + PADDING, y = getY() + PADDING;
         int accent = accentColor();
-        double localMouseX = g.mouseX() - x;
-        double localMouseY = g.mouseY() - y;
+        double localMouseX = mouseX - x;
+        double localMouseY = mouseY - y;
         boolean hoveredSelf = owner.hoveredRow == this;
         Card hoveredCard = hoveredSelf ? layout.cardAt(localMouseX, localMouseY) : null;
         Button hoveredButton = hoveredSelf ? layout.buttonAt(localMouseX, localMouseY) : null;
@@ -122,7 +122,7 @@ final class ModelInfoSection extends OptionRow<Object> {
         }
 
         for (Button button : layout.buttons) {
-            if (visible(button.y(), BUTTON_HEIGHT)) drawButton(g, font, button, hoveredButton == button, accent);
+            if (visible(button.y(), BUTTON_HEIGHT)) drawButton(g, font, button, hoveredButton == button, accent, mouseX, mouseY);
         }
     }
 
@@ -150,7 +150,7 @@ final class ModelInfoSection extends OptionRow<Object> {
         g.fill(px, py, px + AVATAR, py + AVATAR, theme.toolbar());
         IResourceLocatable texture = owner.avatarAt(index);
         Identifier avatar = texture == null ? DEFAULT_AVATAR : texture.getResourceLocation().orElse(DEFAULT_AVATAR);
-        g.blit(GuiPipeline.TEXTURED, avatar, px, py, 0, 0, AVATAR, AVATAR, 64, 64, 64, 64);
+        g.blit(RenderPipelines.GUI_TEXTURED, avatar, px, py, 0, 0, AVATAR, AVATAR, 64, 64, 64, 64);
         int edge = theme.isRounded() ? WhiteRoundedUi.withAlpha(theme.softEdge(), 0.65f) : theme.softEdge();
         g.outline(px - 1, py - 1, AVATAR + 2, AVATAR + 2, edge);
     }
@@ -160,7 +160,7 @@ final class ModelInfoSection extends OptionRow<Object> {
         return top < owner.rowAreaBottom && top + h > owner.rowAreaTop;
     }
 
-    private void drawButton(GuiGraphicsExtractor g, Font font, Button button, boolean hover, int accent) {
+    private void drawButton(GuiGraphicsExtractor g, Font font, Button button, boolean hover, int accent, int mouseX, int mouseY) {
         int x = getX() + PADDING + button.x(), y = getY() + PADDING + button.y(), w = button.width();
         Action action = button.action();
         boolean toggle = action.kind() == Kind.EXPAND || action.kind() == Kind.COLLAPSE;
@@ -199,12 +199,12 @@ final class ModelInfoSection extends OptionRow<Object> {
         };
         icon.draw(g, x + w - 12, y + (BUTTON_HEIGHT - 10) / 2, 10, color);
         if (hover && toggle && !button.label().equals(action.label())) {
-            g.setTooltipForNextFrame(font, Component.literal(action.label()), g.mouseX(), g.mouseY());
+            g.setTooltipForNextFrame(font, Component.literal(action.label()), mouseX, mouseY);
         } else if (hover && !toggle) {
             Component tooltip = justCopied ? message("copied") :
                     Component.literal(action.label() + "\n" + action.value()).append("\n")
                             .append(message(action.kind() == Kind.COPY ? "copy" : "open"));
-            g.setTooltipForNextFrame(font, font.split(tooltip, Math.max(1, Math.min(240, owner.width - 24))), g.mouseX(), g.mouseY());
+            g.setTooltipForNextFrame(font, font.split(tooltip, Math.max(1, Math.min(240, owner.width - 24))), mouseX, mouseY);
         }
     }
 

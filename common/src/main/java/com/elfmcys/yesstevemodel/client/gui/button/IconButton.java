@@ -23,8 +23,8 @@ public class IconButton extends FlatColorButton {
     }
 
     @Override
-    public void extractContents(GuiGraphicsExtractor guiGraphics) {
-        super.extractContents(guiGraphics);
+    public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+        super.extractContents(guiGraphics, mouseX, mouseY, partialTick);
         String labelText = inlineLabel.getString();
         boolean hasLabel = !labelText.isEmpty() && width >= 44;
         Font font = Minecraft.getInstance().font;
@@ -50,7 +50,7 @@ public class IconButton extends FlatColorButton {
             }
             int ink = !active ? WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED)
                     : isSelected() ? WhiteRoundedUi.ON_PRIMARY
-                    : isHighlighted() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)
+                    : isHoveredOrFocused() ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY)
                     : WhiteRoundedUi.color(WhiteRoundedUi.INK);
             guiGraphics.text(font, fitted, drawX + 16 + gap, getY() + (height - 8) / 2, ink, false);
         }
