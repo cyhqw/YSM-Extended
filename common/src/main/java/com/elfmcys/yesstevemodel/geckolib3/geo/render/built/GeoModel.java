@@ -20,6 +20,7 @@ public class GeoModel {
 
     @NotNull
     public final List<GeoBone> bones;
+    public final BoneIndex boneIndex;
 
     @NotNull
     public final IntList leftHandIds;
@@ -109,6 +110,7 @@ public class GeoModel {
 
     public GeoModel(GeoBone[] geoBones, String[][] strArr, boolean[] zArr, @NotNull GeometryDescription properties, boolean[] zArr2) {
         this.bones = ObjectLists.unmodifiable(ObjectArrayList.wrap(geoBones));
+        this.boneIndex = new BoneIndex(this.bones);
         this.leftHandIds = resolveBoneIds(strArr[0]);
         this.rightHandIds = resolveBoneIds(strArr[1]);
         this.elytraIds = resolveBoneIds(strArr[2]);

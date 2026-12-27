@@ -16,29 +16,33 @@ public class SecondOrder implements IPhysics {
     private float frequency;
     private float coefficient;
     private float response;
+    private float k1, k2, k3;
+    private float maxTimeStep;
 
     public SecondOrder(float input, float frequency, float coefficient, float response) {
         this.input = input;
-        this.frequency = Math.clamp(frequency, 0, 5);
-        this.coefficient = Math.clamp(coefficient, 0, 1);
+        updateCoefficients(frequency, coefficient, response);
+    }
+
+    private void updateCoefficients(float frequency, float coefficient, float response) {
+        this.frequency = frequency;
+        this.coefficient = coefficient;
         this.response = response;
+
+        frequency = Math.clamp(frequency, 0, 5);
+        coefficient = Math.clamp(coefficient, 0, 1);
+        k1 = coefficient / Mth.PI / frequency;
+        k2 = 1 / (2 * Mth.PI * frequency) / (2 * Mth.PI * frequency);
+        k3 = response * coefficient / 2 / Mth.PI / frequency;
+        maxTimeStep = (float) Math.sqrt(4 * k2 + k1 * k1) - k1;
     }
 
     @Override
     public void update(float timeStep) {
         float input = this.input;
-        float frequency = Math.clamp(this.frequency, 0, 5);
-        float coefficient = Math.clamp(this.coefficient, 0, 1);
-        float response = this.response;
-
-        float k1 = coefficient / Mth.PI / frequency;
-        float k2 = 1 / (2 * Mth.PI * frequency) / (2 * Mth.PI * frequency);
-        float k3 = response * coefficient / 2 / Mth.PI / frequency;
-
         float inputFunctionDot = (input - this.inputFunction) / timeStep;
         this.inputFunction = input;
 
-        float maxTimeStep = (float) Math.sqrt(4 * k2 + k1 * k1) - k1;
         int cycleTime = (int) Math.ceil(timeStep / maxTimeStep);
         timeStep = timeStep / cycleTime;
 
@@ -55,9 +59,10 @@ public class SecondOrder implements IPhysics {
     @Override
     public void setArgs(float input, float frequency, float coefficient, float response) {
         this.input = input;
-        this.frequency = frequency;
-        this.coefficient = coefficient;
-        this.response = response;
+        if (Float.compare(this.frequency, frequency) != 0 || Float.compare(this.coefficient, coefficient) != 0
+                || Float.compare(this.response, response) != 0) {
+            updateCoefficients(frequency, coefficient, response);
+        }
     }
 
     @Override

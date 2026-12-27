@@ -1,7 +1,6 @@
 package com.elfmcys.yesstevemodel.client.entity;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import com.elfmcys.yesstevemodel.util.YSMThreadPool;
 import it.unimi.dsi.fastutil.objects.ObjectListIterator;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import net.minecraft.client.Minecraft;
@@ -81,19 +80,7 @@ public class EntityRenderCache {
         int batchCount = Math.min(workers, (size + 3) / 4);
         int batchSize = (size + batchCount - 1) / batchCount;
         for (int start = 0; start < size; start += batchSize) {
-            int from = start;
-            int to = Math.min(size, start + batchSize);
-            Runnable batch = () -> {
-                for (int index = from; index < to; index++) {
-                    strongRefs.get(index).runAsyncUpdate(partialTick);
-                }
-            };
-            try {
-                YSMThreadPool.submit(batch);
-            } catch (RuntimeException rejected) {
-                // Every prepared completion must finish even if the executor rejects work.
-                batch.run();
-            }
+            AnimationBatch.submit(strongRefs, start, Math.min(size, start + batchSize), partialTick);
         }
     }
 

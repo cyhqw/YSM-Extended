@@ -168,7 +168,7 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
         }
         if (this.playerUpdateIValue != null) {
             this.updateExpressionArgs.set(0, isFirstPerson);
-            executeExpression(this.playerUpdateIValue, true, true, null);
+            getEvaluationContext().preparePlayerUpdate(this.playerUpdateIValue);
         }
     }
 

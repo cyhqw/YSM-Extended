@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.core.snapshot;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
+import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import org.joml.Vector3f;
 
 public class BoneSnapshot {
@@ -19,6 +20,13 @@ public class BoneSnapshot {
     public BoneSnapshot(IBone bone) {
         applyTransform(bone);
         this.boneId = bone.getBoneId();
+    }
+
+    /** Bind-pose offsets are zero and scale is one, even if head tracking already moved the live bone. */
+    protected BoneSnapshot(GeoBone definition) {
+        this.boneId = definition.getBoneId();
+        this.hidden = definition.isHidden();
+        this.childrenHidden = definition.childBonesAreHiddenToo();
     }
 
     public void applyTransform(IBone bone) {

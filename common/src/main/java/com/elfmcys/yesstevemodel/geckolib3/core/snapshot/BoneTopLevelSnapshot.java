@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.core.snapshot;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
+import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import org.joml.Vector3f;
 
 public class BoneTopLevelSnapshot extends BoneSnapshot {
@@ -8,15 +9,15 @@ public class BoneTopLevelSnapshot extends BoneSnapshot {
     public final IBone bone;
 
     @Deprecated
-    public final Vector3f currentValue;
+    public final Vector3f currentValue = new Vector3f();
 
     public boolean isCurrentlyRunningAnimation;
 
-    public boolean isCurrentlyRunningRotationAnimation;
+    public boolean isCurrentlyRunningRotationAnimation = true;
 
-    public boolean isCurrentlyRunningPositionAnimation;
+    public boolean isCurrentlyRunningPositionAnimation = true;
 
-    public boolean isCurrentlyRunningScaleAnimation;
+    public boolean isCurrentlyRunningScaleAnimation = true;
 
     public float mostRecentResetRotationTick;
 
@@ -32,11 +33,11 @@ public class BoneTopLevelSnapshot extends BoneSnapshot {
 
     public BoneTopLevelSnapshot(IBone bone) {
         super(bone);
-        this.currentValue = new Vector3f();
-        this.isCurrentlyRunningAnimation = false;
-        this.isCurrentlyRunningRotationAnimation = true;
-        this.isCurrentlyRunningPositionAnimation = true;
-        this.isCurrentlyRunningScaleAnimation = true;
+        this.bone = bone;
+    }
+
+    BoneTopLevelSnapshot(IBone bone, GeoBone definition) {
+        super(definition);
         this.bone = bone;
     }
 
