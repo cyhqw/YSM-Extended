@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.zip.ZipException;
@@ -66,20 +65,20 @@ public final class ModelSourceTraversal {
     private static boolean walk(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor,
                                 boolean parallel) {
         Path base = root.toAbsolutePath().normalize();
-        AtomicBoolean complete = new AtomicBoolean(true);
+        boolean complete = true;
         try {
             SourceTree tree = inventory(base, scan);
             List<Path> folders = tree.modelFolders();
             visitDirectory(base, "", tree, folders, null, allowed, visitor, parallel);
             // Different archives can contain the same ID. Match discovery's sorted archive order.
             for (Path zip : tree.zipFiles(folders)) {
-                if (allowed.test(zip)) visitArchive(base, zip, visitor, parallel);
+                if (allowed.test(zip)) complete &= visitArchive(base, zip, scan, visitor, parallel);
             }
         } catch (IOException error) {
-            complete.set(false);
+            complete = false;
             visitor.failed(base, error);
         }
-        return complete.get() && scan.complete();
+        return complete && scan.complete();
     }
 
     /** Use the same filename decoding for discovery and lazy reads of older Windows archives. */
@@ -96,23 +95,28 @@ public final class ModelSourceTraversal {
         }
     }
 
-    private static void visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
+    private static boolean visitArchive(Path base, Path zip, SourceScan scan, Visitor visitor, boolean parallel) {
         String prefix = relative(base, zip.getParent());
         if (!prefix.isEmpty()) prefix += '/';
         try (FileSystem filesystem = openArchive(zip)) {
             Path root = filesystem.getPath("/");
-            SourceScan scan = new SourceScan();
-            SourceTree tree = inventory(root, scan);
-            if (tree.isModelFolder(root)) {
-                String name = zip.getFileName().toString();
-                visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
-                        root, zip, "/", false));
-            } else {
-                visitDirectory(root, prefix, tree, tree.modelFolders(), zip, path -> true, visitor, parallel);
+            try {
+                SourceTree tree = inventory(root, scan);
+                if (tree.isModelFolder(root)) {
+                    String name = zip.getFileName().toString();
+                    visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
+                            root, zip, "/", false));
+                } else {
+                    visitDirectory(root, prefix, tree, tree.modelFolders(), zip, path -> true, visitor, parallel);
+                }
+                if (!tree.complete()) throw new IOException("Incomplete archive inventory: " + zip);
+                return true;
+            } finally {
+                scan.releaseArchive(root);
             }
-            if (!scan.complete()) visitor.failed(zip, new IOException("Incomplete archive inventory: " + zip));
         } catch (Exception error) {
             visitor.failed(zip, error);
+            return false;
         }
     }
 

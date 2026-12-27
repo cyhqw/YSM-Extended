@@ -5,7 +5,8 @@ import java.util.concurrent.CancellationException;
 
 /** Queues only requests. A worker owns reading, decompression and building until release. */
 public final class PriorityModelLoader implements AutoCloseable {
-    private final List<Job> waiting = new ArrayList<>();
+    private final NavigableSet<Job> waiting = new TreeSet<>(Comparator.comparing(Job::priority)
+            .thenComparingLong(job -> job.order));
     private final Set<Job> running = new HashSet<>();
     private final int workers;
     private boolean closed;
@@ -23,7 +24,10 @@ public final class PriorityModelLoader implements AutoCloseable {
         public boolean cancelled() { return cancelled; }
         public void promote(ModelLoadPriority next) {
             synchronized (PriorityModelLoader.this) {
-                if (next.ordinal() < priority.ordinal()) priority = next;
+                if (next.ordinal() >= priority.ordinal() || cancelled) return;
+                boolean queued = waiting.remove(this);
+                priority = next;
+                if (queued) waiting.add(this);
                 PriorityModelLoader.this.notifyAll();
             }
         }
@@ -37,14 +41,18 @@ public final class PriorityModelLoader implements AutoCloseable {
         private void checkpoint() {
             synchronized (PriorityModelLoader.this) {
                 if (cancelled || closed) throw new CancellationException();
-                if (waiting.stream().anyMatch(job -> job.priority.ordinal() < priority.ordinal())
-                        || running.stream().anyMatch(job -> job != this && job.priority.ordinal() < priority.ordinal()))
+                if ((!waiting.isEmpty() && waiting.first().priority.ordinal() < priority.ordinal()) || higherRunning(priority))
                     throw new Yield();
             }
         }
     }
 
     private static final class Yield extends CancellationException {}
+
+    private boolean higherRunning(ModelLoadPriority priority) {
+        for (Job job : running) if (job.priority.ordinal() < priority.ordinal()) return true;
+        return false;
+    }
 
     public PriorityModelLoader(int workers) {
         this.workers = workers;
@@ -64,12 +72,11 @@ public final class PriorityModelLoader implements AutoCloseable {
 
     private synchronized Job take() throws InterruptedException {
         while (!closed) {
-            Job next = waiting.stream().min(Comparator.comparing(Job::priority).thenComparingLong(job -> job.order)).orElse(null);
-            if (next != null) {
-                boolean higherRunning = running.stream().anyMatch(job -> job.priority.ordinal() < next.priority.ordinal());
+            if (!waiting.isEmpty()) {
+                Job next = waiting.first();
                 boolean reserved = workers > 1 && next.priority != ModelLoadPriority.CURRENT && running.size() >= workers - 1;
-                if (!higherRunning && !reserved) {
-                    waiting.remove(next);
+                if (!reserved && !higherRunning(next.priority)) {
+                    waiting.pollFirst();
                     running.add(next);
                     return next;
                 }
@@ -108,6 +115,7 @@ public final class PriorityModelLoader implements AutoCloseable {
 
     @Override public synchronized void close() {
         closed = true;
+        waiting.forEach(job -> job.cancelled = true);
         waiting.clear();
         running.forEach(job -> job.cancelled = true);
         notifyAll();

@@ -8,17 +8,21 @@ import com.elfmcys.yesstevemodel.network.message.C2SModelUploadFinishPacket;
 import com.elfmcys.yesstevemodel.network.message.C2SModelUploadStartPacket;
 import com.elfmcys.yesstevemodel.util.DigestUtil;
 
-import java.util.Arrays;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 
 public final class ModelUploadSession {
+    private static final long RESPONSE_TIMEOUT = TimeUnit.SECONDS.toNanos(120);
     private static final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private static volatile ModelUploadSession instance;
     private static volatile boolean serverLimitsKnown = false;
     private static volatile int lastMaxTotalBytes = 16777216; // 16MB
     private static volatile int lastChunksPerTick = 4;
     private final String modelId;
-    private final byte[] data;
+    private final int totalBytes;
+    private byte[] data;
+    private byte[] chunk;
+    private long responseDeadline = System.nanoTime() + RESPONSE_TIMEOUT;
     private final String sha256;
     private volatile State state = State.STARTING;
     private volatile long uploadId = 0L;
@@ -29,6 +33,7 @@ public final class ModelUploadSession {
 
     private ModelUploadSession(String modelId, byte[] data) {
         this.modelId = modelId;
+        this.totalBytes = data.length;
         this.data = data;
         this.sha256 = DigestUtil.sha256Hex(data);
     }
@@ -120,6 +125,7 @@ public final class ModelUploadSession {
         }
         if (status != 0) {
             s.fail(getRequestErrorText(status) + (message.isEmpty() ? "" : ": " + message));
+            notifyListeners();
             return;
         }
         s.uploadId = uploadId;
@@ -132,10 +138,11 @@ public final class ModelUploadSession {
 
     public static synchronized void onResult(long uploadId, byte status, String modelId, long h1, long h2, String message) {
         ModelUploadSession s = instance;
-        if (s == null || s.uploadId != uploadId) {
+        if (s == null || s.isTerminal() || s.uploadId != uploadId) {
             return;
         }
         if (status == 0) {
+            s.releaseData();
             s.state = State.COMPLETED;
             s.message = "Uploaded as " + modelId;
         } else {
@@ -144,13 +151,11 @@ public final class ModelUploadSession {
         notifyListeners();
     }
 
-    public static void tickCurrent() {
-        if (!NetworkHandler.isClientConnected() || ClientOnlyMode.isActive()) {
-            if (instance != null) resetConnection();
-            return;
-        }
+    public static synchronized void tickCurrent() {
         ModelUploadSession s = instance;
-        if (s == null) {
+        if (s == null) return;
+        if (!NetworkHandler.isClientConnected() || ClientOnlyMode.isActive()) {
+            resetConnection();
             return;
         }
         s.tick();
@@ -200,18 +205,27 @@ public final class ModelUploadSession {
         };
     }
 
-    private synchronized void tick() {
+    private void tick() {
+        if ((state == State.STARTING || state == State.FINISHING) && System.nanoTime() - responseDeadline >= 0) {
+            fail("Session expired");
+            notifyListeners();
+            return;
+        }
         if (state != State.UPLOADING) {
             return;
         }
         int budget = Math.max(1, chunksPerTick);
-        for (int i = 0; i < budget && nextOffset < data.length; i++) {
-            int end = Math.min(nextOffset + chunkSize, data.length);
-            byte[] slice = Arrays.copyOfRange(data, nextOffset, end);
-            NetworkHandler.sendToServer(new C2SModelUploadChunkPacket(uploadId, nextOffset, slice));
-            nextOffset = end;
+        for (int i = 0; i < budget && nextOffset < totalBytes; i++) {
+            int length = Math.min(chunkSize, totalBytes - nextOffset);
+            if (chunk == null || chunk.length != length) chunk = new byte[length];
+            System.arraycopy(data, nextOffset, chunk, 0, length);
+            // Both client channels encode into independent YSMPayload bytes before returning.
+            NetworkHandler.sendToServer(new C2SModelUploadChunkPacket(uploadId, nextOffset, chunk));
+            nextOffset += length;
         }
-        if (nextOffset >= data.length) {
+        if (nextOffset >= totalBytes) {
+            releaseData();
+            responseDeadline = System.nanoTime() + RESPONSE_TIMEOUT;
             state = State.FINISHING;
             message = "Verifying…";
             NetworkHandler.sendToServer(new C2SModelUploadFinishPacket(uploadId));
@@ -220,8 +234,14 @@ public final class ModelUploadSession {
     }
 
     private void fail(String reason) {
+        releaseData();
         state = State.FAILED;
         message = reason;
+    }
+
+    private void releaseData() {
+        data = null;
+        chunk = null;
     }
 
     public boolean isTerminal() {
@@ -237,11 +257,11 @@ public final class ModelUploadSession {
     }
 
     public int getTotalBytes() {
-        return data.length;
+        return totalBytes;
     }
 
     public int getSentBytes() {
-        return Math.min(nextOffset, data.length);
+        return Math.min(nextOffset, totalBytes);
     }
 
     public String getMessage() {
@@ -249,13 +269,13 @@ public final class ModelUploadSession {
     }
 
     public float getProgress() {
-        if (data.length == 0) {
+        if (totalBytes == 0) {
             return 1f;
         }
         if (state == State.COMPLETED) {
             return 1f;
         }
-        return (float) getSentBytes() / data.length;
+        return (float) getSentBytes() / totalBytes;
     }
 
     public enum State {STARTING, UPLOADING, FINISHING, COMPLETED, FAILED}

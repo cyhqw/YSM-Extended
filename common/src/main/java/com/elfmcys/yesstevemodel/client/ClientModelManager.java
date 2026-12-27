@@ -14,7 +14,6 @@ import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.model.*;
 import com.elfmcys.yesstevemodel.model.LocalModelRepository.CachedModelSource;
-import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
@@ -45,7 +44,9 @@ import java.util.function.BiConsumer;
 
 public class ClientModelManager {
 
-    private static final int LOCAL_CATALOG_BATCH_SIZE = 256;
+    private static final int CATALOG_BATCH_SIZE = 256;
+    private static final int INSTALLATIONS_PER_TICK = 4;
+    private static final long INSTALL_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
     private static final Map<String, CatalogItem> catalogEntries = Collections.synchronizedMap(new LinkedHashMap<>());
     private static Set<String> serverCatalogIds = Set.of();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
@@ -75,9 +76,7 @@ public class ClientModelManager {
     private static final ClientModelRequests loads = new ClientModelRequests(clientSession, residency, catalogExecutor,
             ClientModelManager::defaultPreparation, new ClientModelRequests.Listener() {
                 @Override public void resolved(String id, Source source, CachedModelSource resolved) {
-                    if (updateCatalogMetadata(id, source.local(), resolved.model().getLoadedModelData(), false)) {
-                        forEachGuiWidget(IGuiWidget::onModelMetadataUpdated);
-                    }
+                    metadataDirty |= updateCatalogMetadata(id, source.local(), resolved.model().getLoadedModelData(), false);
                 }
                 @Override public void failed(String id, Source source) { onModelLoadFailed(id, source); }
             });
@@ -90,6 +89,8 @@ public class ClientModelManager {
     record CatalogLoad(long session, long started, @Nullable Consumer<LocalReloadResult> completion) {}
     private record LocalCatalogPublication(CatalogLoad request, Iterator<ModelCatalogEntry> remaining) {}
     private static LocalCatalogPublication localCatalogPublication;
+    private static RemoteCatalogPublication remoteCatalogPublication;
+    private static boolean catalogDirty, metadataDirty, modelsDirty, progressDirty, syncCompleted;
     private static final WeakHashMap<IGuiWidget, Object> guiWidgets = new WeakHashMap<>();
     private static final SyncStatus syncState = new SyncStatus();
     private static boolean isOysmServer = false;
@@ -205,7 +206,23 @@ public class ClientModelManager {
     }
 
     private static void notifyCatalogUpdated() {
-        forEachGuiWidget(IGuiWidget::onModelCatalogUpdated);
+        catalogDirty = true;
+    }
+
+    private static void publishModelChanges() {
+        if (!catalogDirty && !metadataDirty && !modelsDirty && !progressDirty && !syncCompleted) return;
+        boolean catalog = catalogDirty, metadata = metadataDirty, models = modelsDirty;
+        boolean progress = progressDirty, completed = syncCompleted;
+        int total = syncState.totalModels, synced = syncState.syncedModels;
+        catalogDirty = metadataDirty = modelsDirty = progressDirty = syncCompleted = false;
+        if (completed && !ClientOnlyMode.isActive()) syncState.setState(SyncState.IDLE);
+        forEachGuiWidget(widget -> {
+            if (catalog) widget.onModelCatalogUpdated();
+            if (metadata) widget.onModelMetadataUpdated();
+            if (models) widget.onModelsUpdated(residency.models());
+            if (progress) widget.onSyncProgress(total, synced);
+            if (completed) widget.onSyncComplete();
+        });
     }
 
     public record LocalReloadResult(boolean success, int modelCount, long elapsedMillis, @Nullable Component error) {}
@@ -270,6 +287,8 @@ public class ClientModelManager {
         clientSession.incrementAndGet();
         activeCatalogLoad.set(null);
         localCatalogPublication = null;
+        if (remoteCatalogPublication != null) remoteCatalogPublication.cancel();
+        remoteCatalogPublication = null;
         clearParsedModelRequest();
     }
 
@@ -339,7 +358,7 @@ public class ClientModelManager {
         if (publication == null || !isCurrentCatalogLoad(publication.request())) return;
         Map<String, CatalogItem> batch = new LinkedHashMap<>();
         Iterator<ModelCatalogEntry> remaining = publication.remaining();
-        for (int i = 0; i < LOCAL_CATALOG_BATCH_SIZE && remaining.hasNext(); i++) {
+        for (int i = 0; i < CATALOG_BATCH_SIZE && remaining.hasNext(); i++) {
             installDiscoveredEntry(remaining.next(), batch);
         }
         catalogEntries.putAll(batch);
@@ -353,7 +372,7 @@ public class ClientModelManager {
         runPendingModelCallback();
         applyClientOnlySelection();
         notifyCatalogUpdated();
-        forEachGuiWidget(widget -> { widget.onModelsUpdated(residency.models()); widget.onSyncComplete(); });
+        modelsDirty = syncCompleted = true;
         finishLocalReload(publication.request(), true, null);
     }
 
@@ -439,6 +458,7 @@ public class ClientModelManager {
         previewOwners.clear();
         usedModels.clear();
         catalogEntries.clear();
+        catalogDirty = metadataDirty = modelsDirty = progressDirty = syncCompleted = false;
         serverCatalogIds = Set.of();
         confirmedModelId = null;
         confirmedTexture = null;
@@ -540,7 +560,6 @@ public class ClientModelManager {
 
     public static ModelAssembly getLocalModelContext() {
         runPendingModelCallback();
-        flushPendingModels();
 
         ModelAssembly model = localModelContext;
         if (model != null) return model;
@@ -548,7 +567,6 @@ public class ClientModelManager {
         // 触发预加载
         loadDefaultModel();
         runPendingModelCallback();
-        flushPendingModels();
         model = localModelContext;
         if (model != null) return model;
 
@@ -666,59 +684,46 @@ public class ClientModelManager {
         return currentSession() == session && NetworkHandler.isClientConnected() && !ClientOnlyMode.isActive();
     }
 
-    static void remoteSyncProgress(long session, int total) {
-        if (!isRemoteSession(session)) return;
-        syncState.startSyncing(total);
-        forEachGuiWidget(widget -> widget.onSyncProgress(total, 0));
-    }
-
-    static void receiveRemoteInventory(long session, Set<String> ids, ModelPackData[] packs) {
-        if (!isRemoteSession(session)) return;
-        serverCatalogIds = Set.copyOf(ids);
+    static void receiveRemoteInventory(Set<String> ids, ModelPackData[] packs, RemoteCatalogPublication publication) {
+        if (!isRemoteSession(publication.session)) return;
+        serverCatalogIds = ids;
+        remoteCatalogPublication = publication;
+        syncState.startSyncing(ids.size());
+        progressDirty = true;
         onModelPacksReceived(packs);
         notifyCatalogUpdated();
     }
 
-    static void receiveRemoteCatalog(long session, List<RemoteCatalogModel> models) {
-        if (!isRemoteSession(session)) return;
-        Map<String, CatalogItem> batch = new LinkedHashMap<>();
-        for (RemoteCatalogModel model : models) {
+    private static void publishRemoteCatalogBatch() {
+        if (remoteCatalogPublication == null || !isRemoteSession(remoteCatalogPublication.session)) return;
+        var batch = remoteCatalogPublication.take(CATALOG_BATCH_SIZE, preferredModelId(), switchingModelId);
+        if (batch == null) return;
+        int advanced = batch.skipped();
+        LocalPlayer player = Minecraft.getInstance().player;
+        String localModel = player == null ? null : PlayerCapability.get(player).map(PlayerCapability::getModelId).orElse(null);
+        for (var model : batch.entries()) {
+            if (model instanceof RemoteCatalogPublication.Installation source) {
+                catalogDirty |= enqueueRemoteModel(source, localModel);
+                advanced++;
+                continue;
+            }
             if (ClientModelBlacklist.isDisabled(model.id())) continue;
-            CatalogItem previous = batch.getOrDefault(model.id(), catalogEntries.get(model.id()));
-            if (previous != null && previous.entry.metadata() != null) continue;
-            batch.put(model.id(), new CatalogItem(new ModelCatalogEntry(model.id(), null, model.metadata(),
-                    model.authorized(), ModelCatalogEntry.State.DISCOVERED)));
+            if (!catalogEntries.containsKey(model.id())) {
+                putCatalogEntry(new ModelCatalogEntry(model.id(), null, null, model.authorized(), ModelCatalogEntry.State.DISCOVERED));
+                catalogDirty = true;
+            }
+            if (inUse(model.id()) || model.id().equals(localModel)) RemoteModelSync.requestModel(model.id());
         }
-        catalogEntries.putAll(batch);
-        if (!batch.isEmpty()) notifyCatalogUpdated();
-        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
-    }
-
-    record RemoteCatalogModel(String id, boolean authorized, @Nullable ServerModelInfo metadata) { }
-
-    static void installRemoteModel(String modelId, ServerModelInfo info, Path file, byte[] key, boolean authorized, String revision) {
-        if ("default".equals(modelId)) return;
-        if (enqueueRemoteModel(new RemoteInstallation(modelId, info, new ModelCacheStore.Reference(file, key, null), authorized, "remote:" + revision))) {
-            notifyCatalogUpdated();
+        if (!batch.entries().isEmpty()) modelsDirty = true;
+        if (syncState.currentState == SyncState.SYNCING) {
+            syncState.syncedModels = Math.min(syncState.syncedModels + advanced, syncState.totalModels);
+            progressDirty |= advanced > 0;
+            syncCompleted = batch.complete();
         }
-        flushPendingModels();
-        recordRemoteModelProgress();
+        if (batch.complete()) finishRequestedSwitch();
     }
 
-    record RemoteInstallation(String id, ServerModelInfo info, ModelCacheStore.Reference cache, boolean authorized, String revision) { }
-
-    static void installRemoteModels(long session, List<RemoteInstallation> models) {
-        if (!isRemoteSession(session)) return;
-        boolean catalogChanged = false;
-        for (RemoteInstallation model : models) catalogChanged |= enqueueRemoteModel(model);
-        if (catalogChanged) notifyCatalogUpdated();
-        flushPendingModels();
-        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
-        syncState.syncedModels = Math.min(syncState.syncedModels + models.size(), syncState.totalModels);
-        forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
-    }
-
-    private static boolean enqueueRemoteModel(RemoteInstallation model) {
+    private static boolean enqueueRemoteModel(RemoteCatalogPublication.Installation model, @Nullable String localModel) {
         String modelId = model.id();
         if ("default".equals(modelId) || ClientModelBlacklist.isDisabled(modelId)) return false;
         Source source = new Source(model.cache(), model.info(), model.authorized(), true,
@@ -731,51 +736,18 @@ public class ClientModelManager {
             YesSteveModel.LOGGER.info("[YSM Load] Reused complete model resources: {}", modelId);
             return catalogChanged;
         }
-        if (modelId.equals(preferredModelId()) || modelId.equals(switchingModelId) || isLocalPlayerUsingModel(modelId))
+        if (modelId.equals(preferredModelId()) || modelId.equals(switchingModelId) || modelId.equals(localModel))
             requestModel(modelId, ModelLoadPriority.CURRENT);
         else if (usedModels.containsKey(modelId)) requestModel(modelId, ModelLoadPriority.WORLD);
-        else if (previewOwners.values().stream().anyMatch(ids -> ids.contains(modelId))) requestModel(modelId, ModelLoadPriority.PREVIEW);
+        else if (!previewOwners.isEmpty() && previewOwners.values().stream().anyMatch(ids -> ids.contains(modelId)))
+            requestModel(modelId, ModelLoadPriority.PREVIEW);
         return catalogChanged;
-    }
-
-    private static boolean isLocalPlayerUsingModel(String modelId) {
-        LocalPlayer player = Minecraft.getInstance().player;
-        return player != null && PlayerCapability.get(player).map(cap -> modelId.equals(cap.getModelId())).orElse(false);
-    }
-
-    static void remoteDefaultAvailable(long session) {
-        if (isRemoteSession(session)) recordRemoteModelProgress();
-    }
-
-    static void remoteModelsSkipped(long session, int count) {
-        if (!isRemoteSession(session)) return;
-        syncState.syncedModels = Math.min(syncState.syncedModels + count, syncState.totalModels);
-        forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
-    }
-
-    private static void recordRemoteModelProgress() {
-        syncState.syncedModels = Math.min(syncState.syncedModels + 1, syncState.totalModels);
-        forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
-    }
-
-    static void completeRemoteSync(long session) {
-        if (!isRemoteSession(session)) return;
-        flushPendingModels();
-        syncState.setState(SyncState.IDLE);
-        forEachGuiWidget(IGuiWidget::onSyncComplete);
     }
 
     static void remoteSyncFailed(long session, Component error) {
         if (!isRemoteSession(session)) return;
         forEachGuiWidget(widget -> widget.onSyncMessage(error));
         if (Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendSystemMessage(error);
-    }
-
-    static void remoteModelsFailed(long session, int count, Component error) {
-        if (!isRemoteSession(session)) return;
-        syncState.syncedModels = Math.min(syncState.syncedModels + count, syncState.totalModels);
-        forEachGuiWidget(widget -> widget.onSyncProgress(syncState.totalModels, syncState.syncedModels));
-        remoteSyncFailed(session, error);
     }
 
     static void stopRemoteSync() {
@@ -889,13 +861,19 @@ public class ClientModelManager {
     }
 
     public static void flushPendingModels() {
+        // The client tick is the only installation point, even during a catalog transfer.
+        publishRemoteCatalogBatch();
+        installPendingModels();
+        publishModelChanges();
+    }
+
+    private static void installPendingModels() {
         if (loads.pendingCount() == 0) return;
-        ClientModelResidency.Installation installation = residency.beginInstallation();
+        ClientModelResidency.Installation installation = null;
         Map<String, ModelLoadPriority> fullRequests = new HashMap<>();
         long started = System.nanoTime();
-        int installed = 0;
-        boolean catalogChanged = false;
-        while (installed < 4 && (installed == 0 || System.nanoTime() - started < 2_000_000L)) {
+        for (int count = 0; count < INSTALLATIONS_PER_TICK; count++) {
+            if (count > 0 && System.nanoTime() - started >= INSTALL_BUDGET_NANOS) break;
             PendingModel pending = loads.poll(preferredModelId(), switchingModelId);
             if (pending == null) break;
             if (!loads.isCurrent(pending)) {
@@ -903,27 +881,27 @@ public class ClientModelManager {
                 if (!pending.preparesResidentModel()) residency.release(pending.assembly());
                 continue;
             }
-            installed++;
+            modelsDirty = true;
             if (pending.preparesResidentModel()) {
                 loads.complete(pending);
                 continue;
             }
+            if (installation == null) installation = residency.beginInstallation();
             installation.install(pending.modelId(), pending.assembly(), loads.revision(pending));
             loads.complete(pending);
             Request request = pending.request();
             if (request != null) {
                 var info = pending.assembly().getModelData();
                 var source = pending.source();
-                catalogChanged |= updateCatalogMetadata(pending.modelId(), source.local() == null ? source : source.local(),
+                metadataDirty |= updateCatalogMetadata(pending.modelId(), source.local() == null ? source : source.local(),
                         info, source.isAuth());
-                ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), request.priority.ordinal());
+                prioritizeTexture(pending.assembly(), pending.modelId(), request.priority);
                 YesSteveModel.LOGGER.info("[YSM Load] {}: assembly installed after {}ms (Molang fully prepared: {})",
                         pending.modelId(), elapsedMillis(request.started), pending.assembly().hasPreparedMolang());
-            } else {
-                if (inUse(pending.modelId())) {
-                    ClientModelResidency.prioritize(pending.assembly(), preferredTexture(pending.modelId()), pending.modelId().equals(preferredModelId())
-                            ? ModelLoadPriority.CURRENT.ordinal() : ModelLoadPriority.WORLD.ordinal());
-                }
+            } else if (inUse(pending.modelId())) {
+                String id = pending.modelId();
+                prioritizeTexture(pending.assembly(), id, id.equals(preferredModelId()) || id.equals(switchingModelId)
+                        ? ModelLoadPriority.CURRENT : ModelLoadPriority.WORLD);
             }
             if (!pending.assembly().hasPreparedMolang()) {
                 String id = pending.modelId();
@@ -932,10 +910,8 @@ public class ClientModelManager {
                 else if (request != null && request.priority != ModelLoadPriority.PREVIEW) fullRequests.put(id, request.priority);
             }
         }
-        installation.finish(inUseModelIds(), loads.requestedIds());
+        if (installation != null) installation.finish(inUseModelIds(), loads.requestedIds());
         fullRequests.forEach(ClientModelManager::requestModel);
-        if (catalogChanged) forEachGuiWidget(IGuiWidget::onModelMetadataUpdated);
-        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
         finishRequestedSwitch();
     }
 
@@ -951,7 +927,7 @@ public class ClientModelManager {
         if (loaded != null) {
             if (priority.ordinal() <= ModelLoadPriority.WORLD.ordinal()) {
                 residency.touch(modelId);
-                ClientModelResidency.prioritize(loaded, preferredTexture(modelId), priority.ordinal());
+                prioritizeTexture(loaded, modelId, priority);
             }
             if (priority == ModelLoadPriority.PREVIEW || loaded.hasPreparedMolang()) return;
         }
@@ -972,6 +948,14 @@ public class ClientModelManager {
         if (id.equals(switchingModelId) || id.equals(preferredModelId())) return selectedTexture(id);
         ModelUse use = usedModels.get(id);
         return use != null ? use.texture : null;
+    }
+
+    private static void prioritizeTexture(ModelAssembly model, String id, ModelLoadPriority priority) {
+        String texture = preferredTexture(id);
+        var skins = model.getAnimationBundle().getTextures();
+        // A stale equipped name falls back to the first skin. Gallery switches use the declared default.
+        if (texture != null && !id.equals(switchingModelId) && !skins.containsKey(texture)) texture = skins.getKeyAt(0);
+        ClientModelResidency.prioritize(model, texture, priority.ordinal());
     }
 
     private static final class ModelUse {
@@ -1092,7 +1076,7 @@ public class ClientModelManager {
             loads.cancel(id);
         }
         notifyCatalogUpdated();
-        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+        modelsDirty = true;
         if (!changed) return;
         RemoteModelSync.onModelsDisabled();
         reloadIntegratedModelCatalog();
@@ -1129,7 +1113,7 @@ public class ClientModelManager {
             else if (Minecraft.getInstance().getSingleplayerServer() == null) RemoteModelSync.onModelsEnabled(missing);
         }
         notifyCatalogUpdated();
-        forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+        modelsDirty = true;
         reloadIntegratedModelCatalog();
     }
 
@@ -1147,7 +1131,7 @@ public class ClientModelManager {
                     catalogEntries.putAll(batch);
                     applyClientOnlySelection();
                     if (!batch.isEmpty()) notifyCatalogUpdated();
-                    forEachGuiWidget(widget -> widget.onModelsUpdated(residency.models()));
+                    modelsDirty = true;
                 });
             } catch (Exception error) {
                 YesSteveModel.LOGGER.error("[YSM] Failed to rediscover enabled models {}", ids, error);

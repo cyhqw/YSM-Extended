@@ -119,7 +119,7 @@ public final class ServerModelManager {
         long cacheModified;
 
         CachedModelMetadata withSource(SourceSnapshot snapshot) {
-            if (source == snapshot) return this;
+            if (sameSnapshot(source, snapshot)) return this;
             try {
                 CachedModelMetadata copy = (CachedModelMetadata) clone();
                 copy.source = snapshot;
@@ -396,7 +396,7 @@ public final class ServerModelManager {
                         next.put(key, metadata.withSource(current));
                         return;
                     }
-                    RawYsmModel raw = parseSource(source.path(), source.binary());
+                    RawYsmModel raw = parseSource(source.path(), source.binary(), snapshots);
                     CachedModelMetadata processed = processAndCacheModel(source.id(), raw, CACHE_SERVER, auth, validCaches);
                     if (processed == null) throw new IOException("Could not cache model " + source.id());
                     loaded.put(key, processed.restored);
@@ -431,8 +431,10 @@ public final class ServerModelManager {
         }
     }
 
-    private static RawYsmModel parseSource(Path path, boolean binary) throws Exception {
-        if (!binary) try (YSMFolderDeserializer reader = new YSMFolderDeserializer(path)) { return reader.deserialize(); }
+    private static RawYsmModel parseSource(Path path, boolean binary, SourceScan scan) throws Exception {
+        if (!binary) try (var reader = new YSMFolderDeserializer(path, scan.folderResources(path))) {
+            return reader.deserialize();
+        }
         try (var input = ModelCacheStore.readInput(path)) {
             byte[] bytes = input.data();
             int version = YesModelUtils.getYsmCryptoVersion(bytes);

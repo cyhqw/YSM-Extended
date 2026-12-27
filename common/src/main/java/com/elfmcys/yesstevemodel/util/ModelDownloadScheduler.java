@@ -11,12 +11,13 @@ import java.util.function.LongSupplier;
 
 /** Bounded chunk preparation and round-robin delivery; bandwidth waits never occupy an I/O worker. */
 public final class ModelDownloadScheduler {
-    public interface Transfer {
+    public interface Transfer extends AutoCloseable {
         boolean isValid();
         default boolean bandwidthLimited() { return true; }
         byte[] prepareNext() throws Exception;
         boolean send(byte[] packet);
         void failed(Exception error);
+        @Override default void close() {}
     }
 
     private record Prepared(Transfer transfer, byte[] packet) {}
@@ -28,7 +29,7 @@ public final class ModelDownloadScheduler {
     private final ArrayDeque<Transfer> waiting = new ArrayDeque<>();
     private final ArrayDeque<Prepared> ready = new ArrayDeque<>();
     private int preparing;
-    private long generation;
+    private volatile long generation;
     private long nextSend;
     private ScheduledFuture<?> wakeup;
 
@@ -47,6 +48,8 @@ public final class ModelDownloadScheduler {
 
     public synchronized void clear() {
         generation++;
+        waiting.forEach(Transfer::close);
+        ready.forEach(chunk -> chunk.transfer().close());
         waiting.clear();
         ready.clear();
         nextSend = 0;
@@ -54,11 +57,32 @@ public final class ModelDownloadScheduler {
         wakeup = null;
     }
 
+    /** In-flight preparations retain exclusive ownership until complete() rechecks their generation. */
+    public synchronized void cancelInvalid() {
+        waiting.removeIf(ModelDownloadScheduler::discardInvalid);
+        ready.removeIf(chunk -> discardInvalid(chunk.transfer()));
+    }
+
+    private static boolean discardInvalid(Transfer transfer) {
+        if (transfer.isValid()) return false;
+        transfer.close();
+        return true;
+    }
+
+    private static void fail(Transfer transfer, Exception error) {
+        try {
+            transfer.failed(error);
+        } finally {
+            transfer.close();
+        }
+    }
+
     private void prepare() {
+        if (waiting.isEmpty()) return;
         int limit = Math.max(1, concurrency.getAsInt());
         while (preparing < limit && !waiting.isEmpty()) {
             Transfer transfer = waiting.removeFirst();
-            if (!transfer.isValid()) continue;
+            if (discardInvalid(transfer)) continue;
             preparing++;
             long submittedGeneration = generation;
             try {
@@ -66,7 +90,7 @@ public final class ModelDownloadScheduler {
                     byte[] packet = null;
                     Exception failure = null;
                     try {
-                        if (transfer.isValid()) packet = transfer.prepareNext();
+                        if (submittedGeneration == generation && transfer.isValid()) packet = transfer.prepareNext();
                     } catch (Exception error) {
                         failure = error;
                     }
@@ -74,48 +98,56 @@ public final class ModelDownloadScheduler {
                 });
             } catch (RejectedExecutionException error) {
                 preparing--;
-                transfer.failed(error);
+                fail(transfer, error);
             }
         }
     }
 
     private synchronized void complete(Transfer transfer, byte[] packet, Exception failure, long submittedGeneration) {
         preparing--;
-        if (submittedGeneration == generation && transfer.isValid()) {
-            if (failure != null) transfer.failed(failure);
-            else if (packet != null) {
-                if (transfer.bandwidthLimited()) ready.addLast(new Prepared(transfer, packet));
-                else {
-                    try {
-                        if (transfer.send(packet)) waiting.addLast(transfer);
-                    } catch (Exception error) { transfer.failed(error); }
-                }
-            }
-        }
+        if (submittedGeneration != generation || !transfer.isValid()) transfer.close();
+        else if (failure != null) fail(transfer, failure);
+        else if (packet == null) transfer.close();
+        else if (transfer.bandwidthLimited()) ready.addLast(new Prepared(transfer, packet));
+        else send(transfer, packet);
         prepare();
         schedule();
     }
 
-    private void schedule() {
-        if (wakeup != null || ready.isEmpty()) return;
-        wakeup = timer.schedule(this::deliver, Math.max(0, nextSend - System.nanoTime()), TimeUnit.NANOSECONDS);
+    private boolean send(Transfer transfer, byte[] packet) {
+        try {
+            if (transfer.send(packet)) {
+                waiting.addLast(transfer);
+                return true;
+            }
+        } catch (Exception error) {
+            fail(transfer, error);
+            return false;
+        }
+        transfer.close();
+        return false;
     }
 
-    private synchronized void deliver() {
+    private void schedule() {
+        if (wakeup != null || ready.isEmpty()) return;
+        long scheduledGeneration = generation;
+        try {
+            wakeup = timer.schedule(() -> deliver(scheduledGeneration), Math.max(0, nextSend - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (RejectedExecutionException error) {
+            while (!ready.isEmpty()) fail(ready.removeFirst().transfer(), error);
+        }
+    }
+
+    private synchronized void deliver(long scheduledGeneration) {
+        if (scheduledGeneration != generation) return;
         wakeup = null;
         while (!ready.isEmpty()) {
             Prepared chunk = ready.removeFirst();
             Transfer transfer = chunk.transfer();
-            if (!transfer.isValid()) continue;
-            try {
-                if (transfer.send(chunk.packet())) {
-                    long nanos = Math.max(1, chunk.packet().length * 1_000_000_000L / Math.max(1, bytesPerSecond.getAsLong()));
-                    nextSend = System.nanoTime() + nanos;
-                    // This transfer rejoins at the end only after its one prepared chunk is sent.
-                    waiting.addLast(transfer);
-                }
-            } catch (Exception error) {
-                transfer.failed(error);
+            if (discardInvalid(transfer)) continue;
+            if (send(transfer, chunk.packet())) {
+                long nanos = Math.max(1, chunk.packet().length * 1_000_000_000L / Math.max(1, bytesPerSecond.getAsLong()));
+                nextSend = System.nanoTime() + nanos;
             }
             break;
         }
