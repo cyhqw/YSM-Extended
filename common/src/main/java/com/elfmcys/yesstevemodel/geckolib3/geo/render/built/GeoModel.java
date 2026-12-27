@@ -182,7 +182,7 @@ public class GeoModel {
         if (offset < 0 || textureIndex < 0 || textureIndex >= alphaTextureCount) {
             return TextureAlpha.BOTH_PASSES;
         }
-        return faceAlphaPasses[offset + textureIndex];
+        return TextureAlpha.getPasses(faceAlphaPasses, offset + textureIndex);
     }
 
     public void setTranslucentTexture(int i, boolean translucent) {

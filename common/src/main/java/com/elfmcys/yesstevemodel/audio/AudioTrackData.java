@@ -78,6 +78,10 @@ public class AudioTrackData {
         return metadata().codec();
     }
 
+    public int encodedBytes() {
+        return data == null ? 0 : data.remaining();
+    }
+
     @Nullable
     public ByteBuffer getData() {
         return data == null ? null : data.duplicate();

@@ -49,7 +49,7 @@ public class ClientModelManager {
     private static final Map<String, CatalogItem> catalogEntries = Collections.synchronizedMap(new LinkedHashMap<>());
     private static Set<String> serverCatalogIds = Set.of();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
-    private static final Map<String, Long> usedModels = new HashMap<>();
+    private static final Map<String, ModelUse> usedModels = new HashMap<>();
     private static volatile String confirmedModelId;
     private static volatile String confirmedTexture;
     private static String switchingModelId;
@@ -141,7 +141,7 @@ public class ClientModelManager {
                 parsed.discardPreparedImages();
                 throw error;
             }
-            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw, 0));
+            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(assembly, parsed));
             prepareBaseTexture(assembly, "default");
             YesSteveModel.LOGGER.info("[YSM Load] default: prepare={}ms, assembly={}ms", elapsedMillis(started), elapsedMillis(assembling));
             return assembly;
@@ -420,7 +420,7 @@ public class ClientModelManager {
         String preferredTexture = requestedExists ? requestedTexture : model.getModelData().getModelProperties().getDefaultTexture();
         String textureId = textures.containsKey(preferredTexture) ? preferredTexture : textures.getKeyAt(0);
         if (requestedExists && !textureId.equals(requestedTexture)) persist.accept(modelId, textureId);
-        if (cap.getModelAssembly() != model || !modelId.equals(cap.getModelId()) || !textureId.equals(cap.getCurrentTextureName())) {
+        if (cap.getModelAssembly() != model || !modelId.equals(cap.getModelId()) || !textureId.equals(cap.currentTextureName)) {
             cap.initModelWithTexture(modelId, textureId);
             return true;
         }
@@ -847,7 +847,7 @@ public class ClientModelManager {
                     throw error;
                 }
                 YesSteveModel.LOGGER.info("[YSM Load] {}: assembly={}ms", modelId, elapsedMillis(assembling));
-                runtimeModel.setEstimatedRetainedBytes(Long.MAX_VALUE);
+                runtimeModel.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(runtimeModel, parsedBundle));
                 if (!loads.isCurrent(modelId, null, generation)) {
                     Minecraft.getInstance().execute(() -> residency.release(runtimeModel));
                     return;
@@ -885,7 +885,7 @@ public class ClientModelManager {
 
     private static void prepareBaseTexture(ModelAssembly assembly, String modelId) {
         ClientModelResidency.prepareBaseTexture(assembly,
-                !"default".equals(modelId) && modelId.equals(preferredModelId()) ? preferredTexture(modelId) : null);
+                !"default".equals(modelId) && modelId.equals(preferredModelId()) ? selectedTexture(modelId) : null);
     }
 
     public static void flushPendingModels() {
@@ -962,9 +962,21 @@ public class ClientModelManager {
         return ClientOnlyMode.isActive() ? ClientOnlySelection.getModelId() : confirmedModelId;
     }
 
-    private static String preferredTexture(String id) {
+    private static String selectedTexture(String id) {
         if (id.equals(switchingModelId)) return switchingTexture;
-        return id.equals(preferredModelId()) ? (ClientOnlyMode.isActive() ? ClientOnlySelection.getTextureId() : confirmedTexture) : null;
+        return ClientOnlyMode.isActive() ? ClientOnlySelection.getTextureId() : confirmedTexture;
+    }
+
+    // Consult world selections on the client thread, including when a remote download finishes later.
+    private static String preferredTexture(String id) {
+        if (id.equals(switchingModelId) || id.equals(preferredModelId())) return selectedTexture(id);
+        ModelUse use = usedModels.get(id);
+        return use != null ? use.texture : null;
+    }
+
+    private static final class ModelUse {
+        long lastUsed;
+        @Nullable String texture;
     }
 
     public static void requestUsedModel(String id, boolean localPlayer, String texture) {
@@ -977,7 +989,10 @@ public class ClientModelManager {
                 cancelUnusedRequest(old);
             }
         }
-        usedModels.put(id, System.nanoTime());
+        ModelUse use = usedModels.computeIfAbsent(id, ignored -> new ModelUse());
+        use.lastUsed = System.nanoTime();
+        // Vehicles and projectiles also request their owner's assembly without selecting a skin.
+        if (texture != null) use.texture = texture;
         requestModel(id, localPlayer ? ModelLoadPriority.CURRENT : ModelLoadPriority.WORLD);
     }
 
@@ -986,7 +1001,8 @@ public class ClientModelManager {
         if (player == null) return;
         PlayerCapability.get(player).ifPresent(cap -> {
             String modelId = cap.getModelId();
-            String texture = cap.getCurrentTextureName();
+            // The renderer may still be showing the fallback while the selected skin uploads.
+            String texture = cap.currentTextureName;
             Source source = loads.source(modelId);
             String revision = source == null ? null : source.revision();
             if (Objects.equals(lastRequestedLocalModelId, modelId)
@@ -1000,7 +1016,8 @@ public class ClientModelManager {
     }
 
     public static void expireUnusedRequests() {
-        usedModels.entrySet().removeIf(entry -> System.nanoTime() - entry.getValue() > TimeUnit.SECONDS.toNanos(2));
+        long now = System.nanoTime();
+        usedModels.values().removeIf(use -> now - use.lastUsed > TimeUnit.SECONDS.toNanos(2));
         loads.requestedAt(ModelLoadPriority.WORLD, ModelLoadPriority.PREVIEW).forEach(ClientModelManager::cancelUnusedRequest);
     }
 
@@ -1013,8 +1030,9 @@ public class ClientModelManager {
     }
 
     private static boolean inUse(String id) {
+        ModelUse use = usedModels.get(id);
         return id.equals(preferredModelId()) || id.equals(switchingModelId)
-                || System.nanoTime() - usedModels.getOrDefault(id, 0L) < TimeUnit.SECONDS.toNanos(2);
+                || use != null && System.nanoTime() - use.lastUsed < TimeUnit.SECONDS.toNanos(2);
     }
 
     private static void cancelUnusedRequest(String id) {

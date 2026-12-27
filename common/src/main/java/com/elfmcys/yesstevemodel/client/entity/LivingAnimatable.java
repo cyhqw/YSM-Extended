@@ -19,6 +19,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
 import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
+import com.elfmcys.yesstevemodel.model.ModelLoadPriority;
 import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.booleans.BooleanList;
@@ -193,9 +194,8 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
 
     private void updateCurrentTexture() {
         // Texture selection can change again while an earlier selection is still uploading.
-        if (getModelAssembly() != null && getRenderShape() instanceof LivingAnimatable<?>.TexturedModelWrapper wrapper
-                && !wrapper.isDefault && wrapper.context == getModelAssembly()) {
-            OrderedStringMap<String, ? extends OuterFileTexture> map = getModelAssembly().getAnimationBundle().getTextures();
+        if (getRenderShape() instanceof LivingAnimatable<?>.TexturedModelWrapper wrapper && !wrapper.isDefault) {
+            OrderedStringMap<String, ? extends OuterFileTexture> map = wrapper.context.getAnimationBundle().getTextures();
             OuterFileTexture abstractTexture = map.get(this.currentTextureName);
             if (abstractTexture != null) {
                 wrapper.setTexture(abstractTexture);
@@ -301,33 +301,42 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
 
         public IResourceLocatable currentTexture;
 
-        private final List<IResourceLocatable> allTextures;
-
+        // Keep the auxiliary textures reachable while this model is worn. Spare skins are requested on selection.
+        private final List<IResourceLocatable> auxiliaryTextures;
+        private OuterFileTexture selected;
         private final int textureResolution;
 
-        public TexturedModelWrapper(ModelAssembly modelAssembly, boolean isActive, boolean collectAllTextures, boolean registerImmediately, int textureResolution) {
+        public TexturedModelWrapper(ModelAssembly modelAssembly, boolean isActive, boolean prewarmEntities, boolean registerImmediately, int textureResolution) {
             super(modelAssembly, isActive);
-            OuterFileTexture abstractTexture = modelAssembly.getAnimationBundle().getTextures().get(LivingAnimatable.this.currentTextureName);
-            this.currentTexture = UploadManager.getOrCreateLocatableWithSize(abstractTexture != null ? abstractTexture : modelAssembly.getAnimationBundle().getDefaultTexture(), false, textureResolution);
             this.textureResolution = textureResolution;
-            if (collectAllTextures) {
-                this.allTextures = new ArrayList();
-                for (OuterFileTexture texture : modelAssembly.getAnimationBundle().getTextures().values()) {
-                    this.allTextures.add(UploadManager.getOrCreateLocatable(texture, false));
-                }
+            var bundle = modelAssembly.getAnimationBundle();
+            var texture = bundle.getTextures().get(currentTextureName);
+            if (texture == null) {
+                // Match updateCurrentTexture on the first upload, even when the declared default is a later skin.
+                texture = isDefault ? bundle.getDefaultTexture() : bundle.getTextures().getValueAt(0);
+            }
+            setTexture(texture);
+            if (prewarmEntities && (!modelAssembly.getProjectileModels().isEmpty() || !modelAssembly.getVehicleModels().isEmpty())) {
+                this.auxiliaryTextures = new ArrayList<>();
                 for (ProjectileModelBundle projectileModelBundle : modelAssembly.getProjectileModels().values()) {
-                    this.allTextures.add(UploadManager.getOrCreateLocatable(projectileModelBundle.getTexture(), false));
+                    this.auxiliaryTextures.add(UploadManager.getOrCreateLocatable(projectileModelBundle.getTexture(), false));
                 }
                 for (VehicleModelBundle vehicleModelBundle : modelAssembly.getVehicleModels().values()) {
-                    this.allTextures.add(UploadManager.getOrCreateLocatable(vehicleModelBundle.getTexture(), false));
+                    this.auxiliaryTextures.add(UploadManager.getOrCreateLocatable(vehicleModelBundle.getTexture(), false));
                 }
-                return;
+            } else {
+                this.auxiliaryTextures = List.of();
             }
-            this.allTextures = null;
         }
 
-        private void setTexture(OuterFileTexture abstractTexture) {
-            this.currentTexture = UploadManager.getOrCreateLocatableWithSize(abstractTexture, false, this.textureResolution);
+        private void setTexture(OuterFileTexture texture) {
+            if (selected == texture) return;
+            this.currentTexture = UploadManager.getOrCreateLocatableWithSize(texture, false, this.textureResolution);
+            this.selected = texture;
+            ModelLoadPriority priority = ModelLoadPriority.WORLD;
+            if (LivingAnimatable.this instanceof IPreviewAnimatable) priority = ModelLoadPriority.PREVIEW;
+            else if (LivingAnimatable.this instanceof CustomPlayerEntity player && player.isLocalPlayerModel()) priority = ModelLoadPriority.CURRENT;
+            UploadManager.prioritize(texture, priority.ordinal());
         }
 
         @Override

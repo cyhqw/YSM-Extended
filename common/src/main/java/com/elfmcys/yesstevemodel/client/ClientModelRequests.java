@@ -174,6 +174,7 @@ final class ClientModelRequests {
             existing = null;
         }
         if (existing != null) {
+            if (priority.ordinal() > existing.priority.ordinal()) return existing;
             existing.texture = texture;
             if (priority.ordinal() < existing.priority.ordinal()) {
                 existing.priority = priority;
@@ -339,7 +340,7 @@ final class ClientModelRequests {
                     TimeUnit.NANOSECONDS.toMillis(parsedAt - cacheStarted),
                     TimeUnit.NANOSECONDS.toMillis(defaultReady - parsedAt),
                     TimeUnit.NANOSECONDS.toMillis(assembling - defaultReady), elapsedMillis(assembling));
-            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw, 0));
+            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(assembly, parsed));
             if (!request.current()) { parsed.discardPreparedImages(); return; }
             ClientModelResidency.prepareBaseTexture(assembly, request.texture);
             enqueue(new PendingModel(assembly, id, request.generation, request.source, request));

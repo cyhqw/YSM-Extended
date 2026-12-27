@@ -99,15 +99,29 @@ public final class ModelAnimationConverter {
         return bones;
     }
 
+    /** Count the same authored keys before and after promotion without preparing a preview. */
+    public static long keyframeCount(Animation clip) {
+        if (clip.boneAnimations instanceof DeferredBones deferred) return deferred.keyframes;
+        long count = 0;
+        for (var bone : clip.boneAnimations) {
+            count += (long) bone.rotationKeyFrames.size() + bone.positionKeyFrames.size() + bone.scaleKeyFrames.size();
+        }
+        return count;
+    }
+
     /** Names, events and list sizes stay available for browsing. Each clip builds once on first use. */
     static final class DeferredBones extends AbstractList<BoneAnimation> {
         private final int size;
+        private final long keyframes;
         private List<RawYsmModel.RawBoneAnimation> source;
         private volatile List<BoneAnimation> prepared;
 
         DeferredBones(List<RawYsmModel.RawBoneAnimation> source) {
             this.source = source;
             this.size = source.size();
+            long count = 0;
+            for (var bone : source) count += (long) bone.rotation.size() + bone.position.size() + bone.scale.size();
+            this.keyframes = count;
         }
 
         @Override public int size() { return size; }

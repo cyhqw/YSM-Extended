@@ -67,6 +67,14 @@ public final class CustomEntityTranslucentRenderType {
         return TEXTURES.get(type);
     }
 
+    /** Called by the texture provider when its handle is actually retired, including reloads. */
+    public static void release(Identifier texture) {
+        RenderType base = CACHE.remove(texture);
+        if (base != null) TEXTURES.remove(base);
+        OPAQUE_CACHE.remove(texture);
+        TRANSPARENT_CACHE.remove(texture);
+    }
+
     public static RenderType opaquePass(Identifier texture) {
         return OPAQUE_CACHE.computeIfAbsent(texture,
                 location -> create("ysm_model_opaque", location,

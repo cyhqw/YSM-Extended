@@ -2,12 +2,12 @@ package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
+import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
+import com.elfmcys.yesstevemodel.model.cache.ModelBakeCache;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 
 import java.awt.image.BufferedImage;
-import java.util.Arrays;
-import java.util.Objects;
 
 /** Pixel-alpha indices and region caches shared by scanners with independent mesh results. */
 public class TranslucencyScanner {
@@ -52,15 +52,41 @@ public class TranslucencyScanner {
         return results;
     }
 
-    boolean isCacheable() {
-        return Arrays.stream(indexes).allMatch(Objects::nonNull);
+    /** Accumulate a single skin before releasing its pixel and tile indices. */
+    static void accumulate(AlphaIndex index, RawYsmModel.RawGeometry raw, ModelBakeCache.Geometry result, int skin) {
+        int faceIndex = 0;
+        boolean classifyPasses = result.alphaPasses.length != 0;
+        for (var bone : raw.bones) {
+            for (var cube : bone.cubes) {
+                for (var face : cube.faces) {
+                    if ((faceIndex & 4095) == 0) ModelLoadCheckpoint.check();
+                    int flags = scan(index, face, classifyPasses);
+                    result.faces[faceIndex] |= (byte) (flags & GEOMETRY_FLAGS);
+                    if ((flags & FLAG_TRANSLUCENT) != 0) result.translucent[skin] = true;
+                    if (classifyPasses) {
+                        int entry = faceIndex * result.translucent.length + skin;
+                        TextureAlpha.setPasses(result.alphaPasses, entry, flags);
+                    }
+                    faceIndex++;
+                }
+            }
+        }
     }
 
     public int scan(RawYsmModel.RawFace face) {
-        return scan(face, null, 0);
+        int mask = 0;
+        boolean valid = false;
+        for (int i = 0; i < indexes.length; i++) {
+            if (indexes[i] == null) continue;
+            valid = true;
+            int flags = scan(indexes[i], face, false);
+            mask |= flags;
+            if ((flags & FLAG_TRANSLUCENT) != 0) results[i] = true;
+        }
+        return valid ? mask & GEOMETRY_FLAGS : FLAG_VISIBLE;
     }
 
-    int scan(RawYsmModel.RawFace face, byte[] alphaPasses, int passOffset) {
+    private static int scan(AlphaIndex index, RawYsmModel.RawFace face, boolean classifyPasses) {
         float[] uvs = face.uvs;
         float minU = uvs[0], maxU = uvs[0];
         float minV = uvs[1], maxV = uvs[1];
@@ -70,28 +96,11 @@ public class TranslucencyScanner {
             minV = Math.min(minV, uvs[i + 1]);
             maxV = Math.max(maxV, uvs[i + 1]);
         }
-        boolean finiteBounds = Float.isFinite(minU) && Float.isFinite(maxU)
-                && Float.isFinite(minV) && Float.isFinite(maxV);
-        boolean hasValidImage = false;
-        int mask = 0;
-
-        for (int i = 0; i < results.length; i++) {
-            AlphaIndex index = i < indexes.length ? indexes[i] : null;
-            if (index == null) {
-                if (alphaPasses != null) alphaPasses[passOffset + i] = TextureAlpha.BOTH_PASSES;
-                continue;
-            }
-            hasValidImage = true;
-
-            int flags = index.uniformFlags != 0 ? index.uniformFlags : index.queryUV(minU, maxU, minV, maxV);
-            mask |= flags;
-            if ((flags & FLAG_TRANSLUCENT) != 0) results[i] = true;
-            if (alphaPasses != null) {
-                alphaPasses[passOffset + i] = (byte) (finiteBounds
-                        ? index.queryPasses(minU, maxU, minV, maxV) : TextureAlpha.BOTH_PASSES);
-            }
-        }
-        return hasValidImage ? mask & GEOMETRY_FLAGS : FLAG_VISIBLE;
+        int flags = index.uniformFlags != 0 ? index.uniformFlags : index.queryUV(minU, maxU, minV, maxV);
+        if (!classifyPasses) return flags & GEOMETRY_FLAGS;
+        boolean finite = Float.isFinite(minU) && Float.isFinite(maxU) && Float.isFinite(minV) && Float.isFinite(maxV);
+        int passes = finite ? index.queryPasses(minU, maxU, minV, maxV) : TextureAlpha.BOTH_PASSES;
+        return (flags & GEOMETRY_FLAGS) | passes;
     }
 
     static final class AlphaIndex {

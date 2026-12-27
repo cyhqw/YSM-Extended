@@ -13,12 +13,26 @@ public final class TextureAlpha {
     public static final int OPAQUE_PASS = 8;
     public static final int TRANSPARENT_PASS = 16;
     public static final int BOTH_PASSES = OPAQUE_PASS | TRANSPARENT_PASS;
+    private static final int PASS_SHIFT = Integer.numberOfTrailingZeros(OPAQUE_PASS);
 
     static final int TILE_SIZE = 8;
     private static final long ALPHA_MASK = 0xff000000ff000000L;
     private static final VarHandle FLAG_WORDS = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
 
     private TextureAlpha() {}
+
+    /** Four face/skin entries per byte. The renderer still consumes the original flag bits. */
+    public static void setPasses(byte[] table, int entry, int flags) {
+        int slot = entry >>> 2;
+        int shift = (entry & 3) * 2;
+        int passes = (flags & BOTH_PASSES) >>> PASS_SHIFT;
+        table[slot] = (byte) ((table[slot] & ~(3 << shift)) | (passes << shift));
+    }
+
+    public static int getPasses(byte[] table, int entry) {
+        int shift = (entry & 3) * 2;
+        return ((table[entry >>> 2] >>> shift) & 3) << PASS_SHIFT;
+    }
 
     static OuterFileTexture.AlphaData classify(ByteBuffer rgba, int width, int height) {
         if (width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid texture alpha dimensions");
