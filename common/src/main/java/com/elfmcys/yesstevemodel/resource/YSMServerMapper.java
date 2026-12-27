@@ -40,7 +40,14 @@ public final class YSMServerMapper {
     }
 
     public static ServerModelInfo buildModelInfo(RawYsmModel raw, MainModelInfo stats) {
-        RawYsmModel.RawMetadata rm = raw.metadata;
+        Map<String, Map<String, String>> translations = new LinkedHashMap<>();
+        raw.languageFiles.forEach((locale, language) -> translations.put(locale, language.data));
+        return buildModelInfo(raw.metadata, raw.properties, raw.footer, translations, stats);
+    }
+
+    public static ServerModelInfo buildModelInfo(RawYsmModel.RawMetadata rm, RawYsmModel.RawProperties rp,
+                                                  RawYsmModel.RawFooter footer, Map<String, Map<String, String>> translations,
+                                                  MainModelInfo stats) {
         List<AuthorInfo> authors = new ArrayList<>();
         for (RawYsmModel.RawMetadata.Author a : rm.authors) {
             authors.add(new AuthorInfo(a.name, a.role, new OrderedStringMap<>(new Object2ObjectArrayMap<>(a.contacts)), a.comment));
@@ -48,7 +55,6 @@ public final class YSMServerMapper {
 
         Metadata extraInfo = new Metadata(rm.name, rm.tips, new StringPair(rm.licenseType, rm.licenseDescription), authors.toArray(new AuthorInfo[0]), new OrderedStringMap<>(new Object2ObjectArrayMap<>(rm.links)));
 
-        RawYsmModel.RawProperties rp = raw.properties;
         List<StringMapPair> classifyList = new ArrayList<>();
         for (RawYsmModel.ExtraAnimationClassify rCls : rp.extraAnimationClassifies) {
             classifyList.add(new StringMapPair(rCls.id, new OrderedStringMap<>(new Object2ObjectArrayMap<>(rCls.extras))));
@@ -79,11 +85,6 @@ public final class YSMServerMapper {
                 rp.renderLayersFirst,
                 rp.disablePreviewRotation);
 
-        RawYsmModel.RawFooter footer = raw.footer;
-        Map<String, Map<String, String>> translations = new LinkedHashMap<>();
-        for (Map.Entry<String, RawYsmModel.RawLanguageFile> entry : raw.languageFiles.entrySet()) {
-            translations.put(entry.getKey(), entry.getValue().data);
-        }
         return new ServerModelInfo(extraInfo,
                 properties,
                 stats,

@@ -13,6 +13,7 @@ import com.elfmcys.yesstevemodel.model.ModelLoadProfiler;
 import com.elfmcys.yesstevemodel.model.PriorityModelLoader;
 import com.elfmcys.yesstevemodel.model.cache.CachedModelReader;
 import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
+import com.elfmcys.yesstevemodel.model.cache.ParsedModelHandoff;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.resource.ModelExpressionParser.DeferredExpressions;
 import com.elfmcys.yesstevemodel.resource.YSMClientMapper;
@@ -286,14 +287,10 @@ final class ClientModelRequests {
                 return;
             }
             long reading = System.nanoTime();
-            if (request.resolved == null && request.source.local() != null) {
-                var resolved = LocalModelRepository.resolveSource(request.source.local());
-                request.resolved = resolved.cached();
+            ParsedModelHandoff handoff = request.source.local() == null ? null : ParsedModelHandoff.forRequest(id);
+            if (request.resolved == null && handoff != null) {
+                resolveLocal(request, handoff, false);
                 YesSteveModel.LOGGER.info("[YSM Load] {}: sourceResolve={}ms", id, elapsedMillis(reading));
-                queueMetadata(request, resolved);
-                Minecraft.getInstance().execute(() -> {
-                    if (request.current()) listener.resolved(id, request.source, resolved.cached());
-                });
             }
             ModelLoadCheckpoint.check();
             if (request.resolved != null) {
@@ -317,44 +314,38 @@ final class ClientModelRequests {
                 if (wasReused) { trace.success(); return; }
             }
             ModelLoadCheckpoint.check();
-            var cache = request.resolved != null ? request.resolved.source() : request.source.cache();
             long cacheStarted = System.nanoTime();
-            RawYsmModel handoff = request.source.alwaysLazy() ? null : LocalModelRepository.takeParsedModel(id, cache);
-            try (CachePayload payload = handoff == null ? LocalModelRepository.CACHE_STORE.read(cache) : null) {
+            RawYsmModel raw = loadRaw(request, handoff);
+            long parsedAt = System.nanoTime();
+            ModelLoadCheckpoint.check();
+            defaultPreparation.get().join();
+            long defaultReady = System.nanoTime();
+            ModelLoadProfiler.duration("default model wait", parsedAt, defaultReady);
+            ModelLoadCheckpoint.check();
+            String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
+            var deferred = request.priority == ModelLoadPriority.PREVIEW ? new DeferredExpressions() : null;
+            ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture, deferred);
+            long assembling = System.nanoTime();
+            ModelAssembly assembly;
+            try {
                 ModelLoadCheckpoint.check();
-                long readDone = System.nanoTime();
-                RawYsmModel raw = handoff != null ? handoff : CachedModelReader.read(payload);
-                long parsedAt = System.nanoTime();
-                defaultPreparation.get().join();
-                long defaultReady = System.nanoTime();
-                ModelLoadProfiler.duration("default model wait", parsedAt, defaultReady);
-                ModelLoadCheckpoint.check();
-                String revision = request.resolved != null ? request.resolved.revision() : request.source.revision();
-                var deferred = request.priority == ModelLoadPriority.PREVIEW ? new DeferredExpressions() : null;
-                ClientModelInfo parsed = YSMClientMapper.buildParsedBundle(raw, id, revision, request.texture, deferred);
-                long assembling = System.nanoTime();
-                ModelAssembly assembly;
-                try {
-                    ModelLoadCheckpoint.check();
-                    assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth(), deferred);
-                } catch (Exception | Error error) { parsed.discardPreparedImages(); throw error; }
-                long assemblyReady = System.nanoTime();
-                // Reuse skips reading and building this model. Source validation, queue time
-                // and waiting for the shared default still happen independently of retention.
-                assembly.setRebuildNanos((parsedAt - cacheStarted) + (assemblyReady - defaultReady));
-                YesSteveModel.LOGGER.info("[YSM Load] {}: cacheRead={}ms, deserialize={}ms, defaultWait={}ms, cpuBuild={}ms, assembly={}ms", id,
-                        TimeUnit.NANOSECONDS.toMillis(readDone - cacheStarted), TimeUnit.NANOSECONDS.toMillis(parsedAt - readDone),
-                        TimeUnit.NANOSECONDS.toMillis(defaultReady - parsedAt),
-                        TimeUnit.NANOSECONDS.toMillis(assembling - defaultReady), elapsedMillis(assembling));
-                assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw,
-                        payload == null ? 0 : payload.data().length));
-                if (!request.current()) { parsed.discardPreparedImages(); return; }
-                ClientModelResidency.prepareBaseTexture(assembly, request.texture);
-                enqueue(new PendingModel(assembly, id, request.generation, request.source, request));
-                YesSteveModel.LOGGER.info("[YSM Load] {}: queue={}ms, resolve/read/build={}ms", id,
-                        TimeUnit.NANOSECONDS.toMillis(reading - request.started), elapsedMillis(reading));
-                trace.success();
-            }
+                assembly = ModelAssemblyFactory.buildAssembly(parsed, false, request.source.isAuth(), deferred);
+            } catch (Exception | Error error) { parsed.discardPreparedImages(); throw error; }
+            long assemblyReady = System.nanoTime();
+            // Reuse skips reading and building this model. Source validation, queue time
+            // and waiting for the shared default still happen independently of retention.
+            assembly.setRebuildNanos((parsedAt - cacheStarted) + (assemblyReady - defaultReady));
+            YesSteveModel.LOGGER.info("[YSM Load] {}: readAndParse={}ms, defaultWait={}ms, cpuBuild={}ms, assembly={}ms", id,
+                    TimeUnit.NANOSECONDS.toMillis(parsedAt - cacheStarted),
+                    TimeUnit.NANOSECONDS.toMillis(defaultReady - parsedAt),
+                    TimeUnit.NANOSECONDS.toMillis(assembling - defaultReady), elapsedMillis(assembling));
+            assembly.setEstimatedRetainedBytes(ClientModelResidency.estimateRetainedBytes(raw, 0));
+            if (!request.current()) { parsed.discardPreparedImages(); return; }
+            ClientModelResidency.prepareBaseTexture(assembly, request.texture);
+            enqueue(new PendingModel(assembly, id, request.generation, request.source, request));
+            YesSteveModel.LOGGER.info("[YSM Load] {}: queue={}ms, resolve/read/build={}ms", id,
+                    TimeUnit.NANOSECONDS.toMillis(reading - request.started), elapsedMillis(reading));
+            trace.success();
         } catch (CancellationException yield) {
             request.loading = false;
             throw yield;
@@ -369,6 +360,50 @@ final class ClientModelRequests {
             throw error;
         } finally {
             trace.close();
+        }
+    }
+
+    private void resolveLocal(Request request, ParsedModelHandoff handoff, boolean rebuild) throws Exception {
+        var resolved = LocalModelRepository.resolveSource(request.source.local(), handoff, rebuild);
+        request.resolved = resolved.cached();
+        queueMetadata(request, resolved);
+        Minecraft.getInstance().execute(() -> {
+            if (request.current() && request.resolved == resolved.cached()) {
+                listener.resolved(request.id, request.source, resolved.cached());
+            }
+        });
+    }
+
+    private RawYsmModel loadRaw(Request request, @Nullable ParsedModelHandoff handoff) throws Exception {
+        if (handoff == null) {
+            var cache = request.source.cache();
+            RawYsmModel selected = request.source.alwaysLazy() ? null : LocalModelRepository.takeParsedModel(request.id, cache);
+            return selected != null ? selected : readCache(cache);
+        }
+        try {
+            return consumeLocal(request, handoff);
+        } catch (CancellationException cancelled) {
+            throw cancelled;
+        } catch (Exception damaged) {
+            ModelLoadCheckpoint.check();
+            if (!request.current() || Thread.currentThread().isInterrupted()) throw new CancellationException();
+            YesSteveModel.LOGGER.debug("[YSM] Rebuilding damaged cache: {}", request.id, damaged);
+            handoff.request(request.id);
+            resolveLocal(request, handoff, true);
+            return consumeLocal(request, handoff);
+        }
+    }
+
+    private static RawYsmModel consumeLocal(Request request, ParsedModelHandoff handoff) throws Exception {
+        var cache = request.resolved.source();
+        RawYsmModel parsed = handoff.take(request.id, cache);
+        return parsed != null ? parsed : readCache(cache);
+    }
+
+    private static RawYsmModel readCache(ModelCacheStore.Reference cache) throws Exception {
+        try (CachePayload payload = LocalModelRepository.CACHE_STORE.read(cache)) {
+            ModelLoadCheckpoint.check();
+            return CachedModelReader.read(payload);
         }
     }
 

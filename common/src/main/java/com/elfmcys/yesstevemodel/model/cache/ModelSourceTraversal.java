@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.zip.ZipException;
 
 import static com.elfmcys.yesstevemodel.model.cache.ModelSourceScanner.*;
 
@@ -81,10 +82,24 @@ public final class ModelSourceTraversal {
         return complete.get() && scan.complete();
     }
 
+    /** Use the same filename decoding for discovery and lazy reads of older Windows archives. */
+    public static FileSystem openArchive(Path zip) throws IOException {
+        try {
+            return FileSystems.newFileSystem(zip, Map.of());
+        } catch (ZipException invalidUtf8) {
+            try {
+                return FileSystems.newFileSystem(zip, Map.of("encoding", "GB18030"));
+            } catch (IOException invalidArchive) {
+                invalidUtf8.addSuppressed(invalidArchive);
+                throw invalidUtf8;
+            }
+        }
+    }
+
     private static void visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
         String prefix = relative(base, zip.getParent());
         if (!prefix.isEmpty()) prefix += '/';
-        try (FileSystem filesystem = FileSystems.newFileSystem(zip, Map.of())) {
+        try (FileSystem filesystem = openArchive(zip)) {
             Path root = filesystem.getPath("/");
             SourceScan scan = new SourceScan();
             SourceTree tree = inventory(root, scan);

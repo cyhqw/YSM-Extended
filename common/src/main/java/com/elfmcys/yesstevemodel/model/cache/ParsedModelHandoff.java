@@ -6,7 +6,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
 
-/** One requested model may bypass the cold serialize/read/deserialize round trip. */
+/** Single-use transfer from the source reader to its owning model request. */
 public final class ParsedModelHandoff {
     private final long maxEstimatedBytes;
     private String requestedId;
@@ -14,6 +14,13 @@ public final class ParsedModelHandoff {
     private RawYsmModel model;
 
     public ParsedModelHandoff(long maxEstimatedBytes) { this.maxEstimatedBytes = maxEstimatedBytes; }
+
+    public static ParsedModelHandoff forRequest(String id) {
+        // The same worker already owns this raw model. Only the cross-request slot needs a retention cap.
+        ParsedModelHandoff handoff = new ParsedModelHandoff(Long.MAX_VALUE);
+        handoff.request(id);
+        return handoff;
+    }
 
     public synchronized void request(@Nullable String modelId) {
         if (java.util.Objects.equals(requestedId, modelId)) return;
@@ -26,6 +33,17 @@ public final class ParsedModelHandoff {
         if (!modelId.equals(requestedId)) return;
         cacheFile = source.file().toAbsolutePath().normalize();
         model = (long) serializedBytes * 4 <= maxEstimatedBytes && cacheEquivalent(raw) ? normalizedView(raw) : null;
+    }
+
+    public synchronized void offerSerialized(String id, ModelCacheStore.Reference source, RawYsmModel raw,
+                                              byte[] bytes, int offset, int length) throws Exception {
+        offer(id, source, raw, length);
+        if (model != null || !id.equals(requestedId) || (long) length * 4 > maxEstimatedBytes) return;
+        // A non-equivalent source must pass through the exact cache reader. Never wait for a second
+        // allocation while retaining the serialized model. A cache read can resume after this scope.
+        try (var lease = DecompressionBudget.shared().tryReserve(length)) {
+            if (lease != null) model = CachedModelReader.read(bytes, offset, length, 32);
+        }
     }
 
     @Nullable
@@ -48,8 +66,7 @@ public final class ParsedModelHandoff {
         if (raw.mainEntity.armModel != null && (raw.mainEntity.armModel.modelType != 2
                 || raw.mainEntity.armModel.visibleBoundsOffset == null)) return false;
         for (var entry : raw.mainEntity.animationFiles.entrySet()) {
-            if (!entry.getKey().equals(YSMFolderDeserializer.getAnimKeyFromType(entry.getValue().animType))
-                    || !stableAnimationTimes(entry.getValue())) return false;
+            if (!entry.getKey().equals(YSMFolderDeserializer.getAnimKeyFromType(entry.getValue().animType))) return false;
         }
         for (var entry : raw.mainEntity.textures.entrySet()) {
             if (!entry.getKey().equals(entry.getValue().name)) return false;
@@ -69,30 +86,29 @@ public final class ParsedModelHandoff {
         for (var sub : entities) {
             // Serialization keeps the first texture and the reader keeps the last animation file.
             if (sub.textures.size() != 1 || sub.animationFiles.size() > 1) return false;
-            for (var animation : sub.animationFiles.values()) if (!stableAnimationTimes(animation)) return false;
         }
         return true;
     }
 
-    private static boolean stableAnimationTimes(RawYsmModel.RawAnimationFile file) {
+    private static void normalizeTimes(RawYsmModel.RawAnimationFile file) {
         for (var animation : file.animations.values()) {
-            if (!stableTime(animation.length)) return false;
+            animation.length = cachedTime(animation.length);
             for (var bone : animation.boneAnimations) {
-                if (!stableFrames(bone.rotation) || !stableFrames(bone.position) || !stableFrames(bone.scale)) return false;
+                normalizeFrames(bone.rotation);
+                normalizeFrames(bone.position);
+                normalizeFrames(bone.scale);
             }
-            for (var event : animation.timelineEvents) if (!stableTime(event.timestamp)) return false;
-            for (var event : animation.soundEffects) if (!stableTime(event.timestamp)) return false;
+            for (var event : animation.timelineEvents) event.timestamp = cachedTime(event.timestamp);
+            for (var event : animation.soundEffects) event.timestamp = cachedTime(event.timestamp);
         }
-        return true;
     }
 
-    private static boolean stableFrames(java.util.List<RawYsmModel.RawKeyframe> frames) {
-        for (var frame : frames) if (!stableTime(frame.timestamp)) return false;
-        return true;
+    private static void normalizeFrames(java.util.List<RawYsmModel.RawKeyframe> frames) {
+        for (var frame : frames) frame.timestamp = cachedTime(frame.timestamp);
     }
 
-    private static boolean stableTime(float seconds) {
-        return Float.floatToIntBits(seconds) == Float.floatToIntBits(seconds * 20.0f / 20.0f);
+    private static float cachedTime(float seconds) {
+        return seconds * 20.0f / 20.0f;
     }
 
     private static RawYsmModel normalizedView(RawYsmModel raw) {
@@ -104,6 +120,10 @@ public final class ParsedModelHandoff {
         view.mainEntity = raw.mainEntity;
         view.vehicles = raw.vehicles;
         view.projectiles = raw.projectiles;
+        // Serialization is complete. The handoff owns the tracks and may normalize them in place.
+        view.mainEntity.animationFiles.values().forEach(ParsedModelHandoff::normalizeTimes);
+        for (var sub : view.vehicles) sub.animationFiles.values().forEach(ParsedModelHandoff::normalizeTimes);
+        for (var sub : view.projectiles) sub.animationFiles.values().forEach(ParsedModelHandoff::normalizeTimes);
         view.soundFiles = raw.soundFiles;
         view.functionFiles = raw.functionFiles;
         view.languageFiles = raw.languageFiles;

@@ -165,13 +165,7 @@ public class ModelMetadataSnapshot {
         if (metadata == null || properties == null || footer == null || properties.sha256 == null) {
             throw new IllegalArgumentException("Incomplete cached model metadata");
         }
-        // Old local catalogs may still contain avatar/background pixels. Drop those on reuse.
-        RawYsmModel raw = new RawYsmModel();
-        raw.metadata = textMetadata(metadata);
-        raw.properties = textProperties(properties);
-        raw.footer = footer;
-        if (translations != null) translations.forEach((locale, entries) ->
-                raw.languageFiles.put(locale, new RawYsmModel.RawLanguageFile("", entries)));
-        return YSMServerMapper.buildModelInfo(raw, new MainModelInfo(bones, cubes, faces));
+        // The mapper copies only display fields, so legacy avatar/background pixels stay out of the UI.
+        return YSMServerMapper.buildModelInfo(metadata, properties, footer, translations, new MainModelInfo(bones, cubes, faces));
     }
 }
