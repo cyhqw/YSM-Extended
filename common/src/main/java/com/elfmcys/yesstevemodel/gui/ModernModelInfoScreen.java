@@ -287,9 +287,9 @@ public class ModernModelInfoScreen extends OptionScreen {
         }
         g.enableScissor(stageLeft, stageTop, stageRight, stageBottom);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
-            if (!cap.getModelId().equals(previewEntity.getModelId())
-                    || !cap.getCurrentTextureName().equals(previewEntity.getCurrentTextureName())) {
-                previewEntity.initModelWithTexture(cap.getModelId(), cap.getCurrentTextureName());
+            String texture = cap.getSelectedTextureName();
+            if (!cap.getModelId().equals(previewEntity.getModelId()) || !texture.equals(previewEntity.getSelectedTextureName())) {
+                previewEntity.initModelWithTexture(cap.getModelId(), texture);
             }
             int stageW = stageRight - stageLeft;
             int stageH = stageBottom - stageTop;

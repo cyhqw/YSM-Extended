@@ -45,13 +45,14 @@ final class ModelDisableView implements AutoCloseable {
     final GallerySelection selection = new GallerySelection();
     private final ModelDisableCatalog catalog = new ModelDisableCatalog();
     private List<GallerySelection.Model> publishedModels;
+    private String publishedLocale;
     private final GalleryThumbnails thumbnails = new GalleryThumbnails();
     private final List<AbstractWidget> widgets = new ArrayList<>();
     private final List<AbstractWidget> treeWidgets = new ArrayList<>();
     private final List<ModelCard> cards = new ArrayList<>();
     private final Map<String, UiMotion> locks = new HashMap<>();
-    private final Map<String, PlayerPreviewEntity> previews = new HashMap<>();
     private final Map<String, CardTextures> cardTextures = new HashMap<>();
+    private long frameVersion;
     private GalleryStyle style;
     private GalleryStyle.Layout layout;
     private GalleryStyle.Frame frame;
@@ -75,6 +76,7 @@ final class ModelDisableView implements AutoCloseable {
         if (refreshing) return false;
         try {
             List<GallerySelection.Model> models = catalog.read();
+            publishedLocale = Minecraft.getInstance().getLanguageManager().getSelected();
             if (models.equals(publishedModels)) return false;
             selection.replace(models);
             publishedModels = models;
@@ -85,6 +87,7 @@ final class ModelDisableView implements AutoCloseable {
         return true;
     }
     void init(GalleryStyle.Layout layout) {
+        if (publishedLocale != null && !publishedLocale.equals(Minecraft.getInstance().getLanguageManager().getSelected())) reload();
         this.layout = layout;
         GalleryStyle.Frame frame = layout.frame();
         GalleryStyle.Grid cardGrid = layout.grid();
@@ -142,7 +145,7 @@ final class ModelDisableView implements AutoCloseable {
         }
         String[] actions = {"select_all", "clear", "retry", "back"};
         String[] regions = {"selectAll", "clearSelection", "retry", "returnToModels"};
-        Runnable[] callbacks = {() -> { selection.selectVisible(); captureSelectedVisible(); rebuild(); }, () -> { selection.selected.clear(); rebuild(); },
+        Runnable[] callbacks = {() -> { selection.selectVisible(); rebuild(); }, () -> { selection.selected.clear(); rebuild(); },
                 () -> { status = null; failed = false; reload(); rebuild(); }, owner::leaveModelDisableMode};
         for (int i = 0; i < actions.length; i++) {
             final int icon = i;
@@ -168,7 +171,7 @@ final class ModelDisableView implements AutoCloseable {
             var model = visible.get(i); visibleIds.add(model.id());
             UiMotion lock = locks.computeIfAbsent(model.id(), id -> new UiMotion(model.disabled() ? 1 : 0));
             lock.to(model.disabled() ? 1 : 0, style.duration(model.disabled() ? "lock" : "unlock"), Util.getMillis());
-            ModelCard card = previousCards.get(model);
+            ModelCard card = previousCards.remove(model);
             if (card == null) {
                 card = new ModelCard(cardGrid.cardX(i), cardGrid.cardY(i), cardGrid.cardWidth(), cardGrid.cardHeight(), model, lock);
             } else {
@@ -180,7 +183,14 @@ final class ModelDisableView implements AutoCloseable {
             cards.add(card);
             add(card);
         }
-        thumbnails.retain(visibleIds);
+        for (ModelCard card : previousCards.values()) {
+            if (selection.selected.contains(card.model.id())) card.captureLastFrame();
+            card.releasePreview();
+        }
+        // The old page is still in the framebuffer until the next GUI render.
+        thumbnails.capturePendingImmediately();
+        thumbnails.retain(visibleIds, selection.selected);
+        cardTextures.keySet().retainAll(visibleIds);
         refreshPreviewRequests();
         var action = style.rect("disableAction");
         ActionButton disable = button(action.x(), action.y(), action.width(), action.height(), text("disable_count", selection.selected.size()), this::disable, true);
@@ -201,16 +211,11 @@ final class ModelDisableView implements AutoCloseable {
         }
         ClientModelManager.setPreviewRequests(this, ids);
     }
-    private void rebuild() { captureSelectedVisible(); owner.init(); }
+    private void rebuild() { owner.init(); }
     private void navigate(Branch branch) {
         selection.navigate(branch);
         revealBranch = branch;
         rebuild();
-    }
-    private void captureSelectedVisible() {
-        for (AbstractWidget widget : widgets) {
-            if (widget instanceof ModelCard card && selection.selected.contains(card.model.id())) card.captureLastFrame();
-        }
     }
     private void add(AbstractWidget widget) { widgets.add(widget); owner.addGalleryWidget(widget); }
     private ActionButton button(float x, float y, float width, float height, Component label, Runnable action, boolean selected) {
@@ -261,8 +266,10 @@ final class ModelDisableView implements AutoCloseable {
         }
     }
     void renderCards(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick, int clipBottom) {
+        frameVersion++;
         for (ModelCard card : cards) {
             if (card.getY() < clipBottom) card.extractRenderState(graphics);
+            else card.releasePreview();
         }
         if (cards.isEmpty()) {
             var grid = style.rect("grid");
@@ -322,8 +329,8 @@ final class ModelDisableView implements AutoCloseable {
     }
     private void disable(List<String> selected) {
         if (selected.isEmpty()) return;
-        for (ModelCard card : cards) if (selected.contains(card.model.id())) card.captureLastFrame();
-        captureSelectedVisible();
+        Set<String> disabling = Set.copyOf(selected);
+        for (ModelCard card : cards) if (disabling.contains(card.model.id())) card.captureLastFrame();
         thumbnails.capturePendingImmediately();
         try {
             int count = ClientModelBlacklist.disableModels(selected);
@@ -357,8 +364,8 @@ final class ModelDisableView implements AutoCloseable {
     static Component text(String key, Object... args) { return Component.translatable("gui.yes_steve_model.config.model_blacklist." + key, args); }
     @Override public void close() {
         ClientModelManager.setPreviewRequests(this, Set.of());
-        previews.values().forEach(PlayerPreviewEntity::resetModel);
-        previews.clear();
+        cards.forEach(ModelCard::releasePreview);
+        cardTextures.clear();
         thumbnails.close();
     }
 
@@ -587,6 +594,8 @@ final class ModelDisableView implements AutoCloseable {
         private final GallerySelection.Model model;
         private final UiMotion lock;
         private ModelAssembly textureAssembly;
+        private PlayerPreviewEntity preview;
+        private int captureX, captureY, captureWidth, captureHeight;
         private final Component displayName;
         private final Component displayId;
         ModelCard(int x, int y, int w, int h, GallerySelection.Model model, UiMotion lock) {
@@ -601,7 +610,7 @@ final class ModelDisableView implements AutoCloseable {
             else {
                 boolean selected = selection.selected.contains(model.id());
                 selection.toggle(model.id());
-                if (selected) thumbnails.forget(model.id()); else captureLastFrame();
+                if (selected) thumbnails.forget(model.id());
                 status = null; failed = false; rebuild();
             }
         }
@@ -610,8 +619,13 @@ final class ModelDisableView implements AutoCloseable {
                     ? frame.size(style.number("cardLabelHeight")) : style.integer("cardLabelHeight");
         }
         private void captureLastFrame() {
-            thumbnails.requestCapture(model.id(), getX() + 1, getY() + 1, getWidth() - 2,
-                    getHeight() - labelHeight() - 1);
+            if (preview == null || !preview.isModelReady()) return;
+            thumbnails.requestCapture(model.id(), frameVersion, captureX, captureY, captureWidth, captureHeight);
+        }
+        private void releasePreview() {
+            if (preview != null) preview.resetModel();
+            preview = null;
+            textureAssembly = null;
         }
         @Override public void extractContents(GuiGraphicsExtractor g) {
             int x = getX(), y = getY(), w = getWidth(), h = getHeight();
@@ -619,8 +633,14 @@ final class ModelDisableView implements AutoCloseable {
             float amount = (float) lock.value(now);
             ModelAssembly assembly = model.disabled() ? null : ClientModelManager.getModelContext(model.id()).orElse(null);
             if (assembly != textureAssembly) {
-                textureAssembly = assembly;
-                if (assembly != null) cacheCardTextures(model.id(), assembly);
+                releasePreview();
+                if (assembly != null) {
+                    cacheCardTextures(model.id(), assembly);
+                    preview = PlayerPreviewEntity.forCard();
+                    preview.initModelWithTexture(model.id(), assembly.getAnimationBundle().getDefaultTextureName());
+                    preview.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
+                    textureAssembly = assembly;
+                }
             }
             boolean rounded = WhiteRoundedUi.active();
             boolean checked = selection.selected.contains(model.id());
@@ -639,17 +659,16 @@ final class ModelDisableView implements AutoCloseable {
             int previewBottom = y + h - labelHeight - 1;
             boolean hasThumbnail = thumbnail != null && thumbnail.getResourceLocation().isPresent();
             if (assembly != null) {
-                PlayerPreviewEntity preview = previews.computeIfAbsent(model.id(), id -> {
-                    PlayerPreviewEntity entity = PlayerPreviewEntity.forCard();
-                    entity.initModelWithTexture(id, assembly.getAnimationBundle().getDefaultTextureName());
-                    entity.getAnimationStateMachine().setCurrentAnimation(assembly.getModelData().getModelProperties().getPreviewAnimation());
-                    return entity;
-                });
                 g.enableScissor(x + 1, y + 1, x + w - 1, y + h - labelHeight - 1);
                 ModelPreviewRenderer.renderLivingEntityPreview(g, x + w / 2.0f, y + h / 2.0f + 20.0f, 30.0f,
                         Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true), preview,
                         RendererManager.getPlayerRenderer(), assembly.getModelData().getModelProperties().isDisablePreviewRotation(), true);
                 g.disableScissor();
+                captureX = x + 1;
+                captureY = y + 1;
+                captureWidth = w - 2;
+                captureHeight = h - labelHeight - 1;
+                if (checked && !thumbnails.hasCapture(model.id())) captureLastFrame();
             } else if (hasThumbnail) {
                 g.blit(GuiPipeline.TEXTURED, thumbnail.getResourceLocation().get(), x + 1, y + 1, 0, 0, w - 2, h - labelHeight - 1, w - 2, h - labelHeight - 1);
             } else if (!model.disabled()) {

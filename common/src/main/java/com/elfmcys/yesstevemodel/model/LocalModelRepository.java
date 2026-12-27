@@ -123,7 +123,7 @@ public final class LocalModelRepository {
         Map<Path, ArchiveSnapshot> archives = new HashMap<>();
         Set<String> discoveredKeys = new HashSet<>();
         Set<String> localIds = new HashSet<>();
-        Set<String> disabledIds = Set.copyOf(GeneralConfig.disabledModels());
+        Set<String> disabledIds = GeneralConfig.disabledModelIds();
         CatalogFile metadata;
         synchronized (LocalModelRepository.class) { metadata = readCatalog(); }
         boolean complete = true;
@@ -469,7 +469,7 @@ public final class LocalModelRepository {
         ForkJoinPool pool = createLoadPool();
         try {
             CatalogFile previousCatalog = readCatalog();
-            CatalogLoad load = new CatalogLoad(previousCatalog, Set.copyOf(GeneralConfig.disabledModels()));
+            CatalogLoad load = new CatalogLoad(previousCatalog, GeneralConfig.disabledModelIds());
             CatalogFile nextCatalog = new CatalogFile();
             List<Path> roots = ModelFolders.roots();
             SourceScan snapshots = refreshCustomFiles ? new SourceScan(roots.toArray(Path[]::new)) : new SourceScan();
@@ -834,7 +834,7 @@ public final class LocalModelRepository {
 
     private static String computeModelSourceState() throws IOException {
         return computeModelSourceState(ModelFolders.roots(), new SourceScan(), BuiltinModelSource.open(FOLDER, false),
-                Set.copyOf(GeneralConfig.disabledModels()));
+                GeneralConfig.disabledModelIds());
     }
 
     private static String computeModelSourceState(List<Path> roots, SourceScan snapshots, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {

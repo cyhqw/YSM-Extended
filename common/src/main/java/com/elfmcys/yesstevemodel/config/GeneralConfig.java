@@ -2,9 +2,16 @@ package com.elfmcys.yesstevemodel.config;
 
 import net.neoforged.neoforge.common.ModConfigSpec;
 
+import java.util.List;
+import java.util.Set;
+
 public class GeneralConfig {
 
-    public static ModConfigSpec.ConfigValue<java.util.List<? extends String>> DISABLED_MODELS;
+    public static ModConfigSpec.ConfigValue<List<? extends String>> DISABLED_MODELS;
+    private static ModConfigSpec clientSpec;
+    private static volatile DisabledModels disabled = new DisabledModels(List.of(), Set.of());
+
+    private record DisabledModels(List<? extends String> ordered, Set<String> ids) {}
 
     public static ModConfigSpec.BooleanValue DISCLAIMER_SHOW;
 
@@ -82,14 +89,29 @@ public class GeneralConfig {
         return id != null && !id.isBlank() && !"default".equals(id);
     }
 
-    /** Shared by the client and its integrated server; never contains the required default model. */
-    public static java.util.List<? extends String> disabledModels() {
-        return DISABLED_MODELS == null ? java.util.List.of()
-                : DISABLED_MODELS.get().stream().filter(GeneralConfig::canDisableModel).toList();
+    static void onConfigLoaded(ModConfigSpec spec) {
+        if (spec == clientSpec) {
+            DISABLED_MODELS.clearCache();
+            refreshDisabledModels();
+        }
+    }
+
+    /** Publish the ordered configuration and the integrated server's membership index together. */
+    public static synchronized void refreshDisabledModels() {
+        var ordered = DISABLED_MODELS.get().stream().filter(GeneralConfig::canDisableModel).toList();
+        disabled = new DisabledModels(ordered, Set.copyOf(ordered));
+    }
+
+    public static List<? extends String> disabledModels() {
+        return disabled.ordered();
+    }
+
+    public static Set<String> disabledModelIds() {
+        return disabled.ids();
     }
 
     public static boolean isModelDisabled(String id) {
-        return canDisableModel(id) && DISABLED_MODELS != null && DISABLED_MODELS.get().contains(id);
+        return id != null && disabledModelIds().contains(id);
     }
 
     public static ModConfigSpec buildSpec() {
@@ -97,14 +119,15 @@ public class GeneralConfig {
         defineGeneral(builder);
         ExtraPlayerRenderConfig.define(builder);
         LoadingStateConfig.define(builder);
-        return builder.build();
+        clientSpec = builder.build();
+        return clientSpec;
     }
 
     public static void defineGeneral(ModConfigSpec.Builder builder) {
         builder.push("general");
         builder.comment("Model IDs disabled on this client and its integrated server, including builtin, custom and server models.",
                 "Disabled models use vanilla rendering and skip model loading. The required default model cannot be disabled.");
-        DISABLED_MODELS = builder.defineListAllowEmpty("DisabledModels", java.util.List.of(),
+        DISABLED_MODELS = builder.defineListAllowEmpty("DisabledModels", List.of(),
                 () -> "", value -> value instanceof String id && canDisableModel(id));
         builder.comment("Whether to display disclaimer GUI");
         DISCLAIMER_SHOW = builder.define("DisclaimerShow", true);

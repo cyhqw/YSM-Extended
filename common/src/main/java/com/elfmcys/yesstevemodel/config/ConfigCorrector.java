@@ -25,6 +25,7 @@ public final class ConfigCorrector {
     public static int correct(ModConfigSpec spec, IConfigSpec.ILoadedConfig loadedConfig) {
         if (spec == null || loadedConfig == null) return 0;
         int corrected = correct(spec, loadedConfig.config());
+        GeneralConfig.onConfigLoaded(spec);
         if (corrected > 0) loadedConfig.save();
         return corrected;
     }

@@ -79,6 +79,7 @@ final class ModelSelectionView {
         String selectedLocale = minecraft.getLanguageManager().getSelected();
         if (!Objects.equals(locale, selectedLocale)) {
             cards.release();
+            catalog = null;
             suggestions = null;
             locale = selectedLocale;
         }
@@ -108,7 +109,7 @@ final class ModelSelectionView {
 
         readCatalog();
         queryCatalog();
-        suggestions = new SearchSuggestions(font, search, catalog.packs(), suggestions);
+        suggestions = new SearchSuggestions(font, search, catalog.index(locale), suggestions);
         suggestions.refresh();
         showPage(currentPage(), true);
     }
@@ -139,8 +140,10 @@ final class ModelSelectionView {
     }
 
     private void readCatalog() {
+        var previous = catalog;
         catalog = new ModelListQuery.Catalog(ClientModelManager.getCatalogListModels(),
-                ClientModelManager.getModelPackMap(), Set.copyOf(ClientModelBlacklist.disabledModels()));
+                ClientModelManager.getModelPackMap(), ClientModelBlacklist.disabledModelIds());
+        if (previous != null) catalog.index(locale).reuseUnchanged(previous.index(locale));
         metadataStale = false;
     }
 
@@ -170,13 +173,15 @@ final class ModelSelectionView {
         } else {
             cards.refreshPreviews(layout.grid(), metadataChanged);
         }
-        if (catalogChanged || metadataChanged) suggestions.updateCatalog(catalog.packs());
+        ModelSearchIndex index = catalog.index(locale);
+        index.invalidateDisplay();
+        if (catalogChanged || metadataChanged) suggestions.updateCatalog(index);
     }
 
     private void refreshPage(int requestedPage) {
         if (metadataStale) {
             readCatalog();
-            suggestions.updateCatalog(catalog.packs());
+            suggestions.updateCatalog(catalog.index(locale));
         }
         queryCatalog();
         suggestions.refresh();
@@ -369,6 +374,7 @@ final class ModelSelectionView {
         cards.close();
         matches = List.of();
         catalog = null;
+        if (suggestions != null) suggestions.detachCatalog();
         page = null;
     }
 

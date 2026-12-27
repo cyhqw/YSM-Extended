@@ -250,6 +250,11 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
         return getModelAssembly().getAnimationBundle().getAnimationEntries().get(str);
     }
 
+    /** Keep the GUI selection stable while a newly requested skin is uploading. */
+    public String getSelectedTextureName() {
+        return currentTextureName != null ? currentTextureName : getCurrentTextureName();
+    }
+
     public String getCurrentTextureName() {
         if (isModelReady()) return this.currentTextureName == null ? "" : this.currentTextureName;
         ModelAssembly assembly = getModelAssembly();

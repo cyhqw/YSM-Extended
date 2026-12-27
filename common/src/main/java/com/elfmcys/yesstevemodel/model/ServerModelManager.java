@@ -634,7 +634,7 @@ public final class ServerModelManager {
 
     private static Set<String> disabledModels() {
         // A dedicated server has no client configuration or client model classes.
-        return PlatformAPI.isServer() ? Set.of() : Set.copyOf(GeneralConfig.disabledModels());
+        return PlatformAPI.isServer() ? Set.of() : GeneralConfig.disabledModelIds();
     }
 
     public static void requestPlayerAuth(ServerPlayer serverPlayer, @Nullable Consumer<UUIDComponentData> consumer) {

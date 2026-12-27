@@ -360,7 +360,7 @@ final class RemoteModelSync {
             }
             modelsById = Collections.unmodifiableMap(byId);
             Map<UUID, Integer> currentModels = new LinkedHashMap<>();
-            Set<String> disabledIds = Set.copyOf(ClientModelBlacklist.disabledModels());
+            Set<String> disabledIds = ClientModelBlacklist.disabledModelIds();
             models.forEach((hash, model) -> {
                 currentModels.put(hash, model.format);
                 model.cacheIds = index.rememberModelIds(hash, model.format, model.ids(), disabledIds);
@@ -783,7 +783,7 @@ final class RemoteModelSync {
             } catch (Exception error) { YesSteveModel.LOGGER.warn("[YSM] Could not save remote metadata index", error); return false; }
         }
         void collectLegacyCaches() {
-            Set<String> disabledIds = Set.copyOf(ClientModelBlacklist.disabledModels());
+            Set<String> disabledIds = ClientModelBlacklist.disabledModelIds();
             for (Path directory : legacyDirectories) {
                 try {
                     REMOTE_STORE.collectLegacyDirectory(LocalModelRepository.CACHE, directory, name -> {

@@ -27,13 +27,14 @@ final class ModelDisableCatalog {
         if (bundledPaths == null) bundledPaths = bundledPaths(builtins);
         Set<String> localIds = local ? LocalModelRepository.getLocalModelIds() : Set.of();
         Set<String> serverIds = localOnly ? Set.of() : ClientModelManager.getServerCatalogIds();
-        Set<String> disabled = Set.copyOf(ClientModelBlacklist.disabledModels());
+        Set<String> disabled = ClientModelBlacklist.disabledModelIds();
         Set<String> ids = new TreeSet<>(bundledPaths.keySet());
         ids.addAll(localIds);
         ids.addAll(serverIds);
         ids.remove("default");
         var catalog = ClientModelManager.getCatalogEntries();
         var displays = ClientModelManager.getCatalogDisplayModels();
+        String locale = client.getLanguageManager().getSelected();
         List<GallerySelection.Model> entries = new ArrayList<>(ids.size());
         for (String id : ids) {
             Path bundled = bundledPaths.get(id);
@@ -43,13 +44,12 @@ final class ModelDisableCatalog {
             var metadata = entry == null ? null : entry.metadata();
             String name = metadata != null && metadata.getExtraInfo() != null ? metadata.getExtraInfo().getName() : basename(id);
             if (metadata != null) {
-                String locale = Minecraft.getInstance().getLanguageManager().getSelected();
                 Map<String, String> localized = metadata.getTranslations().get(locale);
                 if (localized == null) localized = metadata.getTranslations().get(ModelMetadataPresenter.DEFAULT_LOCALE);
                 if (localized != null) name = localized.getOrDefault("metadata.name", name);
             }
             var display = displays.get(id);
-            if (display != null) name = ModelMetadataPresenter.getLocalizedModelString(display, "metadata.name", name);
+            if (display != null) name = ModelMetadataPresenter.getLocalizedModelStringForLocale(display, locale, "metadata.name", name);
             entries.add(new GallerySelection.Model(id, name == null || name.isBlank() ? basename(id) : name,
                     builtin ? "builtin" : local ? "custom" : "server", legacy || disabled.contains(id), !GeneralConfig.canDisableModel(id), legacy));
         }
