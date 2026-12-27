@@ -30,6 +30,10 @@ public final class PlayerPreviewEntity extends CustomPlayerEntity implements IPr
         this.animationStateMachine = new AnimationTracker();
     }
 
+    public static PlayerPreviewEntity forCard() {
+        return new PlayerPreviewEntity();
+    }
+
     @Override
     public void resetModel() {
         this.animationStateMachine.setQueuedAnimation(StringPool.EMPTY);

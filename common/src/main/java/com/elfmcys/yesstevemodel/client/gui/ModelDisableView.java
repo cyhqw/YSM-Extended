@@ -30,7 +30,6 @@ import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import com.mojang.blaze3d.platform.InputConstants;
-import org.lwjgl.sdl.SDLScancode;
 
 import java.util.*;
 
@@ -285,15 +284,15 @@ final class ModelDisableView implements AutoCloseable {
             else if (owner.getFocused() instanceof TreeMenuItem item) item.keyPressed(event);
             return true;
         }
-        if ((event.key() == SDLScancode.SDL_SCANCODE_APPLICATION || (event.key() == InputConstants.KEY_F10 && event.hasShiftDown()))
+        if ((event.key() == InputConstants.KEY_F10 && event.hasShiftDown())
                 && owner.getFocused() instanceof AbstractWidget row && treeWidgets.contains(row)) {
             openTreeMenu(row, row.getX(), row.getBottom());
             treeMenu.cycleFocus(false);
             return true;
         }
         if (event.isEscape()) { owner.leaveModelDisableMode(); return true; }
-        if (event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_F) { owner.setFocused(search); search.setFocused(true); return true; }
-        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.shortcutKey() == InputConstants.KEYCODE_A) { selection.selectVisible(); rebuild(); return true; }
+        if (event.hasControlDownWithQuirk() && event.key() == InputConstants.KEY_F) { owner.setFocused(search); search.setFocused(true); return true; }
+        if (!search.isFocused() && event.hasControlDownWithQuirk() && event.key() == InputConstants.KEY_A) { selection.selectVisible(); rebuild(); return true; }
         if (!search.isFocused() && (event.key() == InputConstants.KEY_PAGEUP || event.key() == InputConstants.KEY_PAGEDOWN)) {
             selection.page += event.key() == InputConstants.KEY_PAGEUP ? -1 : 1; rebuild(); return true;
         }

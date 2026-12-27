@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo.render.built;
 
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.resource.models.GeometryDescription;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -102,6 +103,7 @@ public class GeoModel {
         public final float[] uvs = new float[8];
         public final float[] normal = new float[3];
         public boolean isTranslucent;
+        public int alphaPassOffset = -1;
     }
 
     /** @deprecated Java geometry owns no native or per-model GPU allocation to release. */
@@ -176,6 +178,11 @@ public class GeoModel {
     public void setTranslucentTexture(int i, boolean translucent) {
         ensureTranslucentTextureCapacity(i);
         this.translucentTexture[i] = translucent;
+    }
+
+    /** Returns both geometry passes when this legacy model has no per-face alpha table. */
+    public int alphaPasses(BakedQuad quad, int textureIndex) {
+        return TextureAlpha.BOTH_PASSES;
     }
 
     private void ensureTranslucentTextureCapacity(int maxIndex) {

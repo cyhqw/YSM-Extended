@@ -3,13 +3,13 @@ package com.elfmcys.yesstevemodel.client.gui;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.gui.UiIcon;
-import com.mojang.blaze3d.Blaze3D;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import net.minecraft.util.Util;
 
 public class OpenModelFolderScreen extends ModelNoticeScreen {
     private static final Component OPEN = Component.translatable("gui.yes_steve_model.open_model_folder.open");
@@ -50,7 +50,7 @@ public class OpenModelFolderScreen extends ModelNoticeScreen {
 
     private static void openFolder(Path folder) {
         try {
-            Blaze3D.openPath(Files.createDirectories(folder));
+            Util.getPlatform().openFile(Files.createDirectories(folder).toFile());
         } catch (IOException error) {
             YesSteveModel.LOGGER.warn("[YSM] Cannot open model folder {}", folder, error);
         }

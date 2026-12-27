@@ -204,7 +204,7 @@ public class ExtraPlayerRenderScreen extends ModelMenuScreen {
     }
 
     public boolean keyPressed(KeyEvent event) {
-        if (event.shortcutKey() == InputConstants.KEYCODE_R && event.hasAltDown()) {
+        if (event.key() == InputConstants.KEY_R && event.hasAltDown()) {
             resetTransform();
             return true;
         }

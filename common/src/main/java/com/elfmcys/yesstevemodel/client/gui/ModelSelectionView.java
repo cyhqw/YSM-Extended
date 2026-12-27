@@ -307,7 +307,7 @@ final class ModelSelectionView {
             owner.onClose();
             return true;
         }
-        if (event.shortcutKey() == InputConstants.KEYCODE_F && event.hasControlDownWithQuirk()) {
+        if (event.key() == InputConstants.KEY_F && event.hasControlDownWithQuirk()) {
             toggleSearchFocus();
             return true;
         }

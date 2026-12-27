@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.api.config;
 
 import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.neoforged.neoforge.common.ModConfigSpec;
+import net.neoforged.fml.config.ModConfig;
 
 public final class ConfigRegistration {
 
@@ -9,7 +10,7 @@ public final class ConfigRegistration {
     }
 
     @ExpectPlatform
-    public static void registerClient(String modId, ModConfigSpec spec) {
+    public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
         throw new AssertionError();
     }
 

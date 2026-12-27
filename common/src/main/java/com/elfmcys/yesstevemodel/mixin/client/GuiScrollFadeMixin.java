@@ -3,11 +3,11 @@ package com.elfmcys.yesstevemodel.mixin.client;
 import com.elfmcys.yesstevemodel.gpu.ScrollFade;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.render.GuiRenderer;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
@@ -43,7 +43,7 @@ public abstract class GuiScrollFadeMixin {
             RenderTarget main = renderer.mainRenderTarget();
             if (ysm$scrollLayer == null) {
                 ysm$scrollLayer = new TextureTarget("YSM scrolling content", main.width, main.height,
-                        main.getColorTexture().getFormat(), null);
+                        false, main.getColorTexture().getFormat());
             } else if (ysm$scrollLayer.width != main.width || ysm$scrollLayer.height != main.height) {
                 ysm$scrollLayer.resize(main.width, main.height);
             }

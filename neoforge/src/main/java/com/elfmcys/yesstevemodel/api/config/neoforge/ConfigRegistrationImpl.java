@@ -7,8 +7,8 @@ import com.elfmcys.yesstevemodel.neoforge.YesSteveModelNeoForge;
 
 public final class ConfigRegistrationImpl {
     private ConfigRegistrationImpl() {}
-    public static void registerClient(String modId, ModConfigSpec spec) {
-        YesSteveModelNeoForge.container().registerConfig(ModConfig.Type.CLIENT, spec);
+    public static void register(String modId, ModConfig.Type type, ModConfigSpec spec) {
+        YesSteveModelNeoForge.container().registerConfig(type, spec);
     }
 
     public static boolean isLoadedFromDisk(String fileName) {
@@ -17,6 +17,6 @@ public final class ConfigRegistrationImpl {
     }
 
     public static void registerServer(String modId, ModConfigSpec spec) {
-        YesSteveModelNeoForge.container().registerConfig(ModConfig.Type.SYNCED, spec, modId + "-server.toml");
+        YesSteveModelNeoForge.container().registerConfig(ModConfig.Type.SERVER, spec, modId + "-server.toml");
     }
 }
