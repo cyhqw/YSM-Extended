@@ -4,24 +4,28 @@ import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.MalformedJsonException;
 import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
@@ -41,7 +45,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
     private final FolderAnimationParser animations = new FolderAnimationParser();
 
     private final Map<String, byte[]> inMemoryFiles;
-    private final @Nullable Set<String> scannedResources;
+    private final @Nullable Map<String, String> scannedResources;
 
     public YSMFolderDeserializer(Path sourcePath) throws IOException {
         this(sourcePath, null);
@@ -58,10 +62,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         }
 
         this.inMemoryFiles = null;
-        this.scannedResources = resources == null ? null : resources.keySet();
-        if (resources != null) resources.forEach((name, md5) -> {
-            if (md5 != null) readFilesMd5Map.put(name, md5);
-        });
+        this.scannedResources = resources;
         this.rootPath = sourcePath;
         this.model = new RawYsmModel();
         this.model.formatVersion = 65535;
@@ -537,6 +538,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     private <T> @Nullable JsonResource<T> readJsonResource(String path, ResourceParser<T> parser) {
+        if (path.isEmpty()) return null;
         ModelLoadCheckpoint.check();
         if (path.startsWith("/")) path = path.substring(1);
         String name = path.replace('\\', '/');
@@ -549,12 +551,17 @@ public class YSMFolderDeserializer implements AutoCloseable {
             try (var reader = new JsonReader(new InputStreamReader(source, StandardCharsets.UTF_8))) {
                 reader.setStrictness(Strictness.LENIENT);
                 T value = parser.read(reader);
+                // Match JsonParser.parseReader(Reader) when checking for trailing content.
+                reader.setStrictness(Strictness.LEGACY_STRICT);
                 if (reader.peek() != JsonToken.END_DOCUMENT) throw new JsonSyntaxException("Trailing data in " + name);
                 if (md5 != null) readFilesMd5Map.put(name, HexFormat.of().formatHex(md5.digest()));
                 return new JsonResource<>(value, HexFormat.of().formatHex(sha.digest()));
             }
-        } catch (IOException error) {
+        } catch (MalformedJsonException | EOFException error) {
             throw new JsonSyntaxException("Could not read " + name, error);
+        } catch (InvalidPathException | IOException | JsonIOException error) {
+            System.err.println("[YSM] Warning: Failed to read resource: " + name);
+            return null;
         }
     }
 
@@ -569,7 +576,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
             }
             return;
         }
-        try (Stream<String> names = scannedResources != null ? scannedResources.stream() : Files.walk(rootPath)
+        try (Stream<String> names = scannedResources != null ? scannedResources.keySet().stream() : Files.walk(rootPath)
                 .filter(Files::isRegularFile).map(path -> rootPath.relativize(path).toString().replace('\\', '/'))) {
             byte[] hashBuffer = new byte[8192];
             names.forEach(name -> {
@@ -577,7 +584,10 @@ public class YSMFolderDeserializer implements AutoCloseable {
                     byte[] data = readResource(name);
                     if (data != null) processGlobalResourceFile(name, data);
                 } else if (!readFilesMd5Map.containsKey(name)) {
-                    hashUnreferencedFile(name, rootPath.resolve(name), hashBuffer);
+                    // Parsed files use the bytes actually consumed, even if they changed after discovery.
+                    String scanned = scannedResources == null ? null : scannedResources.get(name);
+                    if (scanned == null) hashUnreferencedFile(name, rootPath.resolve(name), hashBuffer);
+                    else readFilesMd5Map.put(name, scanned);
                 }
             });
         } catch (IOException e) {
@@ -596,10 +606,11 @@ public class YSMFolderDeserializer implements AutoCloseable {
             MessageDigest digest = md5Digest();
             int read;
             while ((read = input.read(buffer)) >= 0) {
+                ModelLoadCheckpoint.check();
                 if (read > 0) digest.update(buffer, 0, read);
             }
             readFilesMd5Map.put(relativePath, HexFormat.of().formatHex(digest.digest()));
-        } catch (Exception error) {
+        } catch (IOException error) {
             System.err.println("[YSM] Warning: Failed to read resource: " + relativePath);
         }
     }

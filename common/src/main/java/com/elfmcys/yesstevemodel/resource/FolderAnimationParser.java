@@ -17,34 +17,57 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CancellationException;
 
 final class FolderAnimationParser {
     private final AnimationValuePool values = new AnimationValuePool();
 
     RawYsmModel.RawAnimationFile parseAnimations(JsonReader reader) throws IOException {
         var file = new RawYsmModel.RawAnimationFile();
+        var errors = new LinkedHashMap<String, RuntimeException>();
+        boolean validAnimations = true;
         reader.beginObject();
         while (reader.hasNext()) {
             if (!"animations".equals(reader.nextName())) {
                 reader.skipValue();
                 continue;
             }
+            validAnimations = reader.peek() == JsonToken.BEGIN_OBJECT;
+            if (!validAnimations) {
+                reader.skipValue();
+                continue;
+            }
             file.animations.clear();
+            errors.clear();
             reader.beginObject();
             while (reader.hasNext()) {
                 ModelLoadCheckpoint.check();
                 String name = reader.nextName();
+                // Gson keeps the first position and last value of a duplicate key. A later clip
+                // can replace an ignored value or a conversion error after its JSON was consumed.
+                errors.remove(name);
+                RawYsmModel.RawAnimation animation = null;
                 if (reader.peek() == JsonToken.BEGIN_OBJECT) {
                     var clip = JsonParser.parseReader(reader).getAsJsonObject();
-                    file.animations.put(name, parseClip(name, clip));
+                    try {
+                        animation = parseClip(name, clip);
+                    } catch (CancellationException cancelled) {
+                        throw cancelled;
+                    } catch (RuntimeException malformed) {
+                        errors.put(name, malformed);
+                    }
                 } else {
                     reader.skipValue();
-                    file.animations.remove(name);
                 }
+                file.animations.put(name, animation);
             }
             reader.endObject();
         }
         reader.endObject();
+        if (!validAnimations) throw new IllegalStateException("Expected animations to be an object");
+        if (!errors.isEmpty()) throw errors.firstEntry().getValue();
+        file.animations.values().removeIf(Objects::isNull);
         return file;
     }
 

@@ -5,6 +5,8 @@ import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
 import org.jetbrains.annotations.Nullable;
 
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Objects;
 
 /** Single-use transfer from the source reader to its owning model request. */
 public final class ParsedModelHandoff {
@@ -23,7 +25,7 @@ public final class ParsedModelHandoff {
     }
 
     public synchronized void request(@Nullable String modelId) {
-        if (java.util.Objects.equals(requestedId, modelId)) return;
+        if (Objects.equals(requestedId, modelId)) return;
         requestedId = modelId;
         cacheFile = null;
         model = null;
@@ -72,13 +74,14 @@ public final class ParsedModelHandoff {
             if (!entry.getKey().equals(entry.getValue().name)) return false;
         }
         if (!equivalentSubEntities(raw.projectiles) || !equivalentSubEntities(raw.vehicles)) return false;
-        // The wire format packs present avatars, then assigns them to authors in sequence.
-        boolean missingAvatar = false;
+        // The cache binds the first image for each name, with positional fallback for legacy avatars.
+        if (!raw.metadata.extraAvatars.isEmpty()) return false;
+        if (raw.metadata.authors.stream().noneMatch(author -> author.avatarImage != null)) return true;
+        var names = new HashSet<String>();
         for (var author : raw.metadata.authors) {
-            if (author.avatarImage == null) missingAvatar = true;
-            else if (missingAvatar) return false;
+            if (!names.add(author.name)) return false;
+            if (author.avatarImage != null && !Objects.equals(author.name, author.avatarImage.name)) return false;
         }
-        if (missingAvatar && !raw.metadata.extraAvatars.isEmpty()) return false;
         return true;
     }
 

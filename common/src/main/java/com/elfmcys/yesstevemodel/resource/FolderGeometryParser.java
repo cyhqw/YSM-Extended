@@ -15,51 +15,67 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 import java.io.IOException;
+import java.util.concurrent.CancellationException;
 
 final class FolderGeometryParser {
+    private final RawYsmModel.RawGeometry geo = new RawYsmModel.RawGeometry();
+    private JsonElement description;
+    private RuntimeException error;
+
     private FolderGeometryParser() {}
 
     // Legacy main-geometry metadata is a fallback; the owning model assembly decides how to apply it.
     record Result(RawYsmModel.RawGeometry geometry, @Nullable JsonObject legacyMetadata) {}
 
     static Result parse(JsonReader reader, int modelType) throws IOException {
-        Result result = null;
+        FolderGeometryParser selected = null;
         reader.beginObject();
         while (reader.hasNext()) {
             if (!"minecraft:geometry".equals(reader.nextName())) {
                 reader.skipValue();
                 continue;
             }
+            // Like Gson's object tree, only the last occurrence of a member contributes to the model.
+            selected = new FolderGeometryParser();
+            if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+                selected.error = new IllegalStateException("Expected minecraft:geometry to be an array");
+                reader.skipValue();
+                continue;
+            }
             reader.beginArray();
-            result = reader.hasNext() ? readFirstGeometry(reader, modelType) : null;
+            if (reader.hasNext()) selected.readFirstGeometry(reader, modelType);
             while (reader.hasNext()) reader.skipValue();
             reader.endArray();
         }
         reader.endObject();
-        return result != null ? result : new Result(new RawYsmModel.RawGeometry(), null);
+        return selected == null ? new Result(new RawYsmModel.RawGeometry(), null) : selected.finish();
     }
 
-    private static Result readFirstGeometry(JsonReader reader, int modelType) throws IOException {
-        RawYsmModel.RawGeometry geo = new RawYsmModel.RawGeometry();
+    private void readFirstGeometry(JsonReader reader, int modelType) throws IOException {
+        if (reader.peek() != JsonToken.BEGIN_OBJECT) {
+            error = new IllegalStateException("Expected the first geometry to be an object");
+            reader.skipValue();
+            return;
+        }
         geo.modelType = modelType;
         geo.unkFloat1 = 0.7f;
         geo.unkFloat2 = 0.7f;
-        JsonObject desc = null;
         reader.beginObject();
         while (reader.hasNext()) {
             switch (reader.nextName()) {
-                case "description" -> desc = JsonParser.parseReader(reader).getAsJsonObject();
-                case "bones" -> {
-                    geo.bones.clear();
-                    if (reader.peek() == JsonToken.BEGIN_ARRAY) readBones(reader, geo);
-                    else reader.skipValue();
-                }
+                case "description" -> description = JsonParser.parseReader(reader);
+                case "bones" -> readBones(reader);
                 default -> reader.skipValue();
             }
         }
         reader.endObject();
+    }
+
+    private Result finish() {
+        if (error != null) throw error;
         JsonObject legacyMetadata = null;
-        if (desc != null) {
+        if (description != null) {
+            JsonObject desc = description.getAsJsonObject();
             geo.identifier = getStr(desc, "identifier", "");
             geo.textureWidth = (float) getDouble(desc, "texture_width", 64.0);
             geo.textureHeight = (float) getDouble(desc, "texture_height", 64.0);
@@ -73,7 +89,7 @@ final class FolderGeometryParser {
                 geo.visibleBoundsOffset = new float[0];
             }
 
-            if (modelType == 1 && desc.has("ysm_extra_info")) { // legacy
+            if (geo.modelType == 1 && desc.has("ysm_extra_info")) { // legacy
                 legacyMetadata = desc.getAsJsonObject("ysm_extra_info");
             }
         }
@@ -93,14 +109,30 @@ final class FolderGeometryParser {
         return new Result(geo, legacyMetadata);
     }
 
-    private static void readBones(JsonReader reader, RawYsmModel.RawGeometry geo) throws IOException {
+    private void readBones(JsonReader reader) throws IOException {
+        geo.bones.clear();
+        error = null;
+        if (reader.peek() != JsonToken.BEGIN_ARRAY) {
+            reader.skipValue();
+            return;
+        }
         CubeBaker baker = new CubeBaker();
         reader.beginArray();
         while (reader.hasNext()) {
             if ((geo.bones.size() & 31) == 0) ModelLoadCheckpoint.check();
-            if (reader.peek() == JsonToken.BEGIN_OBJECT) {
-                geo.bones.add(parseBone(JsonParser.parseReader(reader).getAsJsonObject(), baker));
-            } else reader.skipValue();
+            if (error != null || reader.peek() != JsonToken.BEGIN_OBJECT) {
+                reader.skipValue();
+                continue;
+            }
+            var bone = JsonParser.parseReader(reader).getAsJsonObject();
+            try {
+                geo.bones.add(parseBone(bone, baker));
+            } catch (CancellationException cancelled) {
+                throw cancelled;
+            } catch (RuntimeException malformed) {
+                // A later bones array can replace this one. JSON syntax and IO errors still propagate.
+                error = malformed;
+            }
         }
         reader.endArray();
     }
