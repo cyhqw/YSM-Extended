@@ -19,6 +19,7 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -335,26 +336,33 @@ final class ServerModelSynchronizer {
                 input = null;
             }
 
+            private void releaseBuffers() {
+                closeInput();
+                if (outBuf != null) {
+                    outBuf.close();
+                    outBuf = null;
+                }
+            }
+
             @Override
             public void close() {
-                closeInput();
-                if (outBuf != null) outBuf.close();
+                releaseBuffers();
                 while (modelIndex < requested.size()) reservations.remove(cacheName(requested.get(modelIndex++)));
             }
 
             @Override
             public boolean isValid() {
-                return state.catalog == catalog && state.offered == null && isValidState(uuid, state);
+                return modelIndex < requested.size() && state.catalog == catalog && state.offered == null && isValidState(uuid, state);
             }
 
-            private boolean timedOut() { return System.nanoTime() - deadline >= 0; }
+            @Override
+            public boolean timedOut() { return System.nanoTime() - deadline >= 0; }
 
             @Override
             public byte[] prepareNext() throws Exception {
                 if (modelIndex >= requested.size()) return null;
                 long[] hash = requested.get(modelIndex);
                 try {
-                    if (timedOut()) throw new IOException("Model download timed out");
                     if (input == null) {
                         input = FileChannel.open(catalog.cacheDirectory().resolve(cacheName(hash)), StandardOpenOption.READ);
                         long size = input.size();
@@ -392,17 +400,13 @@ final class ServerModelSynchronizer {
             }
 
             @Override
-            public boolean send(byte[] packet) {
+            public boolean send(@Nullable byte[] packet) throws Exception {
                 synchronized (state.sendLock) {
                     if (!isValid()) return false;
-                    if (timedOut() && !lastChunk) {
-                        try {
-                            packet = unavailableModelPacket(requested.get(modelIndex), state.key1);
-                            lastChunk = true;
-                        } catch (Exception error) {
-                            failed(error);
-                            return false;
-                        }
+                    if (packet == null || timedOut()) {
+                        releaseBuffers();
+                        packet = unavailableModelPacket(requested.get(modelIndex), state.key1);
+                        lastChunk = true;
                     }
                     if (!sendModelData(uuid, state, packet)) return false;
                     deadline = System.nanoTime() + syncTimeout();
@@ -463,6 +467,7 @@ final class ServerModelSynchronizer {
                 return expired;
             });
             if (removed) downloads.cancelInvalid();
+            downloads.expire();
         });
     }
 

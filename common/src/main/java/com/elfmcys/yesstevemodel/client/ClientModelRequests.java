@@ -476,13 +476,13 @@ final class ClientModelRequests {
     }
 
     private void reportFailure(Request request) {
-        if (Thread.currentThread().isInterrupted() || !request.current()) return;
-        String id = request.id;
-        if (request.source.revision().equals(failures.put(id, request.source.revision()))) return;
-        if (request.residentModel == null && request.source.alwaysLazy()) RemoteModelSync.invalidateModel(request.session, id);
+        if (Thread.currentThread().isInterrupted()) return;
         Minecraft.getInstance().execute(() -> {
-            if (!request.current()) return;
-            requests.remove(id, request);
+            // A replacement request can have the same revision, even after changing servers.
+            String id = request.id;
+            if (!request.validSource() || !requests.remove(id, request)) return;
+            failures.put(id, request.source.revision());
+            if (request.residentModel == null && request.source.alwaysLazy()) RemoteModelSync.invalidateModel(request.session, id);
             listener.failed(id, request.source);
         });
     }

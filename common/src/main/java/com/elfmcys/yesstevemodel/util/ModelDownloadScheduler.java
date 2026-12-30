@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.util;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.ArrayDeque;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
@@ -14,8 +16,10 @@ public final class ModelDownloadScheduler {
     public interface Transfer extends AutoCloseable {
         boolean isValid();
         default boolean bandwidthLimited() { return true; }
+        default boolean timedOut() { return false; }
         byte[] prepareNext() throws Exception;
-        boolean send(byte[] packet);
+        /** A null packet asks the transfer to report the current model's timeout and advance its batch. */
+        boolean send(@Nullable byte[] packet) throws Exception;
         void failed(Exception error);
         @Override default void close() {}
     }
@@ -63,6 +67,26 @@ public final class ModelDownloadScheduler {
         ready.removeIf(chunk -> discardInvalid(chunk.transfer()));
     }
 
+    public synchronized void expire() {
+        if (ready.isEmpty() && waiting.isEmpty()) return;
+        long currentGeneration = generation;
+        var expired = new ArrayDeque<Transfer>();
+        // Detach both queues before sending. A send can reenter the scheduler or queue the next model.
+        ready.removeIf(chunk -> collectExpired(chunk.transfer(), expired));
+        waiting.removeIf(transfer -> collectExpired(transfer, expired));
+        for (Transfer transfer : expired) {
+            if (generation != currentGeneration || !transfer.isValid()) transfer.close();
+            else send(transfer, null);
+        }
+        prepare();
+    }
+
+    private static boolean collectExpired(Transfer transfer, ArrayDeque<Transfer> expired) {
+        if (!transfer.timedOut()) return false;
+        expired.addLast(transfer);
+        return true;
+    }
+
     private static boolean discardInvalid(Transfer transfer) {
         if (transfer.isValid()) return false;
         transfer.close();
@@ -90,7 +114,9 @@ public final class ModelDownloadScheduler {
                     byte[] packet = null;
                     Exception failure = null;
                     try {
-                        if (submittedGeneration == generation && transfer.isValid()) packet = transfer.prepareNext();
+                        if (submittedGeneration == generation && transfer.isValid() && !transfer.timedOut()) {
+                            packet = transfer.prepareNext();
+                        }
                     } catch (Exception error) {
                         failure = error;
                     }
@@ -107,6 +133,7 @@ public final class ModelDownloadScheduler {
         preparing--;
         if (submittedGeneration != generation || !transfer.isValid()) transfer.close();
         else if (failure != null) fail(transfer, failure);
+        else if (transfer.timedOut()) send(transfer, null);
         else if (packet == null) transfer.close();
         else if (transfer.bandwidthLimited()) ready.addLast(new Prepared(transfer, packet));
         else send(transfer, packet);
@@ -114,18 +141,18 @@ public final class ModelDownloadScheduler {
         schedule();
     }
 
-    private boolean send(Transfer transfer, byte[] packet) {
+    private boolean send(Transfer transfer, @Nullable byte[] packet) {
+        long sendingGeneration = generation;
+        boolean sent;
         try {
-            if (transfer.send(packet)) {
-                waiting.addLast(transfer);
-                return true;
-            }
+            sent = transfer.send(packet) && sendingGeneration == generation;
         } catch (Exception error) {
             fail(transfer, error);
             return false;
         }
-        transfer.close();
-        return false;
+        if (sent && transfer.isValid()) waiting.addLast(transfer);
+        else transfer.close();
+        return sent;
     }
 
     private void schedule() {
