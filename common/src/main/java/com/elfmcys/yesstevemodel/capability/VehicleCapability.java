@@ -19,8 +19,17 @@ import java.util.Optional;
 public class VehicleCapability extends GeckoVehicleEntity {
 
     @ExpectPlatform
+    public static Optional<VehicleCapability> find(Entity entity) {
+        throw new AssertionError();
+    }
+
+    @ExpectPlatform
     public static Optional<VehicleCapability> get(Entity entity) {
         throw new AssertionError();
+    }
+
+    public static Optional<VehicleCapability> forRendering(Entity entity) {
+        return entity.getFirstPassenger() instanceof Player ? get(entity) : find(entity);
     }
 
     @Nullable

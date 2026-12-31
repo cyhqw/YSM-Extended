@@ -1,57 +1,88 @@
 package com.elfmcys.yesstevemodel.client.upload;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
-import com.elfmcys.yesstevemodel.util.ResourceCleanupHelper;
 import com.google.common.collect.Queues;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.Pair;
-import it.unimi.dsi.fastutil.objects.ReferenceIntMutablePair;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 
+import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class UploadManager {
 
     private static final long UPLOAD_TIME_LIMIT_NS = 4_000_000L;
+    private static final int DEFAULT_PRIORITY = 3;
 
     private static long textureCounter = 0;
 
-    private static final IdentityHashMap<AbstractTexture, WeakReference<TextureLocatable>> textureCache = new IdentityHashMap<>();
+    private static final IdentityHashMap<AbstractTexture, TextureReference> textureCache = new IdentityHashMap<>();
+    private static final ReferenceQueue<TextureLocatable> unusedTextures = new ReferenceQueue<>();
 
     private static final Queue<Pair<TextureLocatable, AbstractTexture>> pendingUploads = Queues.newArrayDeque();
     private static final Map<AbstractTexture, Integer> uploadPriorities = new IdentityHashMap<>();
 
+    private static boolean prioritiesChanged;
+
     public static void prioritize(AbstractTexture texture, int priority) {
         Integer previous = uploadPriorities.get(texture);
         if (previous != null && previous <= priority) return;
-        if (getOrCreateLocatable(texture, false).getResourceLocation().isPresent()) return;
+        getOrCreateLocatable(texture, false);
+        TextureReference reference = textureCache.get(texture);
+        // A failed upload may still have a live locator, but no consumer for another prepared image.
+        if (reference == null || !reference.queued) return;
         uploadPriorities.put(texture, priority);
+        if (texture instanceof OuterFileTexture outer) outer.prepareForUpload(priority);
+        prioritiesChanged = true;
+    }
+
+    private static void orderPendingUploads() {
+        if (!prioritiesChanged) return;
+        prioritiesChanged = false;
+        if (pendingUploads.size() < 2) return;
         List<Pair<TextureLocatable, AbstractTexture>> ordered = new ArrayList<>(pendingUploads);
-        ordered.sort(Comparator.comparingInt(pair -> uploadPriorities.getOrDefault(pair.right(), 3)));
+        ordered.sort(Comparator.comparingInt(pair -> uploadPriorities.getOrDefault(pair.right(), DEFAULT_PRIORITY)));
         pendingUploads.clear();
         pendingUploads.addAll(ordered);
     }
 
     private static final Map<Identifier, TextureLocatable> namedTextures = new HashMap<>();
 
-    private static final ConcurrentHashMap<AbstractTexture, ReferenceIntMutablePair<Identifier>> expiredTextures = new ConcurrentHashMap<>();
+    private static final List<TextureReference> expiredTextures = new ArrayList<>();
+    private static final Queue<Release> pendingReleases = Queues.newArrayDeque();
 
-    private static final Queue<Identifier> pendingReleases = Queues.newArrayDeque();
+    private record Release(Identifier location, TextureReference reference) {}
+
+    private static final class TextureReference extends WeakReference<TextureLocatable> {
+        final AbstractTexture texture;
+        final Identifier location;
+        int remainingTicks;
+        boolean registered;
+        boolean queued;
+
+        TextureReference(TextureLocatable locatable, AbstractTexture texture) {
+            super(locatable, unusedTextures);
+            this.texture = texture;
+            location = locatable.resourceLocation;
+            remainingTicks = locatable.resolution;
+            registered = locatable.registered;
+        }
+    }
 
     /** Pack icons keep their stable resource names while sharing the normal upload budget. */
     public static void enqueueNamedTexture(Identifier location, AbstractTexture texture) {
         RenderSystem.assertOnRenderThread();
         cancelNamedUpload(location);
-        pendingReleases.removeIf(location::equals);
+        pendingReleases.removeIf(release -> release.location.equals(location));
         TextureLocatable locatable = new TextureLocatable(location, 0, false);
         namedTextures.put(location, locatable);
-        if (texture instanceof OuterFileTexture outer) outer.prepareAsync();
+        if (texture instanceof OuterFileTexture outer) outer.prepareForUpload(DEFAULT_PRIORITY);
         pendingUploads.add(Pair.of(locatable, texture));
     }
 
@@ -63,7 +94,7 @@ public class UploadManager {
     public static void releaseNamedTexture(Identifier location) {
         RenderSystem.assertOnRenderThread();
         cancelNamedUpload(location);
-        pendingReleases.add(location);
+        pendingReleases.add(new Release(location, null));
     }
 
     private static void cancelNamedUpload(Identifier location) {
@@ -82,30 +113,33 @@ public class UploadManager {
 
     public static IResourceLocatable getOrCreateLocatableWithSize(AbstractTexture texture, boolean register, int sizeHint) {
         RenderSystem.assertOnRenderThread();
-        WeakReference<TextureLocatable> weakReference = textureCache.get(texture);
-        if (weakReference != null) {
-            TextureLocatable locatable = weakReference.get();
+        TextureReference reference = textureCache.get(texture);
+        if (reference != null) {
+            TextureLocatable locatable = reference.get();
             if (locatable != null) {
                 if (register && !locatable.registered) {
                     registerTexture(texture, locatable);
                 }
                 return locatable;
             }
-            textureCache.remove(texture);
+            // During the grace period the registered texture and GPU image are still usable. A fresh reference
+            // also invalidates a stale expiry already queued for this location.
+            if (reference.registered) {
+                locatable = new TextureLocatable(reference.location, sizeHint);
+                locatable.markRegistered();
+                textureCache.put(texture, new TextureReference(locatable, texture));
+                return locatable;
+            }
         }
-        ReferenceIntMutablePair<Identifier> removed = expiredTextures.remove(texture);
-        TextureLocatable locatable;
-        if (removed != null) {
-            locatable = new TextureLocatable(removed.first(), sizeHint);
-        } else {
-            locatable = new TextureLocatable(sizeHint);
-        }
+        TextureLocatable locatable = new TextureLocatable(sizeHint);
         // Iris owns its PBR copies; registering suffixes here also uploaded unused duplicates.
-        textureCache.put(texture, new WeakReference<>(locatable));
+        reference = new TextureReference(locatable, texture);
+        textureCache.put(texture, reference);
         if (register) {
             registerTexture(texture, locatable);
         } else {
-            if (texture instanceof OuterFileTexture outer) outer.prepareAsync();
+            reference.queued = true;
+            if (texture instanceof OuterFileTexture outer) outer.prepareForUpload(DEFAULT_PRIORITY);
             pendingUploads.add(Pair.of(locatable, texture));
         }
         return locatable;
@@ -113,27 +147,32 @@ public class UploadManager {
 
     public static void removeTexture(AbstractTexture abstractTexture) {
         RenderSystem.assertOnRenderThread();
-        textureCache.remove(abstractTexture);
+        TextureReference reference = textureCache.get(abstractTexture);
+        if (reference != null && !reference.registered) textureCache.remove(abstractTexture);
         uploadPriorities.remove(abstractTexture);
         if (abstractTexture instanceof OuterFileTexture outer) outer.discardPreparedImage();
         pendingUploads.removeIf(pair -> pair.right() == abstractTexture);
     }
 
+    private static void collectExpiredTextures() {
+        for (TextureReference ref; (ref = (TextureReference) unusedTextures.poll()) != null; ) {
+            if (textureCache.get(ref.texture) != ref) continue;
+            if (ref.registered) expiredTextures.add(ref);
+            else textureCache.remove(ref.texture);
+        }
+        expiredTextures.removeIf(ref -> {
+            if (textureCache.get(ref.texture) != ref) return true;
+            if (ref.remainingTicks-- > 0) return false;
+            pendingReleases.add(new Release(ref.location, ref));
+            return true;
+        });
+    }
+
     public static void processPendingUploads() {
         RenderSystem.assertOnRenderThread();
-        if (!expiredTextures.isEmpty()) {
-            Iterator<Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>>> it = expiredTextures.entrySet().iterator();
-            while (it.hasNext()) {
-                Map.Entry<AbstractTexture, ReferenceIntMutablePair<Identifier>> next = it.next();
-                int iSecondInt = next.getValue().secondInt();
-                if (iSecondInt <= 0) {
-                    pendingReleases.add(next.getValue().first());
-                    it.remove();
-                } else {
-                    next.getValue().second(iSecondInt - 1);
-                }
-            }
-        }
+        collectExpiredTextures();
+        // A gallery page can promote many textures between drains. Sort the queue once.
+        orderPendingUploads();
         long started = System.nanoTime();
         int remaining = pendingUploads.size();
         boolean attemptedUpload = false;
@@ -155,26 +194,28 @@ public class UploadManager {
         TextureManager textureManager = Minecraft.getInstance().getTextureManager();
         boolean performedWork = attemptedUpload;
         while (!performedWork || System.nanoTime() - started < UPLOAD_TIME_LIMIT_NS) {
-            Identifier location = pendingReleases.poll();
-            if (location == null) break;
-            textureManager.release(location);
+            Release release = pendingReleases.poll();
+            if (release == null) break;
+            TextureReference ref = release.reference;
+            if (ref != null && !textureCache.remove(ref.texture, ref)) continue;
+            textureManager.release(release.location);
+            CustomEntityTranslucentRenderType.release(release.location);
             performedWork = true;
         }
     }
 
     private static void registerTexture(AbstractTexture texture, TextureLocatable locatable) {
-        if (!locatable.registered) {
-            // TextureManager.register no longer loads AbstractTexture implementations in 26.2.
-            if (texture instanceof OuterFileTexture outer && !outer.doLoad()) return;
-            Minecraft.getInstance().getTextureManager().register(locatable.resourceLocation, texture);
-            if (locatable.managedLifetime) {
-                ResourceCleanupHelper.registerBiCleanup(locatable, locatable.resourceLocation, locatable.resolution, (resourceLocation, num) -> {
-                    expiredTextures.put(texture, ReferenceIntMutablePair.of(resourceLocation, num));
-                });
-            }
-            locatable.markRegistered();
-            uploadPriorities.remove(texture);
-        }
+        if (locatable.registered) return;
+        TextureReference reference = locatable.managedLifetime ? textureCache.get(texture) : null;
+        if (reference != null && reference.get() != locatable) return;
+        if (reference != null) reference.queued = false;
+        uploadPriorities.remove(texture);
+        if (texture instanceof OuterFileTexture outer && !outer.doLoad()) return;
+        TextureManager textureManager = Minecraft.getInstance().getTextureManager();
+        Identifier location = locatable.resourceLocation;
+        textureManager.register(location, texture);
+        if (reference != null) reference.registered = true;
+        locatable.markRegistered();
     }
 
     private static class TextureLocatable implements IResourceLocatable {

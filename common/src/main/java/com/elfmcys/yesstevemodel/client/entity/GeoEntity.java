@@ -36,7 +36,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 
@@ -61,7 +60,8 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     private List<IValue> renderLayers;
 
     @Nullable
-    private CompletableFuture<AnimationEvent<?>> modelFuture;
+    private AnimationBatch animationBatch;
+    private int batchSlot;
 
     private @Nullable WorldPose worldPose;
     private boolean asyncPoseReusable;
@@ -207,7 +207,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
 
     @Override
     public void reset() {
-        if (this.modelFuture != null) awaitAsyncResult();
+        if (this.animationBatch != null) awaitAsyncResult();
         super.reset();
         this.worldPose = null;
         this.bones = null;
@@ -273,20 +273,20 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
 
     public void submitAsyncUpdate(float partialTick) {
         prepareAsyncUpdate();
-        try {
-            YSMThreadPool.submit(() -> runAsyncUpdate(partialTick));
-        } catch (RuntimeException rejected) {
-            runAsyncUpdate(partialTick);
-        }
+        AnimationBatch.submit(List.of(this), 0, 1, partialTick);
     }
 
-    /** Prepare one completion signal before a frame batch is submitted. */
+    /** Drain the previous frame before assigning any entity to a new worker. */
     void prepareAsyncUpdate() {
         RenderSystem.assertOnRenderThread();
         awaitAsyncResult();
         this.worldPose = null;
         this.asyncPoseReusable = false;
-        this.modelFuture = new CompletableFuture<>();
+    }
+
+    void assignBatch(AnimationBatch batch, int slot) {
+        this.animationBatch = batch;
+        this.batchSlot = slot;
     }
 
     void finishWorldFrame() {
@@ -358,21 +358,16 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
         super.executeExpression(value, isClientPlayer, executeBeforeAnimation, callback);
     }
 
-    /** Called exactly once by the owning frame batch; failures cannot strand its peers. */
-    void runAsyncUpdate(float partialTick) {
-        CompletableFuture<AnimationEvent<?>> completion = this.modelFuture;
-        try {
-            long samplesBefore = this.poseSamples;
-            float previousTick = this.lastTick;
-            boolean alreadyAdvanced = this.hasUpdatedThisTick;
-            AnimationEvent<?> event = super.processAnimationImpl(partialTick, true, null);
-            boolean advanced = this.hasUpdatedThisTick && (!alreadyAdvanced || previousTick != this.lastTick);
-            // A controller update can change transitions. Share only the worker's pose-only sample.
-            this.asyncPoseReusable = this.poseSamples != samplesBefore && !advanced && canReuseWorldPose();
-            completion.complete(event);
-        } catch (Throwable failure) {
-            completion.completeExceptionally(failure);
-        }
+    @Nullable
+    AnimationEvent<?> runAsyncUpdate(float partialTick) {
+        long samplesBefore = this.poseSamples;
+        float previousTick = this.lastTick;
+        boolean alreadyAdvanced = this.hasUpdatedThisTick;
+        AnimationEvent<?> event = super.processAnimationImpl(partialTick, true, null);
+        boolean advanced = this.hasUpdatedThisTick && (!alreadyAdvanced || previousTick != this.lastTick);
+        // A controller update can change transitions. Share only the worker's pose-only sample.
+        this.asyncPoseReusable = this.poseSamples != samplesBefore && !advanced && canReuseWorldPose();
+        return event;
     }
 
     @Override
@@ -387,7 +382,7 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
                                                  @Nullable Consumer<EntityModelData> overrides) {
         RenderSystem.assertOnRenderThread();
         this.worldPose = null;
-        boolean hadAsyncUpdate = this.modelFuture != null;
+        boolean hadAsyncUpdate = this.animationBatch != null;
         AnimationEvent<?> event = awaitAsyncResult();
         this.lastRenderedFrame = EntityRenderCache.frameIndex();
         this.safelyOffscreen = false;
@@ -459,16 +454,15 @@ public abstract class GeoEntity<T extends Entity> extends AnimatableEntity<T> {
     private record WorldPose(long frame, AnimatedGeoModel model, AnimationEvent<?> event) {}
 
     public AnimationEvent<?> awaitAsyncResult() {
-        CompletableFuture<AnimationEvent<?>> completion = this.modelFuture;
-        if (completion != null) {
+        AnimationBatch batch = this.animationBatch;
+        if (batch != null) {
             try {
-                // join preserves interruption without letting the render thread mutate
-                // bones while an interrupted get() would leave the worker running.
-                return completion.join();
+                return batch.await(this.batchSlot);
             } catch (CompletionException failure) {
-                failure.getCause().printStackTrace();
+                Throwable cause = failure.getCause();
+                (cause == null ? failure : cause).printStackTrace();
             } finally {
-                this.modelFuture = null;
+                this.animationBatch = null;
             }
         }
         return null;

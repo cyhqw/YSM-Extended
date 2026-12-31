@@ -5,6 +5,7 @@ import com.elfmcys.yesstevemodel.model.cache.ModelPayload;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -60,6 +61,12 @@ public final class ZstdUtil {
 
     /** Complete RFC 8878 frame. Do not use this method for legacy YSM wire encoding. */
     public static byte[] compressStandard(byte[] input, int offset, int length, int level) {
+        ByteBuffer frame = compressStandardFrame(input, offset, length, level);
+        return Arrays.copyOf(frame.array(), frame.remaining());
+    }
+
+    /** The valid frame occupies the returned buffer's remaining range. */
+    public static ByteBuffer compressStandardFrame(byte[] input, int offset, int length, int level) {
         Objects.checkFromIndexSize(offset, length, input.length);
         DecompressionBudget.shared().checkModelSize(length);
         long bound = (long) length + (length >>> 8) + 64;
@@ -67,7 +74,7 @@ public final class ZstdUtil {
         long inputAddress = (long) ARRAY_BYTE_BASE_OFFSET + offset;
         int size = ZstdFrameCompressor.compress(input, inputAddress, inputAddress + length,
                 output, ARRAY_BYTE_BASE_OFFSET, (long) ARRAY_BYTE_BASE_OFFSET + output.length, level);
-        return Arrays.copyOf(output, size);
+        return ByteBuffer.wrap(output, 0, size);
     }
 
     public static ModelPayload decompressLeased(byte[] input) {

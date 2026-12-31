@@ -29,6 +29,7 @@ public final class YSMV3Deserializer {
     private final ByteBuffer input;
     private final int format;
     private final RawYsmModel model = new RawYsmModel();
+    private final AnimationValuePool animationValues = new AnimationValuePool();
     private static final HexFormat HEX = HexFormat.of();
     private RawMetadata legacyMetadata;
     private List<String> legacyExtraAnimations;
@@ -362,9 +363,9 @@ public final class YSMV3Deserializer {
         var face = new RawFace();
         readVector(face.normal);
         for (int i = 0; i < 4; i++) {
-            readVector(face.positions[i]);
-            face.u[i] = floating();
-            face.v[i] = floating();
+            for (int axis = 0; axis < 3; axis++) face.positions[i * 3 + axis] = floating();
+            face.uvs[i * 2] = floating();
+            face.uvs[i * 2 + 1] = floating();
         }
         return face;
     }
@@ -385,7 +386,7 @@ public final class YSMV3Deserializer {
             }
             for (int j = 0, bones = count(); j < bones; j++) {
                 var bone = new RawBoneAnimation();
-                bone.boneName = text();
+                bone.boneName = animationValues.text(text());
                 readChannel(bone.rotation);
                 readChannel(bone.position);
                 readChannel(bone.scale);
@@ -411,13 +412,24 @@ public final class YSMV3Deserializer {
     }
 
     private void readChannel(List<RawKeyframe> channel) throws IOException {
-        for (int i = 0, count = count(); i < count; i++) {
+        int count = count();
+        if (channel instanceof ArrayList<?> list) list.ensureCapacity(Math.min(256, count));
+        for (int i = 0; i < count; i++) {
             float timestamp = floating() / 20.0f;
             int easing = number();
-            Object[] first = {molang(), molang(), molang()};
-            if (flag()) channel.add(new RawKeyframe(timestamp, easing, first, new Object[]{molang(), molang(), molang()}, true));
-            else channel.add(new RawKeyframe(timestamp, easing, null, first, false));
+            RawMolangVector first = readKeyframeVector();
+            boolean hasPre = flag();
+            channel.add(new RawKeyframe(timestamp, easing, hasPre ? first : null,
+                    hasPre ? readKeyframeVector() : first, hasPre));
         }
+    }
+
+    private RawMolangVector readKeyframeVector() throws IOException {
+        Object x = molang(), y = molang(), z = molang();
+        int absent = (x == null ? 1 : 0) | (y == null ? 2 : 0) | (z == null ? 4 : 0);
+        return animationValues.vector(x instanceof Float f ? f : 0, y instanceof Float f ? f : 0,
+                z instanceof Float f ? f : 0, x instanceof String s ? s : null, y instanceof String s ? s : null,
+                z instanceof String s ? s : null, absent);
     }
 
     private Object molang() throws IOException {

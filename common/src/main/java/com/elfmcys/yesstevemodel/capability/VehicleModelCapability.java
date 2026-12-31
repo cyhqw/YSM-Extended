@@ -10,6 +10,11 @@ import java.util.Optional;
 public class VehicleModelCapability {
 
     @ExpectPlatform
+    public static Optional<VehicleModelCapability> find(Entity entity) {
+        throw new AssertionError();
+    }
+
+    @ExpectPlatform
     public static Optional<VehicleModelCapability> get(Entity entity) {
         throw new AssertionError();
     }

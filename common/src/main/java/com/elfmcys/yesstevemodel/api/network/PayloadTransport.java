@@ -9,7 +9,6 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 
-import java.io.ByteArrayOutputStream;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
@@ -70,6 +69,31 @@ public final class PayloadTransport {
             if (data.length > limit) throw new IllegalArgumentException("YSM peer does not support payloads of this size");
             return List.of(new YSMPayload(data));
         }
+        return fragment(data);
+    }
+
+    /** A single server-thread broadcast. Connections can share bytes, but negotiate framing independently. */
+    public static final class Broadcast {
+        private final Object packet;
+        private List<YSMPayload> plain;
+        private List<YSMPayload> fragmented;
+
+        public Broadcast(Object packet) {
+            this.packet = packet;
+        }
+
+        public Object packet() { return packet; }
+
+        public List<YSMPayload> payloads(UUID receiver) {
+            if (plain == null) plain = encode(packet, PacketDirection.PLAY_TO_CLIENT);
+            byte[] data = plain.getFirst().data();
+            if (data.length <= FRAGMENT_SIZE || !NetworkHandler.clientSupportsModelSyncFragments(receiver)) return plain;
+            if (fragmented == null) fragmented = fragment(data);
+            return fragmented;
+        }
+    }
+
+    private static List<YSMPayload> fragment(byte[] data) {
         int transferId = nextTransfer.incrementAndGet();
         int count = (data.length + FRAGMENT_SIZE - 1) / FRAGMENT_SIZE;
         List<YSMPayload> result = new ArrayList<>(count);
@@ -81,7 +105,9 @@ public final class PayloadTransport {
                 fragment.writeVarInt(index);
                 fragment.writeVarInt(count);
                 int start = index * FRAGMENT_SIZE;
-                fragment.writeByteArray(Arrays.copyOfRange(data, start, Math.min(data.length, start + FRAGMENT_SIZE)));
+                int length = Math.min(FRAGMENT_SIZE, data.length - start);
+                fragment.writeVarInt(length);
+                fragment.writeBytes(data, start, length);
                 byte[] bytes = new byte[fragment.readableBytes()];
                 fragment.readBytes(bytes);
                 result.add(new YSMPayload(bytes));
@@ -173,9 +199,13 @@ public final class PayloadTransport {
         if (transfer.received < count) return null;
         incoming.remove(transferId);
         if (incoming.isEmpty()) transfers.remove(connection);
-        ByteArrayOutputStream output = new ByteArrayOutputStream(transfer.size);
-        for (byte[] part : transfer.parts) output.write(part, 0, part.length);
-        return output.toByteArray();
+        byte[] output = new byte[transfer.size];
+        int offset = 0;
+        for (byte[] part : transfer.parts) {
+            System.arraycopy(part, 0, output, offset, part.length);
+            offset += part.length;
+        }
+        return output;
     }
 
     public static synchronized void clearClientTransfers() {

@@ -12,7 +12,7 @@ import com.elfmcys.yesstevemodel.api.entity.EntityDataBridge;
 
 public class CustomVehicleRenderer {
     public static boolean shouldReplace(Entity entity) {
-        return VehicleCapability.get(entity)
+        return VehicleCapability.forRendering(entity)
                 .map(cap -> cap.isModelInitialized() && cap.isModelReady()).orElse(false);
     }
 

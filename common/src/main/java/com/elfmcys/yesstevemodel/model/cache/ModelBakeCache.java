@@ -15,7 +15,7 @@ import java.util.Map;
 /** Optional derived data: source payloads remain the authority and the public format is unchanged. */
 public final class ModelBakeCache {
     private static final int MAGIC = 0x59534d42;
-    private static final int VERSION = 4;
+    private static final int VERSION = 5;
     private static final int MAX_BYTES = 64 * 1024 * 1024;
     private static final int MAX_ALPHA_PASS_BYTES = 4 * 1024 * 1024;
 
@@ -55,10 +55,14 @@ public final class ModelBakeCache {
                 }
             }
             faces = new byte[faceCount];
-            long alphaPassBytes = (long) faceCount * textureCount;
+            long alphaPassBytes = alphaPassBytes(faceCount, textureCount);
             alphaPasses = new byte[classifyAlphaPasses && alphaPassBytes <= MAX_ALPHA_PASS_BYTES ? (int) alphaPassBytes : 0];
             culled = new byte[cubes];
             translucent = new boolean[Math.max(1, textureCount)];
+        }
+
+        private static long alphaPassBytes(int faceCount, int textures) {
+            return Math.ceilDiv((long) faceCount * textures, 4L);
         }
 
         private Geometry(DataInputStream input) throws IOException {
@@ -90,7 +94,7 @@ public final class ModelBakeCache {
             }
             return cubeIndex == cubeFaces.length && faceCount == faces.length
                     && (alphaPasses.length == 0 || alphaPasses.length <= MAX_ALPHA_PASS_BYTES
-                    && alphaPasses.length == (long) faceCount * textures);
+                    && alphaPasses.length == alphaPassBytes(faceCount, textures));
         }
 
         private void write(DataOutputStream output) throws IOException {
@@ -119,8 +123,9 @@ public final class ModelBakeCache {
                 if (Files.size(file) > MAX_BYTES) return;
                 byte[] bytes = Files.readAllBytes(file);
                 if (bytes.length < 40) return;
-                byte[] checksum = ModelSourceScanner.newSha256().digest(Arrays.copyOfRange(bytes, 32, bytes.length));
-                if (!MessageDigest.isEqual(checksum, Arrays.copyOf(bytes, 32))) return;
+                MessageDigest checksum = ModelSourceScanner.newSha256();
+                checksum.update(bytes, 32, bytes.length - 32);
+                if (!MessageDigest.isEqual(checksum.digest(), Arrays.copyOf(bytes, 32))) return;
                 try (var input = new DataInputStream(new ByteArrayInputStream(bytes, 32, bytes.length - 32))) {
                     if (input.readInt() != MAGIC || input.readInt() != VERSION) return;
                     int count = readCount(input, 1);

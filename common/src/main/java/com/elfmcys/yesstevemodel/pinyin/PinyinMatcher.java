@@ -2,42 +2,59 @@ package com.elfmcys.yesstevemodel.pinyin;
 
 import com.github.promeg.pinyinhelper.Pinyin;
 
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class PinyinMatcher {
-    private static final Map<String, Forms> cache = new ConcurrentHashMap<>();
+    private static final Map<String, Text> cache = new ConcurrentHashMap<>();
 
     private PinyinMatcher() {
     }
 
     public static int indexOf(String value, String query) {
-        query = query.toLowerCase(Locale.ROOT);
-        if (query.isEmpty()) {
-            return 0;
-        }
-        int direct = value.toLowerCase(Locale.ENGLISH).indexOf(query);
-        if (direct >= 0) {
-            return direct;
-        }
-        if (!containsChinese(value)) {
-            return -1;
-        }
-        Forms forms = formsOf(value);
-        int full = forms.full.indexOf(query);
-        if (full >= 0) {
-            return forms.fullSourceIndex[full];
-        }
-        int initials = forms.initials.indexOf(query);
-        if (initials >= 0) {
-            return forms.initialsSourceIndex[initials];
-        }
-        return -1;
+        return text(value).indexOfLowerCase(query.toLowerCase(Locale.ROOT));
     }
 
     public static boolean contains(String value, String query) {
         return indexOf(value, query) >= 0;
+    }
+
+    /** A catalog can keep its prepared terms even if another screen fills the shared cache. */
+    public static Text text(String value) {
+        if (value == null) value = "";
+        Text cached = cache.get(value);
+        if (cached != null) return cached;
+        if (cache.size() >= 4096) cache.clear();
+        return cache.computeIfAbsent(value, Text::new);
+    }
+
+    public static final class Text {
+        private final String value;
+        private final String lowerCase;
+        private final boolean chinese;
+        private volatile Forms forms;
+
+        private Text(String value) {
+            this.value = value;
+            this.lowerCase = value.toLowerCase(Locale.ENGLISH);
+            this.chinese = containsChinese(value);
+        }
+
+        public String value() { return value; }
+
+        public int indexOfLowerCase(String query) {
+            int direct = lowerCase.indexOf(query);
+            if (direct >= 0 || !chinese) return direct;
+            Forms phonetic = forms;
+            if (phonetic == null) {
+                phonetic = build(value);
+                forms = phonetic;
+            }
+            int full = phonetic.full.indexOf(query);
+            return full >= 0 ? phonetic.fullSourceIndex[full] : phonetic.initials.indexOf(query);
+        }
     }
 
     private static boolean containsChinese(String value) {
@@ -49,24 +66,10 @@ public final class PinyinMatcher {
         return false;
     }
 
-    private static Forms formsOf(String value) {
-        Forms cached = cache.get(value);
-        if (cached != null) {
-            return cached;
-        }
-        Forms forms = build(value);
-        if (cache.size() >= 4096) {
-            cache.clear();
-        }
-        cache.put(value, forms);
-        return forms;
-    }
-
     private static Forms build(String value) {
         StringBuilder full = new StringBuilder();
         StringBuilder initials = new StringBuilder();
         int[] fullIndex = new int[value.length() * 8];
-        int[] initialsIndex = new int[value.length() * 2];
         for (int i = 0; i < value.length(); i++) {
             char ch = value.charAt(i);
             String syllable = null;
@@ -84,14 +87,12 @@ public final class PinyinMatcher {
                     full.append(syllable.charAt(j));
                 }
             }
-            if (initials.length() < initialsIndex.length) {
-                initialsIndex[initials.length()] = i;
-                initials.append(syllable.charAt(0));
-            }
+            // Each source character contributes exactly one initial.
+            initials.append(syllable.charAt(0));
         }
-        return new Forms(full.toString(), initials.toString(), fullIndex, initialsIndex);
+        return new Forms(full.toString(), initials.toString(), Arrays.copyOf(fullIndex, full.length()));
     }
 
-    private record Forms(String full, String initials, int[] fullSourceIndex, int[] initialsSourceIndex) {
+    private record Forms(String full, String initials, int[] fullSourceIndex) {
     }
 }

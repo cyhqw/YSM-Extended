@@ -4,14 +4,19 @@ import com.elfmcys.yesstevemodel.YesSteveModel;
 import dev.architectury.platform.Platform;
 
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
+import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
 /** Host-local model roots, shared by client discovery and server catalog loading. */
 public final class ModelFolders {
@@ -25,6 +30,7 @@ public final class ModelFolders {
     public static final Path DATA = sharedStorage("ysm/data");
     public static final Path REMOTE_CACHE = sharedStorage("ysm/cache/remote/v1");
     private static final Path UPSTREAM = upstreamDataRoot().resolve("model").normalize();
+    private static volatile CompletableFuture<Void> globalCopy = CompletableFuture.completedFuture(null);
 
     private ModelFolders() {}
 
@@ -59,9 +65,17 @@ public final class ModelFolders {
     }
 
     /** Copies models placed in this version's folder into the shared Minecraft model folder. */
-    public static void copyInstanceModelsToGlobal() {
+    public static synchronized void copyInstanceModelsToGlobal() {
         if (GeneralConfig.DISABLE_MODEL_GLOBAL_COPY == null || GeneralConfig.DISABLE_MODEL_GLOBAL_COPY.get()
-                || GAME.equals(MINECRAFT) || !Files.isDirectory(INSTANCE, NOFOLLOW_LINKS)) return;
+                || GAME.equals(MINECRAFT) || !globalCopy.isDone()) return;
+        globalCopy = CompletableFuture.runAsync(ModelFolders::copyInstanceTree).exceptionally(error -> {
+            YesSteveModel.LOGGER.warn("[YSM] Cannot copy instance models to global folder {}", GLOBAL, error);
+            return null;
+        });
+    }
+
+    private static void copyInstanceTree() {
+        if (!Files.isDirectory(INSTANCE, NOFOLLOW_LINKS)) return;
         try {
             Files.createDirectories(GLOBAL);
             try (var children = Files.newDirectoryStream(INSTANCE)) {
@@ -79,22 +93,40 @@ public final class ModelFolders {
     }
 
     private static void copyTree(Path source, Path target) throws IOException {
-        if (Files.isSymbolicLink(source)) return;
-        if (Files.isDirectory(source, NOFOLLOW_LINKS)) {
+        var attributes = Files.readAttributes(source, BasicFileAttributes.class, NOFOLLOW_LINKS);
+        if (attributes.isSymbolicLink()) return;
+        if (attributes.isDirectory()) {
             Files.createDirectories(target);
             try (var children = Files.newDirectoryStream(source)) {
                 for (Path child : children) copyTree(child, target.resolve(child.getFileName()));
             }
             return;
         }
-        if (Files.isRegularFile(source, NOFOLLOW_LINKS)) {
-            Files.createDirectories(target.getParent());
-            Files.copy(source, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        if (attributes.isRegularFile()) {
+            if (Files.isRegularFile(target, NOFOLLOW_LINKS) && attributes.size() == Files.size(target)
+                    && Files.mismatch(source, target) == -1) return;
+            Path temporary = Files.createTempFile(target.getParent(), ".ysm-copy-", ".part");
+            try {
+                Files.copy(source, temporary, REPLACE_EXISTING);
+                var copied = Files.readAttributes(source, BasicFileAttributes.class, NOFOLLOW_LINKS);
+                if (copied.size() != attributes.size() || !copied.lastModifiedTime().equals(attributes.lastModifiedTime())) {
+                    throw new IOException("Instance model changed during copy: " + source);
+                }
+                try {
+                    Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING);
+                } catch (AtomicMoveNotSupportedException unsupported) {
+                    Files.move(temporary, target, REPLACE_EXISTING);
+                }
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
         }
     }
 
     /** First match wins. A nested root would expose the same files under two different model IDs. */
     public static List<Path> roots() {
+        // Both local discovery and the integrated server must see a completed copy.
+        globalCopy.join();
         List<Path> roots = new ArrayList<>();
         add(roots, INSTANCE, roots.size());
         add(roots, LEGACY.resolve("custom"), roots.size());

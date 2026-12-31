@@ -159,7 +159,7 @@ public abstract class GeoReplacedEntityRenderer<TEntity extends LivingEntity, T 
         local.scale(state.scale, state.scale, state.scale);
         setupRotations(state, local, state.bodyRot, state.scale);
         if (livePose && entity.getVehicle() != null) {
-            VehicleCapability.get(entity.getVehicle()).ifPresent(cap -> {
+            VehicleCapability.find(entity.getVehicle()).ifPresent(cap -> {
                 Vector3f offset = cap.getExpressionOffset();
                 if (offset != null) local.rotate(new Quaternionf().rotateZYX(offset.z, 0, offset.x).invert());
             });

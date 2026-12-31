@@ -82,7 +82,7 @@ final class RetainedModelCache {
         return null;
     }
 
-    private void discard(String id) {
+    void discard(String id) {
         Entry entry = entries.remove(id);
         if (entry != null) {
             bytes -= entry.bytes();

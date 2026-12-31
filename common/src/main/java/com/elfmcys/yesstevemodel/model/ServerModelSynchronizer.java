@@ -19,9 +19,9 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.network.Connection;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -35,6 +35,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Owns the connection-bound handshake and downloads, not the model repository. */
 final class ServerModelSynchronizer {
+    private static final int CHUNK_BYTES = 30_720;
     private final Map<UUID, PlayerSyncState> syncStates = new ConcurrentHashMap<>();
     private volatile Catalog latestCatalog;
     private static final AtomicLong catalogVersions = new AtomicLong();
@@ -159,6 +160,7 @@ final class ServerModelSynchronizer {
             }
             PlayerSyncState state = new PlayerSyncState(uuid, connection, catalog);
             syncStates.put(uuid, state);
+            if (existing != null) downloads.cancelInvalid();
             YSMThreadPool.submitSync(() -> {
                 if (syncStates.get(uuid) != state || !NetworkHandler.isConnectionValid(state.connection)) return;
                 try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
@@ -186,10 +188,13 @@ final class ServerModelSynchronizer {
             output.writeVarLong(next.version());
             byte[] packet = YsmCrypt.encrypt(output.toArray(), state.key1, false).data();
             // The offer is the last packet of the previous catalog. Download workers share this lock.
+            boolean sent;
             synchronized (state.sendLock) {
                 state.offered = next;
-                return sendModelData(uuid, state, packet);
+                sent = sendModelData(uuid, state, packet);
             }
+            downloads.cancelInvalid();
+            return sent;
         } catch (Exception error) {
             YesSteveModel.LOGGER.warn("[YSM] Could not offer a new catalog to {}", uuid, error);
             return false;
@@ -311,7 +316,8 @@ final class ServerModelSynchronizer {
             int totalSize;
             int offset;
             int chunkSize;
-            Path file;
+            FileChannel input;
+            YSMByteBuf outBuf;
             boolean lastChunk;
             long deadline = System.nanoTime() + syncTimeout();
 
@@ -320,57 +326,73 @@ final class ServerModelSynchronizer {
                 return !state.connection.isMemoryConnection();
             }
 
-            void releaseRemaining() {
+            private void closeInput() {
+                if (input == null) return;
+                try {
+                    input.close();
+                } catch (IOException error) {
+                    YesSteveModel.LOGGER.debug("[YSM] Could not close model cache for {}", uuid, error);
+                }
+                input = null;
+            }
+
+            private void releaseBuffers() {
+                closeInput();
+                if (outBuf != null) {
+                    outBuf.close();
+                    outBuf = null;
+                }
+            }
+
+            @Override
+            public void close() {
+                releaseBuffers();
                 while (modelIndex < requested.size()) reservations.remove(cacheName(requested.get(modelIndex++)));
             }
 
             @Override
             public boolean isValid() {
-                return state.catalog == catalog && state.offered == null && isValidState(uuid, state);
+                return modelIndex < requested.size() && state.catalog == catalog && state.offered == null && isValidState(uuid, state);
             }
 
-            private boolean timedOut() { return System.nanoTime() - deadline >= 0; }
+            @Override
+            public boolean timedOut() { return System.nanoTime() - deadline >= 0; }
 
             @Override
             public byte[] prepareNext() throws Exception {
                 if (modelIndex >= requested.size()) return null;
                 long[] hash = requested.get(modelIndex);
                 try {
-                    if (timedOut()) throw new IOException("Model download timed out");
-                    if (file == null) {
-                        file = catalog.cacheDirectory().resolve(cacheName(hash));
-                        long size = Files.size(file);
+                    if (input == null) {
+                        input = FileChannel.open(catalog.cacheDirectory().resolve(cacheName(hash)), StandardOpenOption.READ);
+                        long size = input.size();
                         if (size <= 0 || size > Integer.MAX_VALUE) throw new IOException("Model cache size outside wire limits: " + size);
                         totalSize = (int) size;
-                        long chunkCount = (size + 30719L) / 30720L;
+                        long chunkCount = Math.ceilDiv(size, CHUNK_BYTES);
                         chunkSize = (int) ((size + chunkCount - 1L) / chunkCount);
                         offset = 0;
-                    }
+                    } else if (input.size() != totalSize) throw new IOException("Model cache changed during transfer");
                     int length = Math.min(chunkSize, totalSize - offset);
-                    byte[] chunk = new byte[length];
-                    try (FileChannel input = FileChannel.open(file, StandardOpenOption.READ)) {
-                        if (input.size() != totalSize) throw new IOException("Model cache changed during transfer");
-                        ByteBuffer target = ByteBuffer.wrap(chunk);
-                        while (target.hasRemaining()) {
-                            int read = input.read(target, offset + target.position());
-                            if (read < 0) throw new IOException("Truncated model cache");
-                        }
+                    if (outBuf == null) outBuf = new YSMByteBuf(Unpooled.buffer(CHUNK_BYTES + 128));
+                    outBuf.getRawBuf().clear();
+                    writeHeader(outBuf);
+                    outBuf.writeVarInt(5);
+                    outBuf.writeVarLong(hash[0]);
+                    outBuf.writeVarLong(hash[1]);
+                    outBuf.writeVarInt(totalSize);
+                    outBuf.writeVarInt(offset);
+                    outBuf.writeVarInt(length);
+                    for (int remaining = length; remaining > 0;) {
+                        int read = outBuf.getRawBuf().writeBytes(input, offset, remaining);
+                        if (read <= 0) throw new IOException("Truncated model cache");
+                        offset += read;
+                        remaining -= read;
                     }
-                    try (YSMByteBuf outBuf = new YSMByteBuf(Unpooled.buffer())) {
-                        writeHeader(outBuf);
-                        outBuf.writeVarInt(5);
-                        outBuf.writeVarLong(hash[0]);
-                        outBuf.writeVarLong(hash[1]);
-                        outBuf.writeVarInt(totalSize);
-                        outBuf.writeVarInt(offset);
-                        outBuf.writeVarInt(length);
-                        outBuf.getRawBuf().writeBytes(chunk);
-                        byte[] packet = YsmCrypt.encrypt(outBuf.toArray(), state.key1, false).data();
-                        offset += length;
-                        lastChunk = offset == totalSize;
-                        return packet;
-                    }
+                    lastChunk = offset == totalSize;
+                    if (lastChunk) closeInput();
+                    return YsmCrypt.encrypt(outBuf.toArray(), state.key1, false).data();
                 } catch (IOException error) {
+                    closeInput();
                     YesSteveModel.LOGGER.warn("[YSM] Model cache {} could not be sent to {}: {}", cacheName(hash), uuid, error.toString());
                     lastChunk = true;
                     return unavailableModelPacket(hash, state.key1);
@@ -378,26 +400,19 @@ final class ServerModelSynchronizer {
             }
 
             @Override
-            public boolean send(byte[] packet) {
+            public boolean send(@Nullable byte[] packet) throws Exception {
                 synchronized (state.sendLock) {
                     if (!isValid()) return false;
-                    if (timedOut() && !lastChunk) {
-                        try {
-                            packet = unavailableModelPacket(requested.get(modelIndex), state.key1);
-                            lastChunk = true;
-                        } catch (Exception error) {
-                            failed(error);
-                            return false;
-                        }
+                    if (packet == null || timedOut()) {
+                        releaseBuffers();
+                        packet = unavailableModelPacket(requested.get(modelIndex), state.key1);
+                        lastChunk = true;
                     }
-                    if (!sendModelData(uuid, state, packet)) {
-                        releaseRemaining();
-                        return false;
-                    }
+                    if (!sendModelData(uuid, state, packet)) return false;
                     deadline = System.nanoTime() + syncTimeout();
                     if (lastChunk) {
                         reservations.remove(cacheName(requested.get(modelIndex++)));
-                        file = null;
+                        closeInput();
                     }
                     return true;
                 }
@@ -405,7 +420,6 @@ final class ServerModelSynchronizer {
 
             @Override
             public void failed(Exception error) {
-                releaseRemaining();
                 YesSteveModel.LOGGER.warn("Failed to send model chunks to {}: {}", uuid, error.toString());
             }
         });
@@ -445,13 +459,15 @@ final class ServerModelSynchronizer {
     void expireSyncStates() {
         YSMThreadPool.submitSync(() -> {
             long now = System.nanoTime();
-            syncStates.entrySet().removeIf(entry -> {
+            boolean removed = syncStates.entrySet().removeIf(entry -> {
                 PlayerSyncState state = entry.getValue();
                 boolean expired = !NetworkHandler.isConnectionValid(state.connection)
                         || state.step < 2 && now - state.handshakeDeadline >= 0;
                 if (expired && state.catalog != latestCatalog) retiredCatalog.set(true);
                 return expired;
             });
+            if (removed) downloads.cancelInvalid();
+            downloads.expire();
         });
     }
 
@@ -464,6 +480,7 @@ final class ServerModelSynchronizer {
 
     void removePlayer(UUID uuid) {
         PlayerSyncState removed = syncStates.remove(uuid);
+        if (removed != null) downloads.cancelInvalid();
         if (removed != null && removed.catalog != latestCatalog) retiredCatalog.set(true);
     }
 }

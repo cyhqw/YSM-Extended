@@ -13,6 +13,11 @@ public interface RenderPipelinesAccessor {
         throw new AssertionError("Mixin accessor was not applied");
     }
 
+    @Accessor("OIT_ENTITY_SNIPPET")
+    static RenderPipeline.Snippet ysm$getOitEntitySnippet() {
+        throw new AssertionError("Mixin accessor was not applied");
+    }
+
     @Invoker("register")
     static RenderPipeline ysm$register(RenderPipeline pipeline) {
         throw new AssertionError("Mixin invoker was not applied");

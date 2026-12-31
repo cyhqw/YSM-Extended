@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.command;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
@@ -186,7 +187,7 @@ public final class ClientCommands {
         }
 
         private int listModels(CommandContext<S> context) {
-            List<String> names = ClientModelManager.getCatalogEntries().keySet().stream().sorted().toList();
+            List<String> names = ClientModelManager.getEnabledCatalogIds();
             say(context, "可用模型（" + names.size() + "）：" + String.join(", ", names));
             return names.isEmpty() ? 0 : 1;
         }
@@ -194,6 +195,7 @@ public final class ClientCommands {
         private int selectModel(CommandContext<S> context, String texture) {
             String id = StringArgumentType.getString(context, "model_id");
             if (Minecraft.getInstance().player == null) return fail(context, "请先进入世界。");
+            if (ClientModelBlacklist.isDisabled(id)) return fail(context, "模型已禁用：" + id);
             var assembly = ClientModelManager.getModelAssemblyMap().get(id);
             if ((!ClientModelManager.hasCatalogEntry(id) && assembly == null)
                     || ClientModelManager.modelState(id) == ModelCatalogEntry.State.FAILED) {
@@ -300,8 +302,8 @@ public final class ClientCommands {
         }
 
         private SuggestionProvider<S> modelSuggestions() {
-            return (context, builder) -> SharedSuggestionProvider.suggest(ClientModelManager.getCatalogEntries().keySet().stream()
-                    .sorted().map(StringArgumentType::escapeIfRequired), builder);
+            return (context, builder) -> SharedSuggestionProvider.suggest(ClientModelManager.getEnabledCatalogIds().stream()
+                    .map(StringArgumentType::escapeIfRequired), builder);
         }
 
         private RequiredArgumentBuilder<S, String> expression(String name) {
@@ -320,6 +322,7 @@ public final class ClientCommands {
     }
 
     private static List<String> textures(String modelId) {
+        if (ClientModelBlacklist.isDisabled(modelId)) return List.of();
         if (!ClientOnlyMode.isActive()) {
             return ClientModelManager.getModelContext(modelId)
                     .map(model -> model.getAnimationBundle().getTextures().getKeys()).orElse(List.of());

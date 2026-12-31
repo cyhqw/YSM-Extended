@@ -15,7 +15,7 @@ public final class ProjectileRenderer extends AbstractProjectileRenderer<Project
 
     @Override
     protected GeckoProjectileEntity getAnimatable(Projectile entity) {
-        return ProjectileCapability.get(entity).map(cap -> {
+        return ProjectileCapability.find(entity).map(cap -> {
             cap.tickModel();
             return cap;
         }).orElse(null);

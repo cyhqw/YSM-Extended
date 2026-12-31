@@ -11,6 +11,11 @@ import java.util.Optional;
 public class ProjectileModelCapability {
 
     @ExpectPlatform
+    public static Optional<ProjectileModelCapability> find(Entity entity) {
+        throw new AssertionError();
+    }
+
+    @ExpectPlatform
     public static Optional<ProjectileModelCapability> get(Entity entity) {
         throw new AssertionError();
     }

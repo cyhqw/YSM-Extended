@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 
 public class FlatColorButton extends Button {
     private boolean selected;
+    private boolean borderless;
     private List<Component> tooltip;
 
     public FlatColorButton(int x, int y, int width, int height, Component component, OnPress onPress) {
@@ -41,6 +42,10 @@ public class FlatColorButton extends Button {
     protected int iconTint() {
         if (!WhiteRoundedUi.active()) return active ? 0xFFFFFFFF : 0xFF999999;
         if (!active) return WhiteRoundedUi.color(WhiteRoundedUi.INK_DISABLED);
+        if (borderless) {
+            if (isHoveredOrFocused()) return WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER);
+            return WhiteRoundedUi.color(selected ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY);
+        }
         if (selected) return WhiteRoundedUi.ON_PRIMARY;
         return WhiteRoundedUi.color(isHoveredOrFocused() ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY);
     }
@@ -49,7 +54,15 @@ public class FlatColorButton extends Button {
         return selected;
     }
 
+    public void setBorderless() {
+        borderless = true;
+    }
+
     public void extractContents(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick) {
+        if (borderless) {
+            if (isHoveredOrFocused()) WhiteRoundedUi.drawButtonHighlight(guiGraphics, this, alpha);
+            return;
+        }
         if (!WhiteRoundedUi.active()) {
             DefaultUiTheme theme = DefaultUiTheme.configured();
             int fill = !active ? theme.cell() : selected ? theme.selected() : theme.control();

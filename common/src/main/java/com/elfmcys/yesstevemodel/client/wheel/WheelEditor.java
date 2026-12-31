@@ -20,11 +20,10 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.util.FormattedCharSequence;
 
-import java.math.BigDecimal;
 import java.util.*;
 
+import static com.elfmcys.yesstevemodel.client.wheel.WheelEditorLabels.decimal;
 import static com.elfmcys.yesstevemodel.client.wheel.WheelScreen.text;
 
 final class WheelEditor extends ModelMenuScreen {
@@ -39,7 +38,8 @@ final class WheelEditor extends ModelMenuScreen {
     }
     private record ToggleControl(String label, String search, EnumMap<WheelPreset.Op, WheelPreset.Step> steps) implements ControlItem {}
     private record RadioControl(String label, String search, WheelPreset.Step step) implements ControlItem {}
-    private record RangeControl(String label, String search, WheelPreset.Step baseStep, RangeConfig range) implements ControlItem {}
+    private record RangeControl(String label, String search, WheelPreset.Step baseStep, RangeConfig range,
+                                String limits) implements ControlItem {}
     private record ControlGroup(String name, List<ControlItem> items) {}
 
     private final WheelScreen parent;
@@ -51,6 +51,7 @@ final class WheelEditor extends ModelMenuScreen {
     private final Set<String> collapsedSearchGroups = new HashSet<>();
     private final List<ControlRow> controlRows = new ArrayList<>();
     private final Map<WheelPreset.Step, Component> stepLabels = new HashMap<>();
+    private WheelEditorLabels labels;
 
     private final List<FooterButton> modalButtons = new ArrayList<>();
     private final float[] sectorHover = new float[WheelLayout.SLOTS];
@@ -78,10 +79,12 @@ final class WheelEditor extends ModelMenuScreen {
     // Inline range slider state
     private RangeControl expandedRange;
     private double expandedRangeValue;
+    private String expandedRangeText;
     private boolean draggingRangeSlider;
 
     // Reset inline confirm & discard modal
     private boolean useDefaults;
+    private boolean dirty;
     private boolean confirmResetInline;
     private boolean confirmDiscardModal;
     private boolean suppressNameResponder;
@@ -153,7 +156,8 @@ final class WheelEditor extends ModelMenuScreen {
                 }
                 case RANGE -> {
                     if (control.form() instanceof RangeConfig range) {
-                        group.items().add(new RangeControl(label, search, step, range));
+                        String limits = decimal(range.getMin()) + "–" + decimal(range.getMax());
+                        group.items().add(new RangeControl(label, search, step, range, limits));
                     }
                 }
             }
@@ -179,7 +183,7 @@ final class WheelEditor extends ModelMenuScreen {
     }
 
     private WheelPreset current() { return slots.get(slot); }
-    private boolean isDirty() { return useDefaults || !slots.equals(initialSlots); }
+    private boolean isDirty() { return dirty; }
     private boolean canSave() { return parent.executor.current(); }
     private boolean showTabBar() { return !controlGroups.isEmpty(); }
     boolean typing() { return getFocused() instanceof EditBox; }
@@ -269,6 +273,7 @@ final class WheelEditor extends ModelMenuScreen {
     }
 
     private void syncSlotWidgets() {
+        dirty = useDefaults || !slots.equals(initialSlots);
         if (nameBox != null) {
             suppressNameResponder = true;
             try {
@@ -356,6 +361,7 @@ final class WheelEditor extends ModelMenuScreen {
 
     @Override
     protected void init() {
+        labels = new WheelEditorLabels(font, parent.catalog, stepLabels);
         theme = DefaultUiTheme.forConfigScreen();
 
         clearFocus();
@@ -723,7 +729,7 @@ final class WheelEditor extends ModelMenuScreen {
                     if (!slots.get(target).equals(WheelPreset.EMPTY)) {
                         slots.set(target, WheelPreset.EMPTY);
                         useDefaults = false;
-                        if (target == slot) syncSlotWidgets();
+                        syncSlotWidgets();
                         clickSound();
                     }
                     return true;
@@ -845,7 +851,12 @@ final class WheelEditor extends ModelMenuScreen {
         int trackR = paneL + listContentW() - ADD_WIDTH - 14;
         double t = Math.clamp((mouseX - trackL) / Math.max(1, trackR - trackL), 0.0, 1.0);
         RangeConfig r = expandedRange.range();
-        expandedRangeValue = WheelCatalog.snap(r, r.getMin() + t * (r.getMax() - r.getMin()));
+        setRangeValue(WheelCatalog.snap(r, r.getMin() + t * (r.getMax() - r.getMin())));
+    }
+
+    private void setRangeValue(double value) {
+        expandedRangeValue = value;
+        expandedRangeText = decimal(value);
     }
 
     private boolean handleListClick(double mx, double contentY) {
@@ -927,7 +938,7 @@ final class WheelEditor extends ModelMenuScreen {
             case RangeControl range -> {
                 if (expandedRange != range) {
                     expandedRange = range;
-                    expandedRangeValue = WheelCatalog.snap(range.range(), range.baseStep().value());
+                    setRangeValue(WheelCatalog.snap(range.range(), range.baseStep().value()));
                     recomputeMaxScroll();
                     int newTop = 0;
                     for (var other : controlRows) {
@@ -974,6 +985,7 @@ final class WheelEditor extends ModelMenuScreen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+        if (!labels.current(font)) labels = new WheelEditorLabels(font, parent.catalog, stepLabels);
         long now = System.nanoTime();
         if (lastFrameNanos == 0L) lastFrameNanos = now;
         float dt = Math.min(0.1F, (now - lastFrameNanos) / 1.0e9F);
@@ -1028,9 +1040,9 @@ final class WheelEditor extends ModelMenuScreen {
         int centerY = bodyT + 9;
         Component hint = text("key_hint");
         if (isDirty()) {
-            String status = WhiteRoundedUi.fitText(font, text("unsaved").getString(), right - stageL - 32);
-            right -= font.width(status);
-            g.text(font, status, right, centerY - 4, theme.accent(), !theme.isRounded());
+            var status = labels.fit(labels.translated("unsaved"), right - stageL - 32);
+            right -= status.width();
+            g.text(font, status.text(), right, centerY - 4, theme.accent(), !theme.isRounded());
             right -= 8;
         }
         if (right - stageL >= 32 + font.width(title) + font.width(hint)) {
@@ -1065,7 +1077,8 @@ final class WheelEditor extends ModelMenuScreen {
             float end = (float) ((i + 1) * WheelLayout.ANGLE - 0.018);
 
             boolean empty = p.empty();
-            boolean invalid = !empty && !parent.catalog.valid(p);
+            var sector = labels.sector(i, p);
+            boolean invalid = sector.invalid;
 
             int fill;
             int rim;
@@ -1090,29 +1103,27 @@ final class WheelEditor extends ModelMenuScreen {
             double angle = (i + 0.5) * WheelLayout.ANGLE;
             double cos = Math.cos(angle);
             double sin = Math.sin(angle);
-            String num = Integer.toString(i + 1);
             int numCol = isSelected ? onSelectedInk() : isHovered ? theme.ink() : empty ? theme.disabledInk() : theme.muted();
 
             if (!empty && wheel.radius() >= 42) {
                 int nx = (int) Math.round(wheel.x() + cos * outerR * 0.40);
                 int ny = (int) Math.round(wheel.y() + sin * outerR * 0.40);
-                g.text(font, num, nx - font.width(num) / 2, ny - 4, numCol, !rounded);
+                g.text(font, sector.number, nx - sector.numberWidth / 2, ny - 4, numCol, !rounded);
 
-                String rawName = parent.catalog.label(p);
                 int maxW = Math.max(18, (int) (outerR * 0.48F));
-                WheelLabel fitted = WheelLabel.fit(font, rawName, maxW, outerR >= 58 ? 2 : 1);
+                var lines = sector.lines(maxW, outerR >= 58 ? 2 : 1);
                 int lx = (int) Math.round(wheel.x() + cos * outerR * 0.72);
                 int ly = (int) Math.round(wheel.y() + sin * outerR * 0.72);
-                int lineY = ly - (fitted.lines().size() * font.lineHeight) / 2;
+                int lineY = ly - (lines.size() * font.lineHeight) / 2;
                 int lblCol = invalid ? dangerColor() : isSelected ? onSelectedInk() : theme.ink();
-                for (FormattedCharSequence line : fitted.lines()) {
-                    g.text(font, line, lx - font.width(line) / 2, lineY, lblCol, !rounded);
+                for (var line : lines) {
+                    g.text(font, line.text(), lx - line.width() / 2, lineY, lblCol, !rounded);
                     lineY += font.lineHeight;
                 }
             } else {
                 int nx = (int) Math.round(wheel.x() + cos * outerR * 0.64);
                 int ny = (int) Math.round(wheel.y() + sin * outerR * 0.64);
-                g.text(font, num, nx - font.width(num) / 2, ny - 4, numCol, !rounded);
+                g.text(font, sector.number, nx - sector.numberWidth / 2, ny - 4, numCol, !rounded);
             }
 
             if (invalid) {
@@ -1121,10 +1132,7 @@ final class WheelEditor extends ModelMenuScreen {
             }
 
             if (isHovered && !draggingSector) {
-                String label = empty && p.name().isBlank() ? text("empty_slot").getString() : parent.catalog.label(p);
-                Component tip = text("slot_label", i + 1, label);
-                if (invalid) tip = tip.copy().append("\n").append(text("invalid"));
-                g.setTooltipForNextFrame(font, font.split(tip, 180), mx, my);
+                g.setTooltipForNextFrame(font, sector.tooltip(), mx, my);
             }
         }
 
@@ -1142,28 +1150,27 @@ final class WheelEditor extends ModelMenuScreen {
     }
 
     private void drawSlotSummary(GuiGraphicsExtractor g, int mx, int my) {
-        Component slotLabel = text("slot", (slot % WheelLayout.SLOTS) + 1);
+        var sector = labels.sector(slot % WheelLayout.SLOTS, current());
         int y = bodyT + 5;
-        g.text(font, slotLabel, paneL, y, theme.ink(), false);
-        int actionX = paneL + font.width(slotLabel) + 10;
+        g.text(font, sector.slotLabel, paneL, y, theme.ink(), false);
+        int actionX = paneL + sector.slotWidth + 10;
         int available = clearSlotBtn.getX() - actionX - 2;
         var action = current().action();
         if (action != null) {
-            var preset = new WheelPreset("", List.of(), action);
-            String name = WheelLabel.normalize(parent.catalog.label(preset));
+            var summary = labels.action(action);
             actionClearSize = 16;
-            int ink = parent.catalog.valid(preset) ? theme.muted() : dangerColor();
+            int ink = summary.valid() ? theme.muted() : dangerColor();
             UiIcon.PLAY.draw(g, actionX, y - 1, 10, ink);
-            String fitted = WhiteRoundedUi.fitText(font, name, available - actionClearSize - 12);
-            g.text(font, fitted, actionX + 12, y, ink, false);
-            actionClearX = actionX + 12 + font.width(fitted);
+            var fitted = labels.fit(summary.name(), available - actionClearSize - 12);
+            g.text(font, fitted.text(), actionX + 12, y, ink, false);
+            actionClearX = actionX + 12 + fitted.width();
             actionClearY = y - 4;
             boolean hover = mx >= actionClearX && mx < actionClearX + actionClearSize
                     && my >= actionClearY && my < actionClearY + actionClearSize;
             UiIcon.CLOSE.draw(g, actionClearX + 2, actionClearY + 2, 12, hover ? dangerColor() : theme.muted());
         } else {
             actionClearSize = 0;
-            g.text(font, WhiteRoundedUi.fitText(font, text("no_action_short").getString(), available), actionX, y, theme.muted(), false);
+            g.text(font, labels.fit(labels.translated("no_action_short"), available).text(), actionX, y, theme.muted(), false);
         }
         g.text(font, text("name_label"), paneL, nameBox.getY() + 5, theme.muted(), false);
     }
@@ -1180,17 +1187,17 @@ final class WheelEditor extends ModelMenuScreen {
             boolean selected = tab == section;
             boolean hover = mx >= left && mx < right && my >= tabsT && my < tabsB;
             String title = switch (section) {
-                case ACTIONS -> text("action_label").getString();
-                case CONTROLS -> text("steps_section").getString();
-                case STEPS -> text("on_release").getString() + (stepCount > 0 ? " (" + stepCount + ")" : "");
+                case ACTIONS -> labels.translated("action_label");
+                case CONTROLS -> labels.translated("steps_section");
+                case STEPS -> labels.translated("on_release") + (stepCount > 0 ? " (" + stepCount + ")" : "");
             };
-            String label = WhiteRoundedUi.fitText(font, title, right - left - 4);
-            int labelWidth = font.width(label);
+            var label = labels.fit(title, right - left - 4);
+            int labelWidth = label.width();
             int x = left + (right - left - labelWidth) / 2;
             int y = tabsT + (tabsB - tabsT - 10) / 2;
             if (selected || hover) fillCell(g, left + 1, tabsT, right - left - 2, tabsB - tabsT, theme.cell(selected, hover));
             int ink = selected && theme.isRounded() ? WhiteRoundedUi.MODERN_ACCENT_BLUE : selected || hover ? theme.ink() : theme.muted();
-            g.text(font, label, x, y, ink, !theme.isRounded());
+            g.text(font, label.text(), x, y, ink, !theme.isRounded());
             if (theme.isRounded()) {
                 var bar = tabBars.computeIfAbsent(section, key -> new WhiteRoundedUi.SelectionBar());
                 bar.drawHorizontal(g, x - 2, tabsB, labelWidth + 4, selected, hover);
@@ -1240,12 +1247,14 @@ final class WheelEditor extends ModelMenuScreen {
         int cellW = (contentW - gap * (cols - 1)) / cols;
         var bound = current().action();
 
-        for (int i = 0; i < filteredActions.size(); i++) {
+        int firstRow = Math.max(0, Math.ceilDiv(listT - startY - 22, 24));
+        int endRow = Math.floorDiv(listB - startY, 24) + 1;
+        int end = Math.min(filteredActions.size(), endRow * cols);
+        for (int i = firstRow * cols; i < end; i++) {
             int row = i / cols;
             int col = i % cols;
             int cx = paneL + col * (cellW + gap);
             int cy = startY + row * 24;
-            if (cy + 22 < listT || cy > listB) continue;
 
             var item = filteredActions.get(i);
             boolean selected = item.action.equals(bound);
@@ -1253,8 +1262,8 @@ final class WheelEditor extends ModelMenuScreen {
 
             fillCell(g, cx, cy, cellW, 22, theme.cell(selected, hover));
 
-            String fitted = WhiteRoundedUi.fitText(font, item.name, Math.max(10, cellW - (selected ? 22 : 12)));
-            g.text(font, fitted, cx + 6, cy + 7, selected ? onSelectedInk() : theme.ink(), false);
+            var fitted = labels.fit(item.name, Math.max(10, cellW - (selected ? 22 : 12)));
+            g.text(font, fitted.text(), cx + 6, cy + 7, selected ? onSelectedInk() : theme.ink(), false);
             if (selected) UiIcon.CHECK.draw(g, cx + cellW - 13, cy + 5, 11, theme.accent());
         }
     }
@@ -1305,7 +1314,7 @@ final class WheelEditor extends ModelMenuScreen {
     }
 
     private void drawControlLabel(GuiGraphicsExtractor g, String label, int x, int y, int right, boolean hover, int mx, int my) {
-        String fitted = WhiteRoundedUi.fitText(font, label, right - x);
+        String fitted = labels.fit(label, right - x).text();
         g.text(font, fitted, x, y, theme.ink(), false);
         if (hover && mx < right && !fitted.equals(label)) {
             g.setTooltipForNextFrame(font, font.split(Component.literal(label), 180), mx, my);
@@ -1315,18 +1324,18 @@ final class WheelEditor extends ModelMenuScreen {
     private void drawToggleOption(GuiGraphicsExtractor g, int x, int y, int width, String key, boolean hover, int mx) {
         boolean active = hover && mx >= x && mx < x + width;
         if (active) fillCell(g, x, y + 2, width, CONTROL_HEIGHT - 4, theme.selected());
-        String label = WhiteRoundedUi.fitText(font, text(key).getString(), width - 2);
-        g.text(font, label, x + (width - font.width(label)) / 2, y + 7, active ? onSelectedInk() : theme.muted(), false);
+        var label = labels.fit(labels.translated(key), width - 2);
+        g.text(font, label.text(), x + (width - label.width()) / 2, y + 7, active ? onSelectedInk() : theme.muted(), false);
     }
 
     private void drawRange(GuiGraphicsExtractor g, RangeControl range, int y, int right, boolean hover, int mx, int my) {
         boolean expanded = range == expandedRange;
         RangeConfig config = range.range();
-        String value = expanded ? decimal(expandedRangeValue) : decimal(config.getMin()) + "–" + decimal(config.getMax());
-        String hint = WhiteRoundedUi.fitText(font, value, (right - paneL) / 2);
-        int hintX = right - 6 - font.width(hint);
+        String value = expanded ? expandedRangeText : range.limits();
+        var hint = labels.fit(value, (right - paneL) / 2);
+        int hintX = right - 6 - hint.width();
         drawControlLabel(g, range.label(), controlTextX(), y + 7, hintX - 8, hover && my < y + CONTROL_HEIGHT, mx, my);
-        g.text(font, hint, hintX, y + 7, expanded ? theme.accent() : theme.muted(), false);
+        g.text(font, hint.text(), hintX, y + 7, expanded ? theme.accent() : theme.muted(), false);
         if (!expanded) return;
 
         int trackL = controlTextX() + 2;
@@ -1345,8 +1354,8 @@ final class WheelEditor extends ModelMenuScreen {
         int addX = right - 4 - ADD_WIDTH;
         boolean addHover = hover && mx >= addX && my >= y + CONTROL_HEIGHT;
         fillCell(g, addX, midY - 8, ADD_WIDTH, 16, addHover ? theme.primary() : theme.selected());
-        String add = WhiteRoundedUi.fitText(font, text("add_control").getString(), ADD_WIDTH - 4);
-        g.text(font, add, addX + (ADD_WIDTH - font.width(add)) / 2, midY - 4, addHover ? theme.onPrimary() : onSelectedInk(), false);
+        var add = labels.fit(labels.translated("add_control"), ADD_WIDTH - 4);
+        g.text(font, add.text(), addX + (ADD_WIDTH - add.width()) / 2, midY - 4, addHover ? theme.onPrimary() : onSelectedInk(), false);
     }
 
     private void drawStepsPipeline(GuiGraphicsExtractor g, int mx, int my, int startY, int contentW) {
@@ -1360,20 +1369,19 @@ final class WheelEditor extends ModelMenuScreen {
         boolean inList = my >= listT && my < listB;
         for (int i = 0; i < steps.size(); i++) {
             if (y + 22 >= listT && y <= listB) {
-                var step = steps.get(i);
-                boolean missing = parent.catalog.expression(step, false) == null;
+                var step = labels.step(steps, i);
+                boolean missing = step.missing();
                 boolean hover = inList && mx >= paneL && mx < paneL + contentW && my >= y && my < y + 22;
                 fillCell(g, paneL, y, contentW, 22, missing ? dangerFill() : theme.cell(false, hover));
 
                 g.text(font, (i + 1) + ".", paneL + 6, y + 7, theme.muted(), false);
-                Component title = stepTitle(step);
                 int right = paneL + contentW - 4;
                 int delX = right - 18;
                 int downX = delX - 18;
                 int upX = downX - 18;
 
-                String fitted = WhiteRoundedUi.fitText(font, title.getString(), Math.max(16, upX - (paneL + 22) - 4));
-                g.text(font, fitted, paneL + 22, y + 7, missing ? dangerColor() : theme.ink(), false);
+                var fitted = labels.fit(step.title(), Math.max(16, upX - (paneL + 22) - 4));
+                g.text(font, fitted.text(), paneL + 22, y + 7, missing ? dangerColor() : theme.ink(), false);
 
                 drawStepIcon(g, upX, y + 2, UiIcon.UP, i > 0, false, mx, my, inList);
                 drawStepIcon(g, downX, y + 2, UiIcon.DOWN, i + 1 < steps.size(), false, mx, my, inList);
@@ -1386,11 +1394,11 @@ final class WheelEditor extends ModelMenuScreen {
             var act = current().action();
             g.fill(paneL, y, paneL + contentW, y + 1, theme.softEdge());
             String label = act == null
-                    ? text("action_label").getString() + " · " + text("no_action_short").getString()
-                    : WheelLabel.normalize(parent.catalog.label(new WheelPreset("", List.of(), act)));
+                    ? labels.translated("action_label") + " · " + labels.translated("no_action_short")
+                    : labels.action(act).name();
             int inset = act == null ? 6 : 18;
             if (act != null) UiIcon.PLAY.draw(g, paneL + 6, y + 6, 10, theme.accent());
-            g.text(font, WhiteRoundedUi.fitText(font, label, contentW - inset - 6), paneL + inset, y + 7, act == null ? theme.muted() : theme.accent(), false);
+            g.text(font, labels.fit(label, contentW - inset - 6).text(), paneL + inset, y + 7, act == null ? theme.muted() : theme.accent(), false);
         }
     }
 
@@ -1399,17 +1407,6 @@ final class WheelEditor extends ModelMenuScreen {
         if (hover) fillCell(g, x, y, 18, 18, danger ? dangerFill() : theme.selected());
         int col = !enabled ? theme.disabledInk() : danger ? (hover ? dangerColor() : theme.muted()) : (hover ? theme.accent() : theme.ink());
         icon.draw(g, x + 3, y + 3, 12, col);
-    }
-
-    private Component stepTitle(WheelPreset.Step step) {
-        var control = parent.catalog.resolve(step);
-        if (control == null) return text("missing_step");
-        if (step.op() == WheelPreset.Op.RANGE) return text("choice", control.label(), decimal(step.value()));
-        return stepLabels.getOrDefault(step, text("missing_step"));
-    }
-
-    private static String decimal(double v) {
-        return BigDecimal.valueOf(v).stripTrailingZeros().toPlainString();
     }
 
     @Override

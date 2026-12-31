@@ -9,7 +9,15 @@ public final class CachedModelReader {
     private CachedModelReader() { }
 
     public static RawYsmModel read(YsmCrypt.CachePayload payload) throws Exception {
-        try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(payload.data(), payload.formatVersion())) {
+        byte[] data = payload.data();
+        return read(data, 0, data.length, payload.formatVersion());
+    }
+
+    /** The reader copies all resource bytes and strings before the caller releases its buffer. */
+    static RawYsmModel read(byte[] data, int offset, int length, int format) throws Exception {
+        java.util.Objects.checkFromIndexSize(offset, length, data.length);
+        try (YSMBinaryDeserializer reader = new YSMBinaryDeserializer(data, format)) {
+            reader.getReader().getRawBuf().setIndex(offset, offset + length);
             RawYsmModel raw = reader.deserializeKeepOpen();
             var buffer = reader.getReader();
             raw.footer.version = buffer.readVarInt();
