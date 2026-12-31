@@ -17,15 +17,14 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntPredicate;
 
-/** CPU bone transforms and vertex submission using the Java renderer. */
+/** Resolves bone poses once for both the GPU and CPU rendering paths. */
 public class JavaModelRenderer {
 
     private interface BoneSink {
-        void draw(int part, BakedGeometry geometry, int light);
+        void draw(int index, int part, BakedGeometry geometry, int light);
     }
 
     /** Extract once while the animation is current; never retain a scratch lease in a render state. */
@@ -43,14 +42,12 @@ public class JavaModelRenderer {
         if (model.bakedBones == null || model.bakedBones.isEmpty()) {
             return new PreparedModelMesh(List.of(), packedOverlay, color);
         }
-        var parts = new ArrayList<PreparedModelMesh.Part>();
+        var parts = new SkinPose.Builder(model, textureIndex, packedOverlay, color, GpuSkinRenderer.enabled());
         try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
-            renderModelInto(selectPart(renderPartMask), (mask, geometry, light) ->
-                    parts.add(PreparedModelMesh.Part.capture(geometry, model, textureIndex, light,
-                            scratch.globalBone, scratch.globalNormal, scratch)),
+            renderModelInto(selectPart(renderPartMask), (index, mask, geometry, light) -> parts.add(index, light, scratch),
                     localPose, null, model, boneParams, stateBuffer, packedLight, scratch);
         }
-        return new PreparedModelMesh(parts, packedOverlay, color);
+        return parts.build();
     }
 
     public record HandMeshes(PreparedModelMesh left, PreparedModelMesh right, PreparedModelMesh background) {}
@@ -61,10 +58,16 @@ public class JavaModelRenderer {
 
     public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots,
             int light, int overlay, int textureIndex) {
-        var left = model.hasCustomLeftHand ? new ArrayList<PreparedModelMesh.Part>() : null;
-        var right = model.hasCustomRightHand ? new ArrayList<PreparedModelMesh.Part>() : null;
-        var background = model.hasCustomLimbs ? new ArrayList<PreparedModelMesh.Part>() : null;
-        if ((left != null || right != null || background != null) && model.bakedBones != null && !model.bakedBones.isEmpty()) {
+        if (model.bakedBones == null || model.bakedBones.isEmpty()) {
+            var empty = new PreparedModelMesh(List.of(), overlay, -1);
+            return new HandMeshes(model.hasCustomLeftHand ? empty : null, model.hasCustomRightHand ? empty : null,
+                    model.hasCustomLimbs ? empty : null);
+        }
+        boolean gpu = GpuSkinRenderer.enabled();
+        var left = model.hasCustomLeftHand ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        var right = model.hasCustomRightHand ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        var background = model.hasCustomLimbs ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        if (left != null || right != null || background != null) {
             IntPredicate selected = part -> switch (part) {
                 case LayerTypeConstants.TYPE_LEFT -> left != null;
                 case LayerTypeConstants.TYPE_RIGHT -> right != null;
@@ -72,20 +75,25 @@ public class JavaModelRenderer {
                 default -> false;
             };
             try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
-                renderModelInto(selected, (part, geometry, packedLight) -> {
-                    var frozen = PreparedModelMesh.Part.capture(geometry, model, textureIndex, packedLight,
-                            scratch.globalBone, scratch.globalNormal, scratch);
-                    if (left != null && (part == LayerTypeConstants.TYPE_LEFT || part == 3)) left.add(frozen);
-                    if (right != null && (part == LayerTypeConstants.TYPE_RIGHT || part == 3)) right.add(frozen);
-                    if (background != null && part == 3) background.add(frozen);
+                renderModelInto(selected, (index, part, geometry, packedLight) -> {
+                    if (part == 3) {
+                        var shared = background != null ? background : left != null ? left : right;
+                        shared.add(index, packedLight, scratch);
+                        if (left != null && left != shared) left.share(index, shared);
+                        if (right != null && right != shared) right.share(index, shared);
+                    } else if (part == LayerTypeConstants.TYPE_LEFT) {
+                        left.add(index, packedLight, scratch);
+                    } else {
+                        right.add(index, packedLight, scratch);
+                    }
                 }, pose, null, model, params, pivots, light, scratch);
             }
         }
-        return new HandMeshes(handMesh(left, overlay), handMesh(right, overlay), handMesh(background, overlay));
+        return new HandMeshes(handMesh(left), handMesh(right), handMesh(background));
     }
 
-    private static PreparedModelMesh handMesh(List<PreparedModelMesh.Part> parts, int overlay) {
-        return parts == null ? null : new PreparedModelMesh(parts, overlay, 0xffffffff);
+    private static PreparedModelMesh handMesh(SkinPose.Builder parts) {
+        return parts == null ? null : parts.build();
     }
 
     /** Native deferred submission: callbacks only read owned geometry, never a live model or pool. */
@@ -97,6 +105,8 @@ public class JavaModelRenderer {
                 ? CustomEntityTranslucentRenderType.textureOf(type) : null;
         int passes = mesh.alphaPasses();
         var submission = PreparedModelMesh.SubmissionPose.capture(worldPose.last(), projection, disableCulling);
+        if (mesh.skin != null && outlineColor == 0 && !type.isOutline()
+                && GpuSkinRenderer.submit(nodes, mesh, submission, type, texture)) return;
         PoseStack identity = new PoseStack();
         if (outlineColor == 0) {
             if (texture == null) {
@@ -183,7 +193,7 @@ public class JavaModelRenderer {
         try (var scratch = MeshRenderScratch.acquire(mesh.bakedBones.size())) {
             var current = new PreparedModelMesh.SubmissionPose(scratch.globalBone, scratch.globalNormal,
                     projection == null ? null : scratch.projectedBone);
-            renderModelInto(selectPart(renderPartMask), (mask, geometry, light) ->
+            renderModelInto(selectPart(renderPartMask), (index, mask, geometry, light) ->
                     PreparedModelMesh.Part.unposed(geometry, light).emit(vertexConsumer, color, packedOverlay, 0, current, scratch),
                     pose, projection, mesh, boneParams, stateBuffer, packedLight, scratch);
         }
@@ -216,7 +226,7 @@ public class JavaModelRenderer {
                 scratch.globalNormal.set(rootNormal).mul(scratch.localNormal);
                 previous = local;
             }
-            sink.draw(bone.partMask, bone.geometry, bone.glow ? LightCoordsUtil.FULL_BRIGHT : packedLight);
+            sink.draw(i, bone.partMask, bone.geometry, bone.glow ? LightCoordsUtil.FULL_BRIGHT : packedLight);
         }
     }
 

@@ -31,6 +31,8 @@ public class GeneralConfig {
 
     public static ModConfigSpec.BooleanValue DISABLE_MODEL_SWITCH_EFFECT;
 
+    public static ModConfigSpec.BooleanValue GPU_RENDERING;
+
     public static ModConfigSpec.DoubleValue SOUND_VOLUME;
 
     public static ModConfigSpec.BooleanValue SHOW_MODEL_ID_FIRST;
@@ -147,6 +149,9 @@ public class GeneralConfig {
         DISABLE_EXTERNAL_FP_ANIM = builder.define("DisableExternalFirstPersonAnim", false);
         builder.comment("Disable the white arc and motes when a player's YSM model changes.");
         DISABLE_MODEL_SWITCH_EFFECT = builder.define("DisableModelSwitchEffect", false);
+        builder.comment("Use GPU skinning for YSM models when supported. Disable to always use CPU skinning.",
+                "Active Iris shader packs automatically use CPU skinning.");
+        GPU_RENDERING = builder.define("GpuRendering", true);
         builder.comment("Download missing server models only when needed instead of during synchronization. Takes effect at the next sync.");
         ON_DEMAND_MODEL_TRANSFER = builder.define("OnDemandModelTransfer", false);
         builder.comment("Do not copy models from the current version instance to the shared .minecraft model folder.");

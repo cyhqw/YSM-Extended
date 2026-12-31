@@ -15,15 +15,17 @@ import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
 
-/** Each part owns its posed vectors and shares only immutable geometry with the baked model. */
+/** A deferred draw owns either frozen bone matrices or already transformed CPU geometry. */
 public final class PreparedModelMesh {
-    private final List<Part> parts;
+    private volatile List<Part> parts;
+    final SkinPose skin;
     private final int overlay, color;
     private final int vertexCount, alphaPasses;
     private final boolean sharedTransforms;
     private volatile Bounds bounds;
 
     PreparedModelMesh(List<Part> parts, int overlay, int color) {
+        this.skin = null;
         this.parts = List.copyOf(parts);
         this.overlay = overlay;
         this.color = color;
@@ -40,6 +42,25 @@ public final class PreparedModelMesh {
         sharedTransforms = shared;
     }
 
+    PreparedModelMesh(SkinPose skin) {
+        this.skin = skin;
+        overlay = skin.overlay;
+        color = skin.color;
+        vertexCount = skin.vertexCount();
+        alphaPasses = TextureAlpha.BOTH_PASSES;
+        sharedTransforms = true;
+    }
+
+    // Outlines, external collectors and fallback draws require a CPU view of the same pose.
+    private List<Part> parts() {
+        List<Part> result = parts;
+        if (result == null) {
+            result = skin.cpuParts();
+            parts = result;
+        }
+        return result;
+    }
+
     static int packColor(float red, float green, float blue, float alpha) {
         // Match VertexConsumer.setColor(float, float, float, float) exactly.
         return ARGB.color((int) (alpha * 255f), (int) (red * 255f), (int) (green * 255f), (int) (blue * 255f));
@@ -54,7 +75,7 @@ public final class PreparedModelMesh {
     public Bounds bounds() {
         Bounds result = bounds;
         if (result == null) {
-            result = Bounds.of(parts);
+            result = Bounds.of(parts());
             bounds = result;
         }
         return result;
@@ -70,6 +91,7 @@ public final class PreparedModelMesh {
     }
 
     PreparedModelMesh transformed(SubmissionPose pose) {
+        List<Part> parts = parts();
         var transformed = new ArrayList<Part>(parts.size());
         try (var scratch = MeshRenderScratch.acquire(0)) {
             for (Part part : parts) {
@@ -82,7 +104,7 @@ public final class PreparedModelMesh {
 
     void emitTransformed(VertexConsumer consumer, SubmissionPose pose, int pass) {
         try (var scratch = MeshRenderScratch.acquire(0)) {
-            for (Part part : parts) {
+            for (Part part : parts()) {
                 if (pass == 0 || (part.alphaPasses & pass) != 0) {
                     part.emit(consumer, color, overlay, pass, pose, scratch);
                 }
@@ -93,7 +115,7 @@ public final class PreparedModelMesh {
     public void emit(VertexConsumer consumer) { emitPass(consumer, 0); }
 
     void emitPass(VertexConsumer consumer, int pass) {
-        for (Part part : parts) {
+        for (Part part : parts()) {
             if (pass == 0 || (part.alphaPasses & pass) != 0) {
                 part.emit(consumer, color, overlay, pass, null, null);
             }
@@ -101,7 +123,7 @@ public final class PreparedModelMesh {
     }
 
     void emitOutline(VertexConsumer consumer, int argb) {
-        for (Part part : parts) part.emit(consumer, argb, overlay, 0, null, null);
+        for (Part part : parts()) part.emit(consumer, argb, overlay, 0, null, null);
     }
 
     /** All faces of a bone share its light. A missing skin table means both passes. */
@@ -111,7 +133,7 @@ public final class PreparedModelMesh {
             return new Part(geometry, geometry.positions, geometry.normals, light, null, TextureAlpha.BOTH_PASSES, null);
         }
 
-        static Part capture(BakedGeometry geometry, GeoModel model, int textureIndex, int light,
+        static Part capture(BakedGeometry geometry, GeoModel.BakedMesh model, int textureIndex, int light,
                             Matrix4fc pose, Matrix3fc normal, MeshRenderScratch scratch) {
             float[] positions = new float[geometry.positions.length];
             float[] normals = new float[geometry.normals.length];

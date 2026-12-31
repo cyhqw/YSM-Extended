@@ -73,6 +73,7 @@ public class GeoModel {
     private boolean[] translucentTexture;
     private byte[] faceAlphaPasses = new byte[0];
     private int alphaTextureCount;
+    private volatile BakedMesh bakedMesh;
 
     @NotNull
     public final List<IntList> extraLeftHandGroups = new ObjectArrayList<>();
@@ -103,7 +104,7 @@ public class GeoModel {
         return bytes;
     }
 
-    /** @deprecated Java geometry owns no native or per-model GPU allocation to release. */
+    /** @deprecated Render dispatchers own and retire GPU buffers. */
     @Deprecated
     public void freeNativeCache() {
     }
@@ -176,13 +177,46 @@ public class GeoModel {
     public void setFaceAlphaPasses(byte[] passes, int textureCount) {
         this.faceAlphaPasses = passes;
         this.alphaTextureCount = textureCount;
+        this.bakedMesh = null;
     }
 
     public int alphaPasses(int offset, int textureIndex) {
-        if (offset < 0 || textureIndex < 0 || textureIndex >= alphaTextureCount) {
-            return TextureAlpha.BOTH_PASSES;
+        return alphaPasses(faceAlphaPasses, alphaTextureCount, offset, textureIndex);
+    }
+
+    private static int alphaPasses(byte[] passes, int count, int offset, int textureIndex) {
+        if (offset < 0 || textureIndex < 0 || textureIndex >= count) return TextureAlpha.BOTH_PASSES;
+        return TextureAlpha.getPasses(passes, offset + textureIndex);
+    }
+
+    /** Deferred draws may retain baked geometry, never the mutable animation bones. */
+    public BakedMesh bakedMesh() {
+        BakedMesh result = bakedMesh;
+        if (result == null) {
+            result = new BakedMesh(this);
+            bakedMesh = result;
         }
-        return TextureAlpha.getPasses(faceAlphaPasses, offset + textureIndex);
+        return result;
+    }
+
+    public static final class BakedMesh {
+        public final List<BakedGeometry> bones;
+        private final byte[] passes;
+        private final int textureCount;
+
+        private BakedMesh(GeoModel model) {
+            bones = model.bakedBones.stream().map(bone -> bone.geometry).toList();
+            passes = model.faceAlphaPasses;
+            textureCount = model.alphaTextureCount;
+        }
+
+        public boolean hasAlphaPasses(int textureIndex) {
+            return textureIndex >= 0 && textureIndex < textureCount && passes.length != 0;
+        }
+
+        public int alphaPasses(int offset, int textureIndex) {
+            return GeoModel.alphaPasses(passes, textureCount, offset, textureIndex);
+        }
     }
 
     public void setTranslucentTexture(int i, boolean translucent) {

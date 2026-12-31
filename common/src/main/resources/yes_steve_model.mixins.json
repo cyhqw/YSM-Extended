@@ -12,7 +12,7 @@
     "client.AvatarRendererHandMixin", "client.FirstPersonGameRendererMixin", "client.FirstPersonHandsAndItemsRendererMixin", "client.GameRendererAccessor",
     "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.EntityRenderDispatcherMixin", "client.EntityWalkDistanceMixin",
     "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
-    "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin",
+    "client.RealCameraCaptureMixin", "client.RealCameraModelAnalyserMixin", "client.FeatureRenderDispatcherMixin",
     "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.ScreenAccessor",
     "client.RenderTypeInvoker", "client.GuiGraphicsExtractorAccessor", "client.GuiRendererPreviewMixin", "client.GuiScrollFadeMixin",
     "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin", "client.EditBoxTextInsetMixin"
