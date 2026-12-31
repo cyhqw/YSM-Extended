@@ -13,7 +13,7 @@ public final class VehicleRenderer extends GeoEntityRenderer<Entity, GeckoVehicl
 
     @Override
     protected GeckoVehicleEntity getAnimatable(Entity entity) {
-        return VehicleCapability.get(entity).map(cap -> {
+        return VehicleCapability.find(entity).map(cap -> {
             cap.tickModel();
             return cap;
         }).orElse(null);

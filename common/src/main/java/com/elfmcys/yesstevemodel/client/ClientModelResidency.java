@@ -6,7 +6,10 @@ import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
-import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
+import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
+import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
+import com.elfmcys.yesstevemodel.resource.ModelAnimationConverter;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
@@ -87,6 +90,7 @@ final class ClientModelResidency {
     void clearRetained() { retained.clear(); }
     void retainIds(Set<String> ids) { retained.retainIds(ids); }
     void release(ModelAssembly assembly) { release.accept(assembly); }
+    void releaseOnClient(ModelAssembly assembly) { clientExecutor.execute(() -> release.accept(assembly)); }
 
     void remove(String id) {
         Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(models);
@@ -94,6 +98,19 @@ final class ClientModelResidency {
         synchronized (access) { access.remove(id); }
         models = next;
         if (removed != null) release.accept(removed);
+    }
+
+    void removeDisabled(Set<String> ids) {
+        ids.forEach(retained::discard);
+        Map<String, ModelAssembly> previous = models;
+        if (previous.keySet().stream().noneMatch(ids::contains)) return;
+        Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(previous);
+        next.keySet().removeIf(ids::contains);
+        synchronized (access) { access.keySet().removeIf(ids::contains); }
+        models = next;
+        previous.forEach((id, assembly) -> {
+            if (ids.contains(id)) release.accept(assembly);
+        });
     }
 
     private void trim(Map<String, ModelAssembly> next, Set<String> inUse, Set<String> requested) {
@@ -128,6 +145,7 @@ final class ClientModelResidency {
                 // Offer the equipped model last, after preview admission has completed.
                 if (order.remove(preferred)) order.add(preferred);
                 for (String id : order) {
+                    if (ClientModelBlacklist.isDisabled(id)) continue;
                     ModelAssembly assembly = oldModels.get(id);
                     String revision = access.get(id);
                     if (assembly != null) {
@@ -217,49 +235,50 @@ final class ClientModelResidency {
         }
     }
 
-    static long estimateRetainedBytes(RawYsmModel raw, int payloadBytes) {
-        long bytes = Math.max(8L * 1024 * 1024, (long) payloadBytes * 8);
-        if (payloadBytes == 0) {
-            bytes += estimateGeometryBytes(raw.mainEntity.mainModel) + estimateGeometryBytes(raw.mainEntity.armModel);
-            bytes += estimateAnimationBytes(raw.mainEntity.animationFiles.values());
-            for (var sub : raw.projectiles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sub : raw.vehicles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sound : raw.soundFiles.values()) bytes += sound.data.length * 2L;
+    /** Use the assembled resources and authored clips, before the default model supplies fallback animations. */
+    static long estimateRetainedBytes(ModelAssembly assembly, ClientModelInfo parsed) {
+        var player = assembly.getAnimationBundle();
+        long bytes = 8L * 1024 * 1024 + geometryBytes(player.getMainModel());
+        if (player.getArmModel() != player.getMainModel()) bytes += geometryBytes(player.getArmModel());
+        for (var file : parsed.getMainModelData().getAnimations().values()) {
+            bytes += animationBytes(file.getAnimations().values());
         }
-        bytes += estimateTextureBytes(raw.mainEntity.textures.values());
-        for (var sub : raw.projectiles) bytes += estimateTextureBytes(sub.textures.values());
-        for (var sub : raw.vehicles) bytes += estimateTextureBytes(sub.textures.values());
+        bytes += controllerBytes(player.getAnimationEntries().values());
+        // Several entity type IDs can refer to the same bundle.
+        for (var projectile : new HashSet<>(assembly.getProjectileModels().values())) {
+            bytes += geometryBytes(projectile.getModel()) + animationBytes(projectile.getAnimations().values())
+                    + controllerBytes(projectile.getAnimationControllers().values());
+        }
+        for (var vehicle : new HashSet<>(assembly.getVehicleModels().values())) {
+            bytes += geometryBytes(vehicle.getModel()) + animationBytes(vehicle.getAnimations().values())
+                    + controllerBytes(vehicle.getAnimationControllers().values());
+        }
+        for (var track : assembly.getExpressionCache().getSoundEffects().values()) bytes += track.encodedBytes();
+        // The factory already deduplicates skins, attachments, PBR maps, avatars and GUI images by identity.
+        for (var texture : assembly.getTextures()) bytes += texture.estimatedRetainedBytes();
         return bytes;
     }
 
-    private static long estimateGeometryBytes(@Nullable RawYsmModel.RawGeometry geometry) {
-        if (geometry == null) return 0;
-        long bytes = geometry.bones.size() * 256L;
-        for (var bone : geometry.bones) {
-            bytes += bone.cubes.size() * 64L;
-            for (var cube : bone.cubes) bytes += cube.faces.size() * 356L;
-        }
-        return bytes;
+    private static long geometryBytes(GeoModel model) {
+        return model.bones.size() * 256L + model.bakedGeometryBytes();
     }
 
-    private static long estimateAnimationBytes(Collection<RawYsmModel.RawAnimationFile> files) {
+    private static long animationBytes(Collection<Animation> animations) {
         long bytes = 0;
-        for (var file : files) {
-            for (var animation : file.animations.values()) {
-                bytes += animation.boneAnimations.size() * 128L;
-                for (var bone : animation.boneAnimations) {
-                    bytes += 256L * ((long) bone.rotation.size() + bone.position.size() + bone.scale.size());
-                }
+        for (var clip : animations) {
+            bytes += 128L * (1L + clip.boneAnimations.size()) + 256L * ModelAnimationConverter.keyframeCount(clip);
+            bytes += 64L * ((long) clip.soundKeyFrames.size() + clip.customInstructionKeyframes.size());
+        }
+        return bytes;
+    }
+
+    private static long controllerBytes(Collection<AnimationController> controllers) {
+        long bytes = 0;
+        for (var controller : controllers) {
+            for (var state : controller.getStates().values()) {
+                bytes += 256L + 64L * ((long) state.getAnimations().size() + state.getTransitions().size()
+                        + state.getPreExpressions().size() + state.getPostExpressions().size() + state.getSoundEffects().size());
             }
-        }
-        return bytes;
-    }
-
-    private static long estimateTextureBytes(Collection<RawYsmModel.RawTexture> textures) {
-        long bytes = 0;
-        for (var texture : textures) {
-            bytes += 8L * Math.max(0, texture.width) * Math.max(0, texture.height);
-            for (var sub : texture.subTextures) bytes += 8L * Math.max(0, sub.width) * Math.max(0, sub.height);
         }
         return bytes;
     }

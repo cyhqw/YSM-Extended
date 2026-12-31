@@ -7,7 +7,6 @@ import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.gui.ModelListQuery.Category;
-import com.elfmcys.yesstevemodel.client.gui.button.FlatColorButton;
 import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
 import com.elfmcys.yesstevemodel.client.gui.layout.GalleryStyle;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
@@ -21,7 +20,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -60,11 +58,12 @@ final class ModelSelectionView {
     private IconButton authorizationButton;
     private IconButton allModelsButton;
     private IconButton starModelsButton;
-    private FlatColorButton previousButton;
-    private FlatColorButton nextButton;
+    private IconButton previousButton;
+    private IconButton nextButton;
     private ModelListQuery.Catalog catalog;
     private boolean metadataStale;
     private List<ModelListQuery.Entry> matches = List.of();
+    private List<BreadcrumbSegment> breadcrumb = List.of();
     private ModelListQuery.Page page;
 
     ModelSelectionView(PlayerModelScreen owner) {
@@ -81,6 +80,7 @@ final class ModelSelectionView {
         String selectedLocale = minecraft.getLanguageManager().getSelected();
         if (!Objects.equals(locale, selectedLocale)) {
             cards.release();
+            catalog = null;
             suggestions = null;
             locale = selectedLocale;
         }
@@ -105,12 +105,12 @@ final class ModelSelectionView {
         updateCategorySelection();
         icon("settings", UiIcon.SETTINGS, () -> minecraft.gui.setScreen(new ExtraPlayerConfigScreen(owner))).setTooltipText("gui.yes_steve_model.config");
         icon("folder", UiIcon.FOLDER_OPEN, () -> minecraft.gui.setScreen(new OpenModelFolderScreen(owner))).setTooltipText("gui.yes_steve_model.open_model_folder.open");
-        previousButton = pageButton("previous", "gui.yes_steve_model.pre_page", -1);
-        nextButton = pageButton("next", "gui.yes_steve_model.next_page", 1);
+        previousButton = pageButton("previous", UiIcon.CHEVRON_LEFT, "gui.yes_steve_model.pre_page", -1);
+        nextButton = pageButton("next", UiIcon.CHEVRON_RIGHT, "gui.yes_steve_model.next_page", 1);
 
         readCatalog();
         queryCatalog();
-        suggestions = new SearchSuggestions(font, search, catalog.packs(), suggestions);
+        suggestions = new SearchSuggestions(font, search, catalog.index(locale), suggestions);
         suggestions.refresh();
         showPage(currentPage(), true);
     }
@@ -121,17 +121,17 @@ final class ModelSelectionView {
     private int uiHeight(String region) { return layout.region(region).height(); }
 
     private IconButton icon(String region, UiIcon icon, Runnable action) {
-        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), icon, ignored -> action.run());
+        var button = new IconButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region), icon, ignored -> action.run())
+                .setIconOnly();
         addControl(button);
         return button;
     }
 
-    private FlatColorButton pageButton(String region, String label, int delta) {
+    private IconButton pageButton(String region, UiIcon icon, String label, int delta) {
         Component title = Component.translatable(label);
-        var button = new FlatColorButton(uiX(region), uiY(region), uiWidth(region), uiHeight(region),
-                title, ignored -> turnPage(delta, false));
-        if (font.width(title) > button.getWidth() - 8) button.setTooltip(Tooltip.create(title));
-        addControl(button);
+        IconButton button = icon(region, icon, () -> turnPage(delta, false));
+        button.setMessage(title);
+        button.setTooltipText(label);
         return button;
     }
 
@@ -141,12 +141,23 @@ final class ModelSelectionView {
     }
 
     private void readCatalog() {
-        catalog = new ModelListQuery.Catalog(ClientModelManager.getCatalogListModels(),
-                ClientModelManager.getModelPackMap(), Set.copyOf(ClientModelBlacklist.disabledModels()));
+        var previous = catalog;
+        var models = ClientModelManager.getCatalogListModels();
+        // A partial catalog may not yet contain the current directory. Search and category
+        // filters also must not move the user out of a directory that still has models.
+        if (ClientModelManager.getSyncStatus().getCurrentState() == ClientModelManager.SyncState.IDLE) {
+            while (!currentPath.isEmpty() && models.keySet().stream().noneMatch(id -> id.startsWith(currentPath))) {
+                rememberedPages.remove(currentPath);
+                currentPath = ModelListQuery.parentPath(currentPath);
+            }
+        }
+        catalog = new ModelListQuery.Catalog(models, ClientModelManager.getModelPackMap(), ClientModelBlacklist.disabledModelIds());
+        if (previous != null) catalog.index(locale).reuseUnchanged(previous.index(locale));
         metadataStale = false;
     }
 
     private void queryCatalog() {
+        breadcrumb = buildBreadcrumb();
         var player = Minecraft.getInstance().player;
         if (player == null) {
             matches = List.of();
@@ -172,13 +183,15 @@ final class ModelSelectionView {
         } else {
             cards.refreshPreviews(layout.grid(), metadataChanged);
         }
-        if (catalogChanged || metadataChanged) suggestions.updateCatalog(catalog.packs());
+        ModelSearchIndex index = catalog.index(locale);
+        index.invalidateDisplay();
+        if (catalogChanged || metadataChanged) suggestions.updateCatalog(index);
     }
 
     private void refreshPage(int requestedPage) {
         if (metadataStale) {
             readCatalog();
-            suggestions.updateCatalog(catalog.packs());
+            suggestions.updateCatalog(catalog.index(locale));
         }
         queryCatalog();
         suggestions.refresh();
@@ -315,6 +328,7 @@ final class ModelSelectionView {
             applySuggestion();
             return true;
         }
+        if (event.isCycleFocus()) return false;
         if (InputConstants.getKey(event).getNumericKeyValue().isPresent()) return true;
         String previous = search.getValue();
         if (!search.keyPressed(event)) return search.isFocused() && search.isVisible() && !event.isEscape();
@@ -371,21 +385,12 @@ final class ModelSelectionView {
         cards.close();
         matches = List.of();
         catalog = null;
+        if (suggestions != null) suggestions.detachCatalog();
         page = null;
     }
 
     void renderControls(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float partialTick, boolean switching) {
         boolean rounded = WhiteRoundedUi.active();
-        if (rounded && allModelsButton != null && authButtonReady()) {
-            int trackL = Math.min(allModelsButton.getX(), Math.min(starModelsButton.getX(), authorizationButton.getX())) - 2;
-            int trackT = Math.min(allModelsButton.getY(), Math.min(starModelsButton.getY(), authorizationButton.getY())) - 2;
-            int trackR = Math.max(allModelsButton.getRight(), Math.max(starModelsButton.getRight(), authorizationButton.getRight())) + 2;
-            int trackB = Math.max(allModelsButton.getBottom(), Math.max(starModelsButton.getBottom(), authorizationButton.getBottom())) + 2;
-            com.elfmcys.yesstevemodel.gpu.RoundedRect.pill(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT,
-                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.SURFACE_CONTAINER), 0.75F));
-            com.elfmcys.yesstevemodel.gpu.RoundedRect.pillOutline(guiGraphics, trackL, trackT, trackR - trackL, trackB - trackT, 1.0F,
-                    WhiteRoundedUi.withAlpha(WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE), 0.6F));
-        }
         int separatorX = uiX("separator"), separatorY = uiY("separator");
         guiGraphics.fill(separatorX, separatorY, separatorX + uiWidth("separator"), separatorY + uiHeight("separator"), rounded ? WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE) : style.color("text"));
         search.extractRenderState(guiGraphics);
@@ -414,35 +419,38 @@ final class ModelSelectionView {
         }
     }
 
-    private boolean authButtonReady() {
-        return starModelsButton != null && authorizationButton != null;
-    }
-
     private List<BreadcrumbSegment> buildBreadcrumb() {
-        List<BreadcrumbSegment> segments = new ArrayList<>();
-        if (category != Category.ALL || StringUtils.isBlank(currentPath)) {
-            return segments;
-        }
+        if (!canNavigateUp()) return List.of();
+        String[] parts = StringUtils.split(currentPath, '/');
+        if (parts.length == 0) return List.of();
         int x = uiX("breadcrumb");
         int y = uiY("breadcrumb");
-        segments.add(new BreadcrumbSegment("📂", "", x, y, this.font.width("📂")));
-        x += this.font.width("📂 ");
+        int right = x + uiWidth("breadcrumb");
+        int separator = font.width(" / ");
+        int required = (parts.length - 1) * separator;
+        for (String part : parts) required += font.width(part);
+        String root = parts.length > 1 && required + font.width("📂 ") > right - x ? "📂 …" : "📂";
+        List<BreadcrumbSegment> segments = new ArrayList<>();
+        segments.add(new BreadcrumbSegment(root, "", x, y, font.width(root)));
+        x += font.width(root) + font.width(" ");
         StringBuilder path = new StringBuilder();
-        for (String part : currentPath.split("/")) {
-            if (part.isEmpty()) {
-                continue;
-            }
-            path.append(part).append("/");
-            int width = this.font.width(part);
-            segments.add(new BreadcrumbSegment(part, path.toString(), x, y, width));
-            x += width;
-            x += this.font.width(" / ");
+        int first = 0;
+        while (first < parts.length - 1 && required > right - x) {
+            required -= font.width(parts[first]) + separator;
+            path.append(parts[first++]).append('/');
+        }
+        for (int i = first; i < parts.length; i++) {
+            path.append(parts[i]).append('/');
+            String label = WhiteRoundedUi.fitText(font, parts[i], right - x);
+            int width = font.width(label);
+            segments.add(new BreadcrumbSegment(label, path.toString(), x, y, width));
+            x += width + separator;
         }
         return segments;
     }
 
     private void renderBreadcrumb(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        List<BreadcrumbSegment> segments = buildBreadcrumb();
+        List<BreadcrumbSegment> segments = breadcrumb;
         if (segments.isEmpty()) return;
         boolean rounded = WhiteRoundedUi.active();
         if (rounded) {
@@ -462,7 +470,7 @@ final class ModelSelectionView {
                 guiGraphics.text(this.font, segment.label, segment.x, segment.y, color, false);
                 if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {
-                guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 0x00FFFFA0 : 0x00F3EFE0);
+                guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 0xFFFFFFA0 : 0xFFF3EFE0);
                 if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, 0xFFFFFF60);
             }
             if (i > 0 && i < segments.size() - 1) {
@@ -472,7 +480,7 @@ final class ModelSelectionView {
     }
 
     private boolean breadcrumbClicked(double mouseX, double mouseY) {
-        for (BreadcrumbSegment segment : buildBreadcrumb()) {
+        for (BreadcrumbSegment segment : breadcrumb) {
             if (segment.isClickable(currentPath) && segment.contains(mouseX, mouseY)) {
                 playClick();
                 currentPath = segment.targetPath;
@@ -541,11 +549,11 @@ final class ModelSelectionView {
         }
 
         private boolean isClickable(String currentPath) {
-            return !this.targetPath.isEmpty() && !this.targetPath.equals(currentPath);
+            return !this.targetPath.equals(currentPath);
         }
 
         private boolean contains(double mouseX, double mouseY) {
-            return mouseX >= this.x && mouseX <= this.x + this.width && mouseY >= this.y && mouseY <= this.y + 9;
+            return mouseX >= this.x && mouseX < this.x + this.width && mouseY >= this.y && mouseY < this.y + 9;
         }
     }
 }

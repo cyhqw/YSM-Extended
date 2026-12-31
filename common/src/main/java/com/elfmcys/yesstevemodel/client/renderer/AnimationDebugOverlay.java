@@ -68,9 +68,9 @@ public class AnimationDebugOverlay {
         if (entity instanceof Player) {
             capability = PlayerCapability.get(entity);
         } else if (entity instanceof Projectile) {
-            capability = ProjectileCapability.get(entity);
+            capability = ProjectileCapability.find(entity);
         } else {
-            capability = VehicleCapability.get(entity);
+            capability = VehicleCapability.find(entity);
         }
         if (capability.isPresent()) {
             setActiveModel(capability.get());

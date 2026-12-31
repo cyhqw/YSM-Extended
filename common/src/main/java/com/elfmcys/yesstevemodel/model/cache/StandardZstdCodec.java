@@ -2,6 +2,8 @@ package com.elfmcys.yesstevemodel.model.cache;
 
 import com.elfmcys.yesstevemodel.zstd.ZstdUtil;
 
+import java.nio.ByteBuffer;
+
 /** Internal cache frames use standard Zstd, independently of the legacy YSM wire codec. */
 public final class StandardZstdCodec {
     private StandardZstdCodec() {}
@@ -13,6 +15,10 @@ public final class StandardZstdCodec {
     public static byte[] compress(byte[] input, int offset, int length) {
         java.util.Objects.checkFromIndexSize(offset, length, input.length);
         return ZstdUtil.compressStandard(input, offset, length, 3);
+    }
+
+    static ByteBuffer compressFrame(byte[] input, int offset, int length) {
+        return ZstdUtil.compressStandardFrame(input, offset, length, 3);
     }
 
     public static ModelPayload decompress(byte[] input, int offset, int length, long expectedRawLength) {

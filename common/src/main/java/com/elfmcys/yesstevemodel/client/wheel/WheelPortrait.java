@@ -65,13 +65,12 @@ final class WheelPortrait {
             var bone = bones.get(index);
             inHead[index] = headName.equals(bone.name) || parents[index] >= 0 && inHead[parents[index]];
             if (!inHead[index]) continue;
-            for (var cube : bone.cubes) for (var quad : cube.quads) {
-                for (int vertex = 0; vertex < quad.positions.length; vertex += 3) {
-                    double height = quad.positions[vertex + 1], side = Math.abs(quad.positions[vertex]);
-                    if (height >= neck * .55 && height <= neck * 2.5 && side <= neck * 1.5) {
-                        top = Math.max(top, height);
-                        halfWidth = Math.max(halfWidth, side);
-                    }
+            var geometry = bone.geometry;
+            for (int vertex = 0; vertex < geometry.positionFloats(); vertex += 3) {
+                double height = geometry.position(vertex + 1), side = Math.abs(geometry.position(vertex));
+                if (height >= neck * .55 && height <= neck * 2.5 && side <= neck * 1.5) {
+                    top = Math.max(top, height);
+                    halfWidth = Math.max(halfWidth, side);
                 }
             }
         }

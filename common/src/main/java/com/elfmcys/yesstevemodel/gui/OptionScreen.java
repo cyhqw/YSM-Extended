@@ -175,10 +175,21 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     protected void useDoneButton() {
+        hideEditButtons();
+        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
+    }
+
+    protected void hideFooterButtons() {
+        hideEditButtons();
+        removeWidget(saveBtn);
+    }
+
+    private void hideEditButtons() {
         removeWidget(applyBtn);
         removeWidget(undoBtn);
         removeWidget(cancelBtn);
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
+        applyBtn.setVisible(false);
+        undoBtn.setVisible(false);
     }
 
     protected void layoutAreas(boolean tabs) {
@@ -464,8 +475,8 @@ public abstract class OptionScreen extends ModelMenuScreen {
     }
 
     protected void updateFooterButtons() {
-        applyBtn.active = anyDirty();
-        undoBtn.active = activeGroup != null && activeGroup.isDirty();
+        if (applyBtn.isVisible()) applyBtn.active = anyDirty();
+        if (undoBtn.isVisible()) undoBtn.active = activeGroup != null && activeGroup.isDirty();
     }
 
     private int rowThumbHeight() {

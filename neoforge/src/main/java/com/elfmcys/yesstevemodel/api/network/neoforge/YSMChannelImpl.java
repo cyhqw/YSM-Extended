@@ -9,11 +9,13 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.common.ClientboundCustomPayloadPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import com.elfmcys.yesstevemodel.api.network.*;
+import com.elfmcys.yesstevemodel.api.network.PayloadTransport.Broadcast;
 import java.util.List;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -50,11 +52,15 @@ public final class YSMChannelImpl {
     }
 
     public static void sendToClientPlayer(Object packet, ServerPlayer player) {
+        send(new Broadcast(packet), player);
+    }
+
+    private static void send(Broadcast message, ServerPlayer player) {
         if (player.connection == null) return;
         Connection connection = ((ServerCommonPacketListenerImplAccessor) player.connection).ysm$getConnection();
         if (!connection.isConnected() || NetworkHandler.isConnectionDisabled(connection)) return;
         boolean handshaken = NetworkHandler.isPlayerConnected(player);
-        if (!handshaken && !(packet instanceof S2CVersionCheckPacket)) return;
+        if (!handshaken && !(message.packet() instanceof S2CVersionCheckPacket)) return;
         try {
             if (!NetworkRegistry.hasChannel(connection, ConnectionProtocol.PLAY, YSMPayload.TYPE.id())) {
                 if (!handshaken) return;
@@ -64,7 +70,9 @@ public final class YSMChannelImpl {
                         >= maxAdhocChannelLimit()) return;
                 NetworkRegistry.onMinecraftRegister(connection, Set.of(YSMPayload.TYPE.id()));
             }
-            for (Packet<?> payload : NetworkHandler.toClientboundPackets(packet, player.getUUID())) player.connection.send(payload);
+            for (YSMPayload payload : message.payloads(player.getUUID())) {
+                player.connection.send(new ClientboundCustomPayloadPacket(payload));
+            }
         } catch (RuntimeException error) {
             NetworkHandler.disableConnection(connection);
             YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().name(), error);
@@ -79,18 +87,24 @@ public final class YSMChannelImpl {
 
     public static void sendToAll(Object packet) {
         var server = ServerLifecycleHooks.getCurrentServer();
-        if (server != null) server.getPlayerList().getPlayers().forEach(player -> sendToClientPlayer(packet, player));
+        Broadcast message = new Broadcast(packet);
+        if (server != null) server.getPlayerList().getPlayers().forEach(player -> send(message, player));
     }
 
     public static void sendToTrackingEntity(Object packet, Entity entity) {
+        sendTracking(new Broadcast(packet), entity);
+    }
+
+    private static void sendTracking(Broadcast message, Entity entity) {
         if (entity.level() instanceof ServerLevel level) {
-            level.getChunkSource().chunkMap.getPlayersWatching(entity).forEach(player -> sendToClientPlayer(packet, player));
+            level.getChunkSource().chunkMap.getPlayersWatching(entity).forEach(player -> send(message, player));
         }
     }
 
     public static void sendToTrackingEntityAndSelf(Object packet, Player player) {
-        sendToTrackingEntity(packet, player);
-        if (player instanceof ServerPlayer serverPlayer) sendToClientPlayer(packet, serverPlayer);
+        Broadcast message = new Broadcast(packet);
+        sendTracking(message, player);
+        if (player instanceof ServerPlayer serverPlayer) send(message, serverPlayer);
     }
 
     public static <T> void register(int id, Class<T> type, BiConsumer<T, FriendlyByteBuf> encoder,

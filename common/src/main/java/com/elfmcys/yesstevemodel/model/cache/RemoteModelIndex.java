@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -23,6 +24,7 @@ public final class RemoteModelIndex {
     private static final int VERSION = 1;
     private final Path file;
     private final Catalog catalog;
+    private boolean dirty;
 
     public static final class Entry {
         public String object;
@@ -50,7 +52,8 @@ public final class RemoteModelIndex {
             if (Files.size(file) <= 16L * 1024 * 1024)
                 loaded = ModelCatalogStore.readCatalog(file, VERSION, Catalog.class);
         } catch (Exception ignored) { }
-        catalog = loaded != null && loaded.version == VERSION && loaded.models != null ? loaded : new Catalog();
+        dirty = loaded == null || loaded.version != VERSION || loaded.models == null;
+        catalog = dirty ? new Catalog() : loaded;
     }
 
     /** Import only the server being joined. Local models may still reference the same immutable objects. */
@@ -72,10 +75,16 @@ public final class RemoteModelIndex {
                     try {
                         Files.createLink(target, source);
                     } catch (IOException | UnsupportedOperationException unsupported) {
-                        if (Files.notExists(target)) ModelCacheStore.writeAtomic(target, ModelCacheStore.readBounded(source));
+                        if (Files.notExists(target)) {
+                            try (var input = ModelCacheStore.readInput(source)) {
+                                ModelCacheStore.writeAtomic(target, input.data());
+                            }
+                        }
                     }
                 }
-                if (Files.isRegularFile(target)) shared.catalog.models.putIfAbsent(model.getKey(), entry);
+                if (Files.isRegularFile(target) && shared.catalog.models.putIfAbsent(model.getKey(), entry) == null) {
+                    shared.dirty = true;
+                }
             }
             shared.save();
             Files.move(oldIndex, oldIndex.resolveSibling("index.json.migrated"));
@@ -86,8 +95,16 @@ public final class RemoteModelIndex {
     }
 
     public Entry get(UUID hash, int format) { return catalog.models.get(hash + ":" + format); }
-    public void put(UUID hash, int format, Entry entry) { catalog.models.put(hash + ":" + format, entry); }
-    public void remove(UUID hash, int format) { catalog.models.remove(hash + ":" + format); }
+    public void put(UUID hash, int format, Entry entry) {
+        String key = hash + ":" + format;
+        Entry previous = catalog.models.get(key);
+        if (previous != null && previous.format == entry.format && Objects.equals(previous.object, entry.object)
+                && Objects.equals(previous.modelIds, entry.modelIds)
+                && (previous.metadata == entry.metadata || GSON.toJsonTree(previous.metadata).equals(GSON.toJsonTree(entry.metadata)))) return;
+        catalog.models.put(key, entry);
+        dirty = true;
+    }
+    public void remove(UUID hash, int format) { dirty |= catalog.models.remove(hash + ":" + format) != null; }
     public void retain(Map<UUID, Integer> currentModels) {
         retain(currentModels, Set.of());
     }
@@ -99,23 +116,31 @@ public final class RemoteModelIndex {
         Set<String> remembered = new LinkedHashSet<>(ids);
         // The integrated server hides disabled aliases; their cache association must survive later catalogs.
         if (entry != null && entry.modelIds != null)
-            for (String id : entry.modelIds) if (disabledIds.contains(id)) remembered.add(id);
+            for (String id : entry.modelIds) if (id != null && disabledIds.contains(id)) remembered.add(id);
         List<String> result = List.copyOf(remembered);
-        if (entry != null) entry.modelIds = result;
+        if (entry != null && !result.equals(entry.modelIds)) {
+            entry.modelIds = result;
+            dirty = true;
+        }
         return result;
     }
     public void retain(Map<UUID, Integer> currentModels, Set<String> disabledIds) {
         Set<String> keys = currentModels.entrySet().stream()
                 .map(entry -> entry.getKey() + ":" + entry.getValue()).collect(Collectors.toSet());
-        catalog.models.entrySet().removeIf(entry -> {
+        dirty |= catalog.models.entrySet().removeIf(entry -> {
+            if (entry.getValue() == null) return true;
             if (keys.contains(entry.getKey())) return false;
             List<String> ids = entry.getValue().modelIds;
             // Older indexes cannot identify a now-hidden model. Preserve them while IDs are disabled.
             if (ids == null || ids.isEmpty()) return disabledIds.isEmpty();
-            return ids.stream().noneMatch(disabledIds::contains);
+            return ids.stream().filter(Objects::nonNull).noneMatch(disabledIds::contains);
         });
     }
-    public void save() throws IOException { ModelCacheStore.writeAtomic(file, GSON.toJson(catalog).getBytes(StandardCharsets.UTF_8)); }
+    public void save() throws IOException {
+        if (!dirty) return;
+        ModelCacheStore.writeAtomic(file, GSON.toJson(catalog).getBytes(StandardCharsets.UTF_8));
+        dirty = false;
+    }
 
     static Set<String> referencedObjects(Path root) throws IOException {
         Set<String> objects = new HashSet<>();

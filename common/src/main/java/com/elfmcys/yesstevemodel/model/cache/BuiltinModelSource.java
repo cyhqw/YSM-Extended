@@ -77,6 +77,7 @@ public final class BuiltinModelSource {
     public boolean allows(Path path) {
         Path absolute = path.toAbsolutePath().normalize();
         if (!absolute.getFileSystem().equals(root.getFileSystem()) || !absolute.startsWith(root)) return false;
+        if (rules.isEmpty()) return true;
         Path relative = root.relativize(Files.isRegularFile(absolute) ? absolute.getParent() : absolute);
         if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("default")) return true;
         String modelPath = PREFIX + portable(relative.subpath(0, 2)) + '/';
@@ -130,8 +131,7 @@ public final class BuiltinModelSource {
         int previousSize = lines.size();
         lines.removeIf(line -> removals.contains(line.trim()));
         int removed = previousSize - lines.size();
-        if (removed > 0) Files.writeString(blacklist, String.join(newline, lines), StandardCharsets.UTF_8,
-                StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+        if (removed > 0) ModelCacheStore.writeAtomic(blacklist, String.join(newline, lines).getBytes(StandardCharsets.UTF_8));
         return removed;
     }
 

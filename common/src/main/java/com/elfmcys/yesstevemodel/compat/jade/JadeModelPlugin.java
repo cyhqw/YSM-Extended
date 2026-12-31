@@ -30,7 +30,7 @@ public final class JadeModelPlugin implements IWailaPlugin {
             if (entity instanceof Player player) {
                 PlayerCapability.get(player).filter(PlayerCapability::isModelActive).ifPresent(model -> append(tooltip, model));
             } else {
-                VehicleCapability.get(entity).filter(VehicleCapability::isModelInitialized)
+                VehicleCapability.find(entity).filter(VehicleCapability::isModelInitialized)
                         .filter(VehicleCapability::isModelReady).ifPresent(model -> append(tooltip, model));
             }
         }

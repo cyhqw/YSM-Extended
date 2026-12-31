@@ -173,9 +173,9 @@ public class YSMBinarySerializer {
                 for (RawYsmModel.RawFace face : cube.faces) {
                     writeVector3D(buf, face.normal);
                     for (int v = 0; v < 4; v++) {
-                        writeVector3D(buf, face.positions[v]);
-                        buf.writeFloat(face.u[v]);
-                        buf.writeFloat(face.v[v]);
+                        writeVector3D(buf, face.positions, v * 3);
+                        buf.writeFloat(face.uvs[v * 2]);
+                        buf.writeFloat(face.uvs[v * 2 + 1]);
                     }
                 }
                 writeFlag(buf, standalone, cube.unkInt1);
@@ -439,9 +439,13 @@ public class YSMBinarySerializer {
     }
 
     private static void writeVector3D(YSMByteBuf buf, float[] vec) {
-        buf.writeFloat(vec[0]);
-        buf.writeFloat(vec[1]);
-        buf.writeFloat(vec[2]);
+        writeVector3D(buf, vec, 0);
+    }
+
+    private static void writeVector3D(YSMByteBuf buf, float[] vec, int offset) {
+        buf.writeFloat(vec[offset]);
+        buf.writeFloat(vec[offset + 1]);
+        buf.writeFloat(vec[offset + 2]);
     }
 
     private static void writeYsmJson(YSMByteBuf buf, RawYsmModel model, int format, Output output) {

@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.entity.IPreviewAnimatable;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.entity.PreviewEntityIds;
+import com.elfmcys.yesstevemodel.client.gui.GalleryThumbnails;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewOptions;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewSceneRenderState;
@@ -24,6 +25,7 @@ import com.elfmcys.yesstevemodel.util.AnimatableCacheUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
@@ -51,6 +53,7 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 public final class ModelPreviewRenderer {
@@ -91,7 +94,7 @@ public final class ModelPreviewRenderer {
     public static void renderVehicleModel(Entity entity, PoseStack poseStack, float partialTick) {
         Entity vehicle = entity.getVehicle();
         if (vehicle != null) {
-            VehicleCapability.get(vehicle).ifPresent(cap -> {
+            VehicleCapability.forRendering(vehicle).ifPresent(cap -> {
                 int index;
                 AnimatedGeoModel model;
                 List<IBone> list;
@@ -158,8 +161,29 @@ public final class ModelPreviewRenderer {
             GuiGraphicsExtractor graphics, float x, float y, float scale, float partialTick,
             T animatable, GeoReplacedEntityRenderer<E, T> renderer,
             boolean disablePreviewRotation, boolean hideEquipment) {
-        withModes(true, false, false, () -> {
-            if (!preparePreview(animatable)) return null;
+        renderGridPreview(graphics, x, y + (disablePreviewRotation ? 5.5f : 0), scale, partialTick,
+                animatable, renderer, disablePreviewRotation, hideEquipment, null, null);
+    }
+
+    /** Keep the target at the card's full size. The moving gallery divider only clips the final blit. */
+    public static boolean renderCardPreview(GuiGraphicsExtractor graphics, int x, int y, int width, int height,
+                                            float partialTick, PlayerPreviewEntity preview, boolean disableRotation,
+                                            @Nullable GalleryThumbnails thumbnails) {
+        if (width <= 0 || height <= 0) return false;
+        ScreenRectangle target = new ScreenRectangle(x, y, width, height);
+        float scale = 30.0f * Math.min(1.0f, Math.min(width / 50.0f, height / 68.0f));
+        float anchorY = y + height - (disableRotation ? 0.5f : 5.0f) * scale / 30.0f;
+        return renderGridPreview(graphics, x + width / 2.0f, anchorY, scale, partialTick,
+                preview, RendererManager.getPlayerRenderer(), disableRotation, true, target,
+                thumbnails == null ? null : thumbnails.previewTarget(preview.getModelId()));
+    }
+
+    private static <E extends LivingEntity, T extends LivingAnimatable<E>> boolean renderGridPreview(
+            GuiGraphicsExtractor graphics, float x, float y, float scale, float partialTick,
+            T animatable, GeoReplacedEntityRenderer<E, T> renderer, boolean disablePreviewRotation,
+            boolean hideEquipment, @Nullable ScreenRectangle target, @Nullable Consumer<GpuTexture> capture) {
+        return withModes(true, false, false, () -> {
+            if (!preparePreview(animatable)) return false;
             E entity = animatable.getEntity();
             float previewYaw = disablePreviewRotation ? 180 : 200;
             float headYaw = previewYaw;
@@ -172,10 +196,13 @@ public final class ModelPreviewRenderer {
                     hideEquipment, LightCoordsUtil.FULL_BRIGHT, previewYaw);
             YsmLivingRenderState state = renderer.createRenderState();
             renderer.extractAnimatable(animatable, state, partialTick, null, options);
-            enqueueScene(graphics, List.of(new EntityEntry(state, transform)), x,
-                    y + (disablePreviewRotation ? 5.5f : 0), scale,
-                    Axis.XP.rotationDegrees(disablePreviewRotation ? 0 : -10));
-            return null;
+            // Extraction ticks the preview and may complete an asynchronous texture switch.
+            if (state.layers.isEmpty() && (state.mesh == null || state.mesh.isEmpty())) {
+                return animatable.isModelReady();
+            }
+            enqueueScene(graphics, List.of(new EntityEntry(state, transform)), x, y, scale,
+                    Axis.XP.rotationDegrees(disablePreviewRotation ? 0 : -10), target, capture);
+            return true;
         });
     }
 
@@ -323,15 +350,22 @@ public final class ModelPreviewRenderer {
 
     private static void enqueueScene(GuiGraphicsExtractor graphics, List<? extends Entry> entries,
                                      float anchorX, float anchorY, float scale, Quaternionf camera) {
+        enqueueScene(graphics, entries, anchorX, anchorY, scale, camera, null, null);
+    }
+
+    private static void enqueueScene(GuiGraphicsExtractor graphics, List<? extends Entry> entries,
+                                     float anchorX, float anchorY, float scale, Quaternionf camera,
+                                     @Nullable ScreenRectangle target, @Nullable Consumer<GpuTexture> capture) {
         var parameters = graphics.textRenderer().defaultParameters();
         if (!(scale > 0) || parameters.opacity() <= 0 || parameters.pose().determinant() == 0) return;
         ScreenRectangle visible = new ScreenRectangle(0, 0, graphics.guiWidth(), graphics.guiHeight());
         if (parameters.scissor() != null) visible = visible.intersection(parameters.scissor());
         if (visible == null || visible.right() <= visible.left() || visible.bottom() <= visible.top()) return;
-        ScreenRectangle local = visible.transformMaxBounds(new Matrix3x2f(parameters.pose()).invert());
+        ScreenRectangle local = target == null ? visible.transformMaxBounds(new Matrix3x2f(parameters.pose()).invert()) : target;
         PreviewSceneRenderState scene = new PreviewSceneRenderState(entries,
                 local.left(), local.top(), local.right(), local.bottom(), scale, anchorX, anchorY,
-                parameters.pose(), parameters.scissor(), camera);
+                parameters.pose(), parameters.scissor(), camera, capture);
+        if (scene.bounds() == null) return;
         ((GuiGraphicsExtractorAccessor) graphics).ysm$getGuiRenderState().addPicturesInPictureState(scene);
     }
 }

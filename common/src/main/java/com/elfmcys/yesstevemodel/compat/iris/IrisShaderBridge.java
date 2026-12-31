@@ -18,7 +18,7 @@ final class IrisShaderBridge {
         renderingShadowPass = api.getMethod("isRenderingShadowPass");
     }
 
-    boolean isShaderPackInUse() {
+    boolean isShaderPackInUse(boolean fallback) {
         try {
             return Boolean.TRUE.equals(shaderPackInUse.invoke(instance));
         } catch (ReflectiveOperationException | LinkageError exception) {
@@ -26,12 +26,12 @@ final class IrisShaderBridge {
                 reportedPackFailure = true;
                 YesSteveModel.LOGGER.warn("[YSM] Failed to query Iris shader pack state", exception);
             }
-            return false;
+            return fallback;
         }
     }
 
     boolean isRenderingShadowPass() {
-        if (!isShaderPackInUse()) return false;
+        if (!isShaderPackInUse(false)) return false;
         try {
             return Boolean.TRUE.equals(renderingShadowPass.invoke(instance));
         } catch (ReflectiveOperationException | LinkageError exception) {

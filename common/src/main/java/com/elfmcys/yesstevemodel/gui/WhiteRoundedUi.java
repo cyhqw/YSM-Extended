@@ -149,6 +149,16 @@ public final class WhiteRoundedUi {
         return alpha << 24 | color & 0xFFFFFF;
     }
 
+    public static void drawButtonHighlight(GuiGraphicsExtractor g, AbstractWidget button, float opacity) {
+        if (!button.active || opacity <= 0) return;
+        if (active()) {
+            RoundedRect.pill(g, button.getX(), button.getY(), button.getWidth(), button.getHeight(),
+                    withAlpha(MODERN_PRIMARY, 0.26F * opacity));
+        } else {
+            g.fill(button.getX(), button.getY(), button.getRight(), button.getBottom(), withAlpha(0x33FFFFFF, opacity));
+        }
+    }
+
     public static final class SelectionBar {
         private static final float THICKNESS = 2.5F;
         private final UiMotion hover = new UiMotion(0);
@@ -343,10 +353,10 @@ public final class WhiteRoundedUi {
         }
 
         int textW = font.width(label);
-        // The label starts after the mark (2 + 11 + 5); keep a small right inset and never cut the label short.
+        // The label starts after the mark (2 + 11 + 5). Longer labels are fitted when drawn.
         int width = textW + (floatingPill ? 27 : 22);
         if (maxWidth > 0) {
-            width = Math.max(width, maxWidth);
+            width = Math.min(width, maxWidth);
         }
 
         return new IconCheckbox(x, y, width, 18, font, label, initial, floatingPill, onChange);
@@ -494,6 +504,7 @@ public final class WhiteRoundedUi {
             int y = getY();
             int w = getWidth();
             int h = getHeight();
+            if (!floatingPill && isHighlighted()) drawButtonHighlight(g, this, alpha);
             if (!WhiteRoundedUi.active()) {
                 int tint = withAlpha(!active ? 0xFF999999 : isHighlighted() ? 0xFF91C9FF : 0xFFFFFFFF, alpha);
                 (state ? UiIcon.SELECT_ALL : UiIcon.SQUARE).draw(g, x, y, 17, tint);

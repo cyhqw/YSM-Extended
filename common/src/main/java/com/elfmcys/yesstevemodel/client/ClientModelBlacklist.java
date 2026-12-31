@@ -15,45 +15,49 @@ public final class ClientModelBlacklist {
         return GeneralConfig.disabledModels();
     }
 
+    public static Set<String> disabledModelIds() {
+        return GeneralConfig.disabledModelIds();
+    }
+
     public static boolean isDisabled(String id) {
         return GeneralConfig.isModelDisabled(id);
     }
 
     public static int disableModels(Collection<String> ids) {
-        var config = GeneralConfig.DISABLED_MODELS;
-        if (config == null) throw new IllegalStateException("Client model configuration is not loaded");
-        List<? extends String> previous = config.get();
-        Set<String> updated = new LinkedHashSet<>(disabledModels());
-        int previousCount = updated.size();
-        for (String id : ids) if (GeneralConfig.canDisableModel(id)) updated.add(id);
-        int count = updated.size() - previousCount;
-        if (List.copyOf(updated).equals(previous)) return 0;
-        config.set(List.copyOf(updated));
-        try {
-            config.save();
-        } catch (RuntimeException error) {
-            config.set(previous);
-            throw error;
-        }
-        return count;
+        return update(ids, true);
     }
 
     public static int enableModels(Collection<String> ids) {
+        return update(ids, false);
+    }
+
+    private static synchronized int update(Collection<String> ids, boolean disable) {
         var config = GeneralConfig.DISABLED_MODELS;
         if (config == null) throw new IllegalStateException("Client model configuration is not loaded");
         List<? extends String> previous = config.get();
-        Set<String> updated = new LinkedHashSet<>(disabledModels());
+        // A reload may have replaced the spec before its snapshot callback runs.
+        Set<String> updated = new LinkedHashSet<>();
+        for (String id : previous) if (GeneralConfig.canDisableModel(id)) updated.add(id);
         int previousCount = updated.size();
-        updated.removeAll(ids);
-        int count = previousCount - updated.size();
-        if (List.copyOf(updated).equals(previous)) return 0;
-        config.set(List.copyOf(updated));
+        if (disable) {
+            for (String id : ids) if (GeneralConfig.canDisableModel(id)) updated.add(id);
+        } else {
+            ids.forEach(updated::remove);
+        }
+        List<String> next = List.copyOf(updated);
+        if (next.equals(previous)) {
+            GeneralConfig.refreshDisabledModels();
+            return 0;
+        }
+        config.set(next);
         try {
             config.save();
         } catch (RuntimeException error) {
             config.set(previous);
             throw error;
+        } finally {
+            GeneralConfig.refreshDisabledModels();
         }
-        return count;
+        return Math.abs(previousCount - updated.size());
     }
 }

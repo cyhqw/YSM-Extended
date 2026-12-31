@@ -75,10 +75,9 @@ public class RawYsmModel {
     }
 
     public static class RawFace {
-        public float[] normal = new float[3];
-        public float[][] positions = new float[4][3]; //4 個頂點的 xyz 座標
-        public float[] u = new float[4];
-        public float[] v = new float[4];
+        public final float[] normal = new float[3];
+        public final float[] positions = new float[4 * 3]; // xyz in winding order
+        public final float[] uvs = new float[4 * 2];
     }
 
     public static class RawAnimationFile {

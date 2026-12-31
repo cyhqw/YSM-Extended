@@ -30,7 +30,7 @@ public final class ServerTrackingHooks {
             return;
         }
         if (target instanceof Projectile projectile) {
-            ProjectileModelCapability.get(projectile).ifPresent(cap -> {
+            ProjectileModelCapability.find(projectile).ifPresent(cap -> {
                 if (cap.isInitialized()) {
                     NetworkHandler.sendToClientPlayer(
                             new S2CSyncProjectileModelPacket(projectile.getId(), cap),
@@ -40,7 +40,7 @@ public final class ServerTrackingHooks {
             });
             return;
         }
-        VehicleModelCapability.get(target).ifPresent(cap -> {
+        VehicleModelCapability.find(target).ifPresent(cap -> {
             if (cap.isInitialized()) {
                 NetworkHandler.sendToClientPlayer(
                         new S2CSyncVehicleModelPacket(target.getId(), cap),

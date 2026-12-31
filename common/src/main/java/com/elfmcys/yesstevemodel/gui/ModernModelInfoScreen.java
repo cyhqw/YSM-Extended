@@ -213,7 +213,7 @@ public class ModernModelInfoScreen extends OptionScreen {
     @Override
     protected void init() {
         super.init();
-        useDoneButton();
+        hideFooterButtons();
 
         if (hasShowcase()) {
             showcaseLeft = panelLeft;
@@ -234,6 +234,11 @@ public class ModernModelInfoScreen extends OptionScreen {
             showcaseTop = showcaseBottom = stageTop = stageBottom = specsTop = 0;
             showSpecs = false;
         }
+    }
+
+    @Override
+    protected int defaultBodyBottom() {
+        return panelBottom;
     }
 
     @Override
@@ -265,16 +270,6 @@ public class ModernModelInfoScreen extends OptionScreen {
         int stageW = stageRight - stageLeft;
         int stageH = stageBottom - stageTop;
         theme.drawPreviewCard(g, stageLeft, stageTop, stageW, stageH);
-        float baseScale = Math.min(stageH * 0.39f, stageW * 0.44f);
-        float modelCenterY = stageTop + stageH * 0.56f;
-        int groundY = Math.min(stageBottom - 8, Math.round(modelCenterY + baseScale * 0.84f));
-        int groundW = Math.clamp(stageW * 46 / 100, 36, 92);
-        int groundX = stageLeft + (stageW - groundW) / 2;
-        int groundColor = theme.isRounded() ? WhiteRoundedUi.withAlpha(theme.softEdge(), 0.48f) : theme.softEdge();
-        g.fill(groundX, groundY, groundX + groundW, groundY + 1, groundColor);
-        int midX = stageLeft + stageW / 2;
-        g.fill(midX - 6, groundY + 2, midX + 6, groundY + 3, WhiteRoundedUi.withAlpha(groundColor, 0.55f));
-
         renderModelStage(g);
 
         if (showSpecs) {
@@ -292,9 +287,9 @@ public class ModernModelInfoScreen extends OptionScreen {
         }
         g.enableScissor(stageLeft, stageTop, stageRight, stageBottom);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
-            if (!cap.getModelId().equals(previewEntity.getModelId())
-                    || !cap.getCurrentTextureName().equals(previewEntity.getCurrentTextureName())) {
-                previewEntity.initModelWithTexture(cap.getModelId(), cap.getCurrentTextureName());
+            String texture = cap.getSelectedTextureName();
+            if (!cap.getModelId().equals(previewEntity.getModelId()) || !texture.equals(previewEntity.getSelectedTextureName())) {
+                previewEntity.initModelWithTexture(cap.getModelId(), texture);
             }
             int stageW = stageRight - stageLeft;
             int stageH = stageBottom - stageTop;

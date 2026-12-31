@@ -26,6 +26,7 @@ public abstract class GuiRendererPreviewMixin implements GuiRendererPreviewAcces
 
     @Inject(method = "preparePictureInPicture", at = @At("HEAD"))
     private void ysm$beginPreviewFrame(CallbackInfo ci) {
+        GalleryThumbnails.invalidatePreviewTargets();
         ysm$previewSlots.beginFrame();
     }
 
@@ -33,7 +34,8 @@ public abstract class GuiRendererPreviewMixin implements GuiRendererPreviewAcces
     @Unique
     public boolean ysm$preparePreview(PictureInPictureRenderState state, int guiScale) {
         if (state instanceof PreviewSceneRenderState scene) {
-            ysm$previewSlots.acquire().prepare(scene, renderState, featureRenderDispatcher, guiScale);
+            var renderer = ysm$previewSlots.acquire((scene.x1() - scene.x0()) * guiScale, (scene.y1() - scene.y0()) * guiScale);
+            renderer.prepare(scene, renderState, featureRenderDispatcher, guiScale);
             return true;
         }
         return false;
@@ -48,6 +50,7 @@ public abstract class GuiRendererPreviewMixin implements GuiRendererPreviewAcces
 
     @Inject(method = "close", at = @At("HEAD"))
     private void ysm$closePreviews(CallbackInfo ci) {
+        GalleryThumbnails.invalidatePreviewTargets();
         ysm$previewSlots.close();
     }
 }
