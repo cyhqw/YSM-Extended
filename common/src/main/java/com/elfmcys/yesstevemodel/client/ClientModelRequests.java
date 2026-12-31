@@ -239,6 +239,14 @@ final class ClientModelRequests {
         if (discarded != null && !discarded.preparesResidentModel()) residency.release(discarded.assembly());
     }
 
+    void disable(String id) {
+        cancel(id);
+        // A failed remote cache may already have been invalidated. Rediscover its source on restore.
+        String failedRevision = failures.remove(id);
+        Source source = sources.get(id);
+        if (source != null && source.revision().equals(failedRevision)) sources.remove(id, source);
+    }
+
     void reset(@Nullable ModelAssembly persistentDefault) {
         generation.incrementAndGet();
         requests.values().forEach(Request::cancelWork);

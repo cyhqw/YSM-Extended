@@ -34,23 +34,23 @@ public class ModIconButton extends FlatColorButton {
                 favoritesChanged.run();
             }));
         });
+        setBorderless();
         setTooltipText("gui.yes_steve_model.model.star");
     }
 
     @Override
     public void extractContents(GuiGraphicsExtractor guiGraphics) {
         super.extractContents(guiGraphics);
-        int iconOffsetX = (width - 16) / 2;
-        int iconOffsetY = (height - 16) / 2;
+        int size = Math.min(16, Math.min(width, height));
         LocalPlayer localPlayer = Minecraft.getInstance().player;
         if (localPlayer == null) return;
         PlayerCapability.get(localPlayer).ifPresent(model -> StarModelsCapability.get(localPlayer).ifPresent(favorites -> {
-            int drawX = getX() + iconOffsetX;
-            int drawY = getY() + iconOffsetY;
+            int drawX = getX() + (width - size) / 2;
+            int drawY = getY() + (height - size) / 2;
             if (favorites.containsModel(model.getModelId())) {
-                UiIcon.STAR_FILLED.draw(guiGraphics, drawX, drawY, 16, WhiteRoundedUi.ACCENT_YELLOW);
+                UiIcon.STAR_FILLED.draw(guiGraphics, drawX, drawY, size, WhiteRoundedUi.ACCENT_YELLOW);
             } else {
-                UiIcon.STAR.draw(guiGraphics, drawX, drawY, 16, iconTint());
+                UiIcon.STAR.draw(guiGraphics, drawX, drawY, size, iconTint());
             }
         }));
     }

@@ -16,6 +16,7 @@ public final class ModelDisableModeButton extends IconButton {
 
     public ModelDisableModeButton(int x, int y, int width, int height, OnPress action, boolean selected, GalleryStyle style) {
         super(x, y, width, height, UiIcon.BAN, action);
+        setIconOnly();
         setSelected(selected);
         setTooltipText("gui.yes_steve_model.config.model_blacklist");
     }

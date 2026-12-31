@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.client.wheel;
 
-import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelSettings;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
@@ -42,7 +41,7 @@ final class ClassicActionConfigPanel {
     private final List<Row> rows = new ArrayList<>();
     private final List<Binding> bindings = new ArrayList<>();
     private final Map<String, Double> pendingValues = new LinkedHashMap<>();
-    private final Button back, up, down;
+    private final Button back;
     private final ConfigPopupLayout.Motion motion = new ConfigPopupLayout.Motion(System.nanoTime());
     private ConfigPopupLayout layout;
     private WheelLabel titleLabel;
@@ -54,10 +53,7 @@ final class ClassicActionConfigPanel {
     ClassicActionConfigPanel(WheelScreen owner, String group, int slot) {
         this.owner = owner; this.group = group; sourceSlot = slot;
         title = owner.panelTitle(group, slot);
-        back = button(WheelScreen.text("back"), this::close);
-        up = ExpressionWheelSkin.button(0, 0, 18, WheelScreen.text("scroll_up"), () -> scroll(-1), false, UiIcon.UP);
-        down = ExpressionWheelSkin.button(0, 0, 18, WheelScreen.text("scroll_down"), () -> scroll(1), false, UiIcon.DOWN);
-        up.setTooltip(Tooltip.create(WheelScreen.text("scroll_up"))); down.setTooltip(Tooltip.create(WheelScreen.text("scroll_down")));
+        back = ExpressionWheelSkin.button(0, 0, 18, WheelScreen.text("back"), this::close, false);
         var forms = owner.catalog.properties.getExtraAnimationButtons().get(group).getConfigForms();
         for (int index = 0; index < forms.length; index++) {
             var form = forms[index];
@@ -102,9 +98,6 @@ final class ClassicActionConfigPanel {
         }
     }
 
-    private Button button(Component title, Runnable action) {
-        return ExpressionWheelSkin.button(0, 0, 18, title, action, false);
-    }
     private Component localized(String key, String fallback) { return Component.literal(WheelLabel.normalize(ModelMetadataPresenter.getLocalizedModelString(owner.catalog.assembly, key, Objects.requireNonNullElse(fallback, "")))); }
     private void row(AbstractWidget widget, Tooltip tip) { widget.active = false; widget.setTooltip(tip); forms.add(new Form(null, List.of(widget))); }
 
@@ -178,16 +171,12 @@ final class ClassicActionConfigPanel {
         int header = 10 + Math.max(1, titleLabel.lines().size()) * Minecraft.getInstance().font.lineHeight;
         layout = ConfigPopupLayout.fit(owner.width, owner.height, wheel, anchorY, header, rows.size(), scroll);
         scroll = layout.scroll();
-        boolean scrollable = rows.size() > layout.rows();
-        up.setVisible(scrollable);
-        down.setVisible(scrollable);
-        up.active = scroll > 0; down.active = scroll + layout.rows() < rows.size();
         for (int index = scroll; index < end(); index++) {
             var row = rows.get(index);
             for (var widget : row.controls) { widget.setWidth(contentWidth / row.columns); owner.panelWidget(widget); }
         }
-        if (up.isVisible()) { owner.panelWidget(up); owner.panelWidget(down); }
-        back.setWidth(contentWidth - (up.isVisible() ? 40 : 0)); owner.panelWidget(back);
+        back.setWidth(contentWidth);
+        owner.panelWidget(back);
         positionedAt = -1; position(progress());
         if (needsRead) { needsRead = false; readValues(); }
     }
@@ -225,10 +214,7 @@ final class ClassicActionConfigPanel {
                 cellX += widget.getWidth();
             }
         }
-        int footerY = top + height - 20;
-        place(up, left + width - ConfigPopupLayout.INSET - 38, footerY, progress);
-        place(down, left + width - ConfigPopupLayout.INSET - 18, footerY, progress);
-        place(back, left + ConfigPopupLayout.INSET, footerY, progress);
+        place(back, left + ConfigPopupLayout.INSET, top + height - 20, progress);
     }
     private static void place(AbstractWidget widget, int x, int y, float alpha) { widget.setX(x); widget.setY(y); widget.setAlpha(alpha); }
     static int fade(int color, float opacity) { return color & 0xFFFFFF | Math.round((color >>> 24) * opacity) << 24; }
@@ -275,7 +261,7 @@ final class ClassicActionConfigPanel {
         }
         if (rows.isEmpty()) graphics.text(font, WheelScreen.text("no_controls"), left + 10, bodyTop + 6, fade(ExpressionWheelSkin.muted(), progress), false);
         graphics.disableScissor();
-        if (up.isVisible()) {
+        if (rows.size() > layout.rows()) {
             int track = layout.rows() * ConfigPopupLayout.ROW, thumb = Math.max(6, track * layout.rows() / rows.size());
             int thumbY = bodyTop + scroll * (track - thumb) / (rows.size() - layout.rows());
             if (whiteRounded) {
@@ -285,7 +271,6 @@ final class ClassicActionConfigPanel {
                 graphics.fill(right - 5, bodyTop, right - 3, bodyTop + track, fade(ExpressionWheelSkin.cell(), progress));
                 graphics.fill(right - 5, thumbY, right - 3, thumbY + thumb, fade(ExpressionWheelSkin.accent(), progress));
             }
-            up.extractRenderState(graphics); down.extractRenderState(graphics);
         }
         back.extractRenderState(graphics);
     }

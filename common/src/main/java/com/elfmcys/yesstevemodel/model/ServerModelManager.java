@@ -28,6 +28,7 @@ import com.elfmcys.yesstevemodel.resource.YSMServerMapper;
 import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
 import com.elfmcys.yesstevemodel.resource.models.MainModelInfo;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import com.elfmcys.yesstevemodel.util.YSMThreadPool;
 import net.minecraft.network.Connection;
 import com.google.gson.JsonObject;
@@ -223,6 +224,9 @@ public final class ServerModelManager {
             load.loaded.values().forEach(data -> models.put(data.getModelId(), data));
             IntOpenHashSet hashes = new IntOpenHashSet(models.size());
             models.values().forEach(data -> hashes.add(data.getLoadedModelData().getHashId()));
+            Set<String> uncertainIds = new HashSet<>();
+            load.failedKeys.forEach(key -> uncertainIds.add(modelIdFromKey(key)));
+            load.retainDisabledAnimationKeys(hashes, uncertainIds);
             String[] authIds = models.values().stream().filter(ServerModelData::isAuth)
                     .map(ServerModelData::getModelId).toArray(String[]::new);
 
@@ -237,8 +241,6 @@ public final class ServerModelManager {
 
             YesSteveModel.LOGGER.info("[YSM] Loaded {} models in {}ms ({} failed sources, {} incomplete groups)",
                     models.size(), System.currentTimeMillis() - begin, load.failedKeys.size() + load.failedSources.size(), load.incompleteGroups.size());
-            Set<String> uncertainIds = new HashSet<>();
-            load.failedKeys.forEach(key -> uncertainIds.add(modelIdFromKey(key)));
             return new PublishedCatalog(new ModelLoadResult(true, null, models, authIds), Map.copyOf(load.loaded),
                     Map.copyOf(load.packs), hashes, Set.copyOf(uncertainIds), Set.copyOf(load.hiddenIds),
                     load.incompleteGroups.isEmpty(), sourceState,
@@ -366,6 +368,25 @@ public final class ServerModelManager {
                 if (hash != null && !hash.isEmpty()) validCaches.add(ServerModelSynchronizer.cacheName(hash, serverKey));
             }
             if (!incompleteGroups.isEmpty()) previousPacks.forEach(packs::putIfAbsent);
+        }
+
+        // Disabling a model hides it from sync but its saved MoLang variables still belong to it.
+        void retainDisabledAnimationKeys(IntOpenHashSet hashes, Set<String> uncertainIds) {
+            for (String key : disabledKeys) {
+                ServerModelData live = previousModels.get(key);
+                if (live != null) {
+                    hashes.add(live.getLoadedModelData().getHashId());
+                    continue;
+                }
+                CachedModelMetadata cached = previous.models.get(key);
+                String hash = cached == null || cached.properties == null ? null : cached.properties.sha256;
+                if (hash != null && hash.length() >= 8 && hash.chars().limit(8).allMatch(HexFormat::isHexDigit)) {
+                    hashes.add(FileTypeUtil.parseHexId(hash));
+                } else {
+                    // A cold start without a usable cache cannot safely prune animation keys.
+                    uncertainIds.add(modelIdFromKey(key));
+                }
+            }
         }
 
         private final class SourceLoad implements ModelSourceTraversal.Visitor {
@@ -609,6 +630,12 @@ public final class ServerModelManager {
         return catalog == null ? Set.of() : catalog.result().getAuthModelIds();
     }
 
+    /** Existing sources omitted from the integrated server's network catalog. */
+    public static Set<String> getHiddenModelIds() {
+        PublishedCatalog catalog = published;
+        return catalog == null ? Set.of() : catalog.disabledIds();
+    }
+
     public static boolean canReuseLoadedModels() {
         PublishedCatalog catalog = published;
         if (catalog == null || catalog.sourceState() == null) return false;
@@ -691,18 +718,27 @@ public final class ServerModelManager {
             try {
                 if (serverKey == null) initializePacks();
                 PublishedCatalog next = buildModelCatalog(previous, disabled);
-                server.execute(() -> finishReload(server, next, next.result(), callbacks));
+                server.execute(() -> finishReload(server, disabled, next, next.result(), callbacks));
             } catch (Exception e) {
                 YesSteveModel.LOGGER.error("[YSM] Model loading failed", e);
                 ModelLoadResult failure = new ModelLoadResult(false, Component.literal(e.toString()), null, null);
-                server.execute(() -> finishReload(server, null, failure, callbacks));
+                server.execute(() -> finishReload(server, disabled, null, failure, callbacks));
             }
         });
     }
 
-    private static synchronized void finishReload(MinecraftServer server, @Nullable PublishedCatalog next,
+    private static synchronized void finishReload(MinecraftServer server, Set<String> disabled, @Nullable PublishedCatalog next,
                                                   ModelLoadResult result, List<Consumer<ModelLoadResult>> callbacks) {
         if (catalogServer != server) return;
+        // Publishing an obsolete catalog would reset the equipped model before the next reload.
+        if (reloadAgain || !disabled.equals(disabledModels())) {
+            reloadAgain = false;
+            List<Consumer<ModelLoadResult>> queued = new ArrayList<>(callbacks);
+            queued.addAll(queuedReloadCallbacks);
+            queuedReloadCallbacks.clear();
+            startReload(server, queued);
+            return;
+        }
         if (next != null) {
             published = next;
             List<ServerPlayer> players = server.getPlayerList().getPlayers();
@@ -711,12 +747,6 @@ public final class ServerModelManager {
             catalogExecutor.execute(() -> { if (catalogServer == server) collectCaches(next); });
         }
         reloadInProgress = false;
-        if (reloadAgain) {
-            reloadAgain = false;
-            List<Consumer<ModelLoadResult>> queued = List.copyOf(queuedReloadCallbacks);
-            queuedReloadCallbacks.clear();
-            startReload(server, queued);
-        }
         for (Consumer<ModelLoadResult> callback : callbacks) {
             try {
                 callback.accept(result);

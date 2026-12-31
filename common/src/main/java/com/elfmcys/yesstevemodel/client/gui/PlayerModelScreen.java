@@ -34,6 +34,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Util;
 import org.apache.commons.lang3.StringUtils;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +51,8 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     private boolean disableMode;
     private ModelDisableView disableView;
     private ModelDisableModeButton modeButton;
+    private IconButton infoButton;
+    private IconButton textureButton;
     private boolean catalogDirty;
     private boolean metadataDirty;
     private boolean previewsDirty;
@@ -163,6 +166,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
             metadataDirty = false;
             catalogDirty = false;
         }
+        reconcileGalleryFocus();
     }
 
     private void addSharedWidget(AbstractWidget widget) {
@@ -175,37 +179,56 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         addRenderableWidget(widget);
     }
 
+    private @Nullable PlayerCapability readyPlayerModel() {
+        if (minecraft.player == null) return null;
+        PlayerCapability cap = PlayerCapability.get(minecraft.player).orElse(null);
+        if (cap == null || !cap.isModelReady()) return null;
+        ModelAssembly model = cap.getModelAssembly();
+        if (model == null || model.getModelData() == null || model.getAnimationBundle() == null) return null;
+        return cap;
+    }
+
+    private void updateStageButtons() {
+        PlayerCapability cap = readyPlayerModel();
+        infoButton.active = cap != null && cap.getModelAssembly().getModelData().getExtraInfo() != null;
+        textureButton.active = cap != null;
+    }
+
     private void initSharedWidgets() {
         sharedWidgets.clear();
         stageWidgets.clear();
         if (!disableMode) {
-            IconButton infoBtn = new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), UiIcon.INFO, button -> {
-                if (Minecraft.getInstance().player != null) {
-                    PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                        ModelAssembly modelAssembly = cap.getModelAssembly();
-                        if (modelAssembly.getModelData().getExtraInfo() != null) {
-                            Minecraft.getInstance().gui.setScreen(createModelInfoScreen(this, modelAssembly));
-                        }
-                    });
+            infoButton = new IconButton(uiX("info"), uiY("info"), uiWidth("info"), uiHeight("info"), UiIcon.INFO, button -> {
+                PlayerCapability cap = readyPlayerModel();
+                if (cap != null && cap.getModelAssembly().getModelData().getExtraInfo() != null) {
+                    minecraft.gui.setScreen(createModelInfoScreen(this, cap.getModelAssembly()));
                 }
             });
-            infoBtn.setTooltipText("gui.yes_steve_model.model.info");
-            addStageWidget(infoBtn);
-            IconButton textureBtn = new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), UiIcon.PALETTE,
+            infoButton.setIconOnly();
+            infoButton.setTooltipText("gui.yes_steve_model.model.info");
+            addStageWidget(infoButton);
+            textureButton = new IconButton(uiX("texture"), uiY("texture"), uiWidth("texture"), uiHeight("texture"), UiIcon.PALETTE,
                     Component.translatable("gui.yes_steve_model.model.texture"), button -> {
-                if (Minecraft.getInstance().player != null) {
-                    PlayerCapability.get(Minecraft.getInstance().player).ifPresent(cap -> {
-                        Minecraft.getInstance().gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
-                    });
+                PlayerCapability cap = readyPlayerModel();
+                if (cap != null) {
+                    minecraft.gui.setScreen(createTextureScreen(this, cap.getModelId(), cap.getModelAssembly()));
                 }
             });
-            textureBtn.setTooltipText("gui.yes_steve_model.model.texture");
-            addStageWidget(textureBtn);
+            textureButton.setBorderless();
+            textureButton.setTooltipText("gui.yes_steve_model.model.texture");
+            addStageWidget(textureButton);
+            updateStageButtons();
             ModIconButton modIcon = new ModIconButton(uiX("mod"), uiY("mod"), this::onFavoritesChanged);
             modIcon.setWidth(uiWidth("mod"));
             modIcon.setHeight(uiHeight("mod"));
             addStageWidget(modIcon);
-            addStageWidget(WhiteRoundedUi.createCheckbox(this.font, uiX("showId"), uiY("showId"), uiWidth("showId"),
+            var showId = layout.region("showId");
+            var previous = layout.region("previous");
+            int labelWidth = showId.width();
+            if (showId.left() < previous.left() && showId.intersection(previous) != null) {
+                labelWidth = previous.left() - showId.left();
+            }
+            addSharedWidget(WhiteRoundedUi.createCheckbox(this.font, showId.left(), showId.top(), labelWidth,
                     Component.translatable("gui.yes_steve_model.show_model_id_first"), GeneralConfig.SHOW_MODEL_ID_FIRST.get(), false, selected -> {
                         GeneralConfig.SHOW_MODEL_ID_FIRST.set(selected);
                         GeneralConfig.SHOW_MODEL_ID_FIRST.save();
@@ -254,36 +277,28 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         boolean suppressHover = switching || occluded;
         int hoverX = suppressHover ? -1000 : mouseX;
         int hoverY = suppressHover ? -1000 : mouseY;
+        var tree = layout.region("disableTree");
+        int treeEdge = tree.top() + (int) Math.round(tree.height() * progress);
         if (progress < 1) {
-            renderModelPreview(guiGraphics, this.minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+            if (switching) guiGraphics.enableScissor(0, treeEdge, width, height);
+            try {
+                renderStage(guiGraphics, mouseX, mouseY, suppressHover);
+            } finally {
+                if (switching) guiGraphics.disableScissor();
+            }
         }
         if (progress > 0 && disableView != null) {
             guiGraphics.nextStratum();
             ModelDisableView activeView = disableView;
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress));
-            else activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, progress);
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, treeEdge));
+            else activeView.renderTree(guiGraphics, hoverX, hoverY, partialTick, treeEdge);
         }
         if (suppressHover) guiGraphics.extractWithoutMouse(() -> renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress));
         else renderModeGrid(guiGraphics, hoverX, hoverY, partialTick, progress);
 
         guiGraphics.nextStratum();
-        if (!disableMode) {
-            String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion() + " (Java)";
-            int versionX = uiX("version") + (uiWidth("version") - this.font.width(version)) / 2;
-            guiGraphics.text(this.font, version, versionX, uiY("version"), galleryStyle.color("muted"), !WhiteRoundedUi.active());
-        }
-        for (AbstractWidget widget : stageWidgets) {
-            if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
-            else {
-                widget.extractRenderState(guiGraphics);
-                if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
-            }
-        }
         for (AbstractWidget widget : sharedWidgets) {
-            if (widget == modeButton && !occluded) {
-                widget.extractRenderState(guiGraphics);
-                modeButton.renderTooltip(guiGraphics, this, mouseX, mouseY);
-            } else if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
+            if (suppressHover) guiGraphics.extractWithoutMouse(() -> widget.extractRenderState(guiGraphics));
             else {
                 widget.extractRenderState(guiGraphics);
                 if (widget instanceof FlatColorButton btn) btn.renderTooltip(guiGraphics, this, mouseX, mouseY);
@@ -297,6 +312,22 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         } else {
             if (suppressHover) guiGraphics.extractWithoutMouse(() -> selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching));
             else selection.renderControls(guiGraphics, hoverX, hoverY, partialTick, switching);
+        }
+    }
+
+    private void renderStage(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean suppressHover) {
+        renderModelPreview(graphics, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true));
+        if (disableMode) return;
+        graphics.nextStratum();
+        String version = Platform.getMod(YesSteveModel.MOD_ID).getVersion() + " (Java)";
+        int versionX = uiX("version") + (uiWidth("version") - font.width(version)) / 2;
+        graphics.text(font, version, versionX, uiY("version"), galleryStyle.color("muted"), !WhiteRoundedUi.active());
+        for (AbstractWidget widget : stageWidgets) {
+            if (suppressHover) graphics.extractWithoutMouse(() -> widget.extractRenderState(graphics));
+            else {
+                widget.extractRenderState(graphics);
+                if (widget instanceof FlatColorButton btn) btn.renderTooltip(graphics, this, mouseX, mouseY);
+            }
         }
     }
 
@@ -356,21 +387,26 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         }
     }
 
+    // A click can replace its own widget before Minecraft assigns focus. Catalog updates
+    // and wheel paging can also detach the focused card without dispatching a click.
+    private void reconcileGalleryFocus() {
+        if (!(getFocused() instanceof AbstractWidget widget)) return;
+        if (!children().contains(widget)) {
+            if (widget instanceof ModelDisableModeButton) setFocused(modeButton);
+            else if (disableMode) disableView.reconcileFocus();
+            else setFocused(null);
+        }
+        if (getFocused() instanceof AbstractWidget current && !current.isActive()) setFocused(null);
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (isSwitchingMode()) return true;
-        if (disableMode) {
-            boolean handled = disableView.treeMenuClicked(event, doubleClick) || super.mouseClicked(event, doubleClick);
-            if (disableView != null) disableView.reconcileFocus();
-            return handled;
-        }
-        if (selection.clickControls(event, doubleClick)) return true;
-        if (!super.mouseClicked(event, doubleClick)) return selection.clickBackground(event);
-        // A folder click can replace its own widget before Minecraft assigns focus.
-        if (getFocused() instanceof AbstractWidget widget && (!widget.isVisible() || !children().contains(widget))) {
-            setFocused(null);
-        }
-        return true;
+        boolean handled = disableMode
+                ? disableView.treeMenuClicked(event, doubleClick) || super.mouseClicked(event, doubleClick)
+                : selection.clickControls(event, doubleClick) || super.mouseClicked(event, doubleClick) || selection.clickBackground(event);
+        reconcileGalleryFocus();
+        return handled;
     }
 
     @Override
@@ -382,12 +418,10 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     @Override
     public boolean keyPressed(KeyEvent event) {
         if (isSwitchingMode()) return true;
-        if (disableMode) {
-            boolean handled = disableView.key(event) || super.keyPressed(event);
-            if (disableView != null) disableView.reconcileFocus();
-            return handled;
-        }
-        return selection.keyPressed(event) || super.keyPressed(event);
+        boolean handled = disableMode ? disableView.key(event) : selection.keyPressed(event);
+        if (!handled) handled = super.keyPressed(event);
+        reconcileGalleryFocus();
+        return handled;
     }
 
     public void insertText(String text, boolean overwrite) {
@@ -400,7 +434,9 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
         if (isSwitchingMode()) return true;
         boolean handled = disableMode ? disableView.scroll(mouseX, mouseY, delta)
                 : selection.scroll(mouseX, mouseY, horizontalDelta, delta);
-        return handled || super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
+        if (!handled) handled = super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
+        reconcileGalleryFocus();
+        return handled;
     }
 
     public int getCurrentPage() {
@@ -444,6 +480,11 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     }
 
     @Override
+    public void onSyncComplete() {
+        if (!disableMode) onModelCatalogUpdated();
+    }
+
+    @Override
     public void onModelCatalogUpdated() {
         catalogDirty = true;
     }
@@ -456,6 +497,7 @@ public class PlayerModelScreen extends ModelMenuScreen implements IGuiWidget {
     @Override
     public void tick() {
         super.tick();
+        if (!disableMode) updateStageButtons();
         if (isSwitchingMode()) return;
         if (!catalogDirty && !metadataDirty && !previewsDirty) return;
         boolean refreshCatalog = catalogDirty;

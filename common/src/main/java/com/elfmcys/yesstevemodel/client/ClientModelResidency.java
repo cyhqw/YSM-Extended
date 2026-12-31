@@ -100,6 +100,19 @@ final class ClientModelResidency {
         if (removed != null) release.accept(removed);
     }
 
+    void removeDisabled(Set<String> ids) {
+        ids.forEach(retained::discard);
+        Map<String, ModelAssembly> previous = models;
+        if (previous.keySet().stream().noneMatch(ids::contains)) return;
+        Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(previous);
+        next.keySet().removeIf(ids::contains);
+        synchronized (access) { access.keySet().removeIf(ids::contains); }
+        models = next;
+        previous.forEach((id, assembly) -> {
+            if (ids.contains(id)) release.accept(assembly);
+        });
+    }
+
     private void trim(Map<String, ModelAssembly> next, Set<String> inUse, Set<String> requested) {
         List<ModelAssembly> removed = new ArrayList<>();
         synchronized (access) {
@@ -132,6 +145,7 @@ final class ClientModelResidency {
                 // Offer the equipped model last, after preview admission has completed.
                 if (order.remove(preferred)) order.add(preferred);
                 for (String id : order) {
+                    if (ClientModelBlacklist.isDisabled(id)) continue;
                     ModelAssembly assembly = oldModels.get(id);
                     String revision = access.get(id);
                     if (assembly != null) {

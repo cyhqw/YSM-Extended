@@ -18,7 +18,11 @@ final class RemoteCatalogPublication {
     }
     record Placeholder(String id, boolean authorized) implements Entry {}
     record Installation(String id, ServerModelInfo info, ModelCacheStore.Reference cache,
-                        boolean authorized, String revision) implements Entry {}
+                        boolean authorized, String revision, boolean advancesProgress) implements Entry {
+        Installation(String id, ServerModelInfo info, ModelCacheStore.Reference cache, boolean authorized, String revision) {
+            this(id, info, cache, authorized, revision, true);
+        }
+    }
     record Batch(List<Entry> entries, int skipped, boolean complete) {}
 
     final long session;
@@ -36,8 +40,14 @@ final class RemoteCatalogPublication {
 
     synchronized void offer(Entry entry) {
         if (cancelled) return;
-        if (entry instanceof Installation) pending.put(entry.id(), entry);
-        else pending.putIfAbsent(entry.id(), entry);
+        if (entry instanceof Installation installation) {
+            // A quick restore may race the first delivery of this catalog entry.
+            if (!installation.advancesProgress() && pending.get(entry.id()) instanceof Installation previous
+                    && previous.advancesProgress()) {
+                entry = new Installation(entry.id(), installation.info(), installation.cache(), entry.authorized(), installation.revision());
+            }
+            pending.put(entry.id(), entry);
+        } else pending.putIfAbsent(entry.id(), entry);
     }
 
     synchronized void skip(int count) { skipped += count; }

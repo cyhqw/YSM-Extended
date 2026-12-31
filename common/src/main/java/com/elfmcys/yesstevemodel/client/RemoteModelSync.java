@@ -108,16 +108,25 @@ final class RemoteModelSync {
         reset(); active = new Job(source);
         setProgress("Handshake: waiting for server packet");
     }
-    static void onModelsDisabled() {
+    static void onModelsDisabled(Set<String> ids) {
         Job job = active;
         if (job == null) return;
         IO.execute(() -> {
             if (!job.current()) return;
-            for (RemoteModel model : job.models.values()) {
+            for (RemoteModel model : ids.stream().map(job.modelsById::get).filter(Objects::nonNull).distinct().toList()) {
                 job.recordDisabledModels(model);
-                if (!model.finished && !model.hasEnabledId()) {
+                if (model.hasEnabledId()) {
+                    model.refreshTransferId();
+                    continue;
+                }
+                if (model.finished) continue;
+                model.transfer = null;
+                if (job.downloadQueue.remove(model)) {
+                    model.queued = false;
+                    job.finishModel(model);
+                } else if (model.requested) {
+                    // The wire protocol still needs the remaining chunks to be consumed in order.
                     model.discarded = true;
-                    model.transfer = null;
                     model.discardDownload();
                 }
             }
@@ -383,15 +392,16 @@ final class RemoteModelSync {
             List<RemoteModel> candidates = new ArrayList<>(models.values());
             int sharedModels = 0;
             String preferred = ClientModelManager.preferredModelId();
-            RemoteModel selected = preferred == null ? null : modelsById.get(preferred);
+            RemoteModel selected = preferred == null || ClientModelBlacklist.isDisabled(preferred) ? null : modelsById.get(preferred);
             if (selected != null) {
+                selected.requestedId = preferred;
                 candidates.remove(selected);
                 candidates.addFirst(selected);
             }
             for (RemoteModel model : candidates) {
                 check();
-                setProgress("Cache index: validating", model.id, "Java");
                 if (!model.hasEnabledId()) { finishModel(model); continue; }
+                setProgress("Cache index: validating", model.displayId(), "Java");
                 recordDisabledModels(model);
                 boolean hit = restoreIntegrated(model);
                 if (hit) sharedModels++;
@@ -466,7 +476,7 @@ final class RemoteModelSync {
                 enabled.add(model);
                 enabled.removeIf(entry -> !ids.contains(entry.id) || ClientModelBlacklist.isDisabled(entry.id));
                 if (enabled.isEmpty()) continue;
-                enabled.forEach(entry -> model.accountedIds.remove(entry.id));
+                enabled.forEach(entry -> entry.published = false);
                 if (restoreIntegrated(model) || restoreIndexed(model)) continue;
                 if (model.finished && !model.ignoreLatePackets) {
                     model.transfer = null;
@@ -482,7 +492,9 @@ final class RemoteModelSync {
             if (!current() || step != 3 || offeredVersion != 0 || ClientModelBlacklist.isDisabled(id)) return;
             RemoteModel model = modelsById.get(id);
             if (model == null || !model.downloadable || model.requested || model.ignoreLatePackets || !model.hasEnabledId()) return;
+            model.requestedId = id;
             if (model.queued) {
+                model.refreshTransferId();
                 downloadQueue.addFirst(model);
                 return;
             }
@@ -511,7 +523,7 @@ final class RemoteModelSync {
 
         void queueDownload(RemoteModel model, boolean foreground) {
             model.queued = true;
-            model.transfer = ModelTransferProgress.queued(model.id);
+            model.transfer = ModelTransferProgress.queued(model.displayId());
             if (foreground) downloadQueue.addFirst(model); else downloadQueue.addLast(model);
         }
 
@@ -552,10 +564,10 @@ final class RemoteModelSync {
 
         void setDownloadUnavailable(RemoteModel model) {
             model.downloadable = false;
-            model.transfer = ModelTransferProgress.unavailable(model.id);
+            model.transfer = ModelTransferProgress.unavailable(model.displayId());
             model.discardDownload();
-            int failedCount = model.accountedIds.add(model.id) ? 1 : 0;
-            for (RemoteModel alias : model.aliases) if (model.accountedIds.add(alias.id)) failedCount++;
+            int failedCount = model.account() ? 1 : 0;
+            for (RemoteModel alias : model.aliases) if (alias.account()) failedCount++;
             publication.skip(failedCount);
         }
 
@@ -569,7 +581,7 @@ final class RemoteModelSync {
             if (model.discarded && model.downloadable && model.hasEnabledId() && !model.ignoreLatePackets) {
                 // Re-enabled during a transfer whose prefix was discarded. Restart after its final packet.
                 model.discarded = false;
-                model.ids().stream().filter(id -> !ClientModelBlacklist.isDisabled(id)).findFirst().ifPresent(this::requestModel);
+                requestModel(model.displayId());
             }
             if (extendedSync) pumpDownloads();
             if (catalogProgress.pendingModels() == 0) complete();
@@ -578,13 +590,13 @@ final class RemoteModelSync {
         boolean restoreLegacy(RemoteModel model) {
             try {
                 if (legacyCacheCandidates == null) {
-                    setProgress("Model cache: scanning", model.id, "Java");
+                    setProgress("Model cache: scanning", model.displayId(), "Java");
                     legacyCacheCandidates = legacyCandidates();
                 }
                 for (Path file : legacyCacheCandidates.getOrDefault(model.hash, List.of())) {
                     check();
                     if (!model.hasEnabledId()) return true;
-                    setProgress("Model cache: restoring", model.id, "Java");
+                    setProgress("Model cache: restoring", model.displayId(), "Java");
                     try (var payload = REMOTE_STORE.read(new ModelCacheStore.Reference(file, clientKey, model.hash))) {
                         var metadata = metadata(payload);
                         if (!model.hasEnabledId()) return true;
@@ -618,7 +630,7 @@ final class RemoteModelSync {
                     model.size = 0;
                     model.received = 0;
                     model.discarded = false;
-                    model.transfer = ModelTransferProgress.queued(model.id);
+                    model.transfer = ModelTransferProgress.queued(model.displayId());
                     if (previous == null) model.touchDownload();
                     else previous.nextInBatch = model;
                     previous = model;
@@ -634,7 +646,6 @@ final class RemoteModelSync {
             UUID hash = new UUID(buffer.readVarLong(), buffer.readVarLong()); RemoteModel model = models.get(hash);
             if (model != null && model.ignoreLatePackets) return;
             if (model == null || !model.requested || model.finished) throw new IllegalArgumentException("Unexpected model chunk");
-            setProgress("Model transfer: receiving", model.id, "network");
             int size = buffer.readVarInt(), offset = buffer.readVarInt(), length = buffer.readVarInt();
             long limit = DecompressionBudget.shared().limits().modelBytes() + (16L << 20);
             if (size <= 0 || (long) size > limit || offset != model.received || length <= 0
@@ -652,6 +663,8 @@ final class RemoteModelSync {
                 if (model.received == size) finishDownload(model);
                 return;
             }
+            String displayId = model.displayId();
+            setProgress("Model transfer: receiving", displayId, "network");
             try {
                 model.appendChunk(buffer.getRawBuf(), offset, length);
             } catch (IOException error) {
@@ -662,14 +675,14 @@ final class RemoteModelSync {
                 return;
             }
             recordReceivedBytes(model, length);
-            model.transfer = ModelTransferProgress.received(model.id, offset, model.received, size);
+            model.transfer = ModelTransferProgress.received(displayId, offset, model.received, size);
             if (model.received < size) return;
             try (var payload = decodeDownload(model)) {
                 if (payload != null && model.hasEnabledId()) {
-                    setProgress("Model cache: extracting metadata", model.id, "Java");
+                    setProgress("Model cache: extracting metadata", displayId, "Java");
                     var metadata = metadata(payload); check();
                     if (model.hasEnabledId()) {
-                        setProgress("Model cache: persisting", model.id, "Java");
+                        setProgress("Model cache: persisting", displayId, "Java");
                         var source = REMOTE_STORE.write(payload); check();
                         index.put(hash, model.format, new RemoteModelIndex.Entry(REMOTE_STORE.objectName(source), payload.formatVersion(), metadata, model.cacheIds));
                         unsavedModels++; saveIndex(false);
@@ -685,20 +698,20 @@ final class RemoteModelSync {
                     setDownloadUnavailable(model);
                     YesSteveModel.LOGGER.error("[YSM] Failed to load server model {}", model.id, error); long failedSession = session;
                     Minecraft.getInstance().execute(() -> { if (current()) ClientModelManager.remoteSyncFailed(failedSession,
-                            Component.literal("YSM could not load server model: " + model.id + "; retry on the next synchronization.")); });
+                            Component.literal("YSM could not load server model: " + displayId + "; retry on the next synchronization.")); });
                 }
             } finally { model.discardDownload(); }
             finishDownload(model);
         }
 
         @Nullable YsmCrypt.CachePayload decodeDownload(RemoteModel model) throws Exception {
-            setProgress("Model transfer: verifying checksum", model.id, "Java");
+            setProgress("Model transfer: verifying checksum", model.displayId(), "Java");
             try (var input = ModelCacheStore.readInput(model.download)) {
                 byte[] encrypted = input.data();
                 if (!YsmCrypt.verifyServerCache(encrypted, model.hash.getMostSignificantBits(), model.hash.getLeastSignificantBits()))
                     throw new IllegalArgumentException("Downloaded model checksum mismatch");
                 if (!model.hasEnabledId()) return null;
-                setProgress("Model cache: decrypting and parsing", model.id, "Java");
+                setProgress("Model cache: decrypting and parsing", model.displayId(), "Java");
                 return YsmCrypt.readInPlace(encrypted, serverKey);
             }
         }
@@ -736,21 +749,24 @@ final class RemoteModelSync {
         void appendInstallations(RemoteModel model, ServerModelInfo info, ModelCacheStore.Reference source, String contentRevision) {
             String revision = "remote:" + namespace + ':' + contentRevision;
             recordDisabledModels(model);
-            if (!ClientModelBlacklist.isDisabled(model.id) && model.accountedIds.add(model.id))
-                publication.offer(new RemoteCatalogPublication.Installation(model.id, info, source, model.authorized, revision));
-            for (RemoteModel alias : model.aliases)
-                if (!ClientModelBlacklist.isDisabled(alias.id) && model.accountedIds.add(alias.id))
-                    publication.offer(new RemoteCatalogPublication.Installation(alias.id, info, source, alias.authorized, revision));
+            publishInstallation(model, info, source, revision);
+            for (RemoteModel alias : model.aliases) publishInstallation(alias, info, source, revision);
+        }
+        void publishInstallation(RemoteModel entry, ServerModelInfo info, ModelCacheStore.Reference source, String revision) {
+            // A failed transfer counted every alias, but a later retry still owes each enabled ID its source.
+            if (entry.published || ClientModelBlacklist.isDisabled(entry.id)) return;
+            entry.published = true;
+            publication.offer(new RemoteCatalogPublication.Installation(entry.id, info, source, entry.authorized, revision, entry.account()));
         }
         boolean isPreferred(RemoteModel model) {
             String preferred = ClientModelManager.preferredModelId();
-            return preferred != null && modelsById.get(preferred) == model;
+            return preferred != null && !ClientModelBlacklist.isDisabled(preferred) && modelsById.get(preferred) == model;
         }
         void recordDisabledModels(RemoteModel model) {
             int skipped = 0;
-            if (ClientModelBlacklist.isDisabled(model.id) && model.accountedIds.add(model.id)) skipped++;
+            if (ClientModelBlacklist.isDisabled(model.id) && model.account()) skipped++;
             for (RemoteModel alias : model.aliases)
-                if (ClientModelBlacklist.isDisabled(alias.id) && model.accountedIds.add(alias.id)) skipped++;
+                if (ClientModelBlacklist.isDisabled(alias.id) && alias.account()) skipped++;
             if (skipped > 0) publication.skip(skipped);
         }
         void finishModel(RemoteModel model) {
@@ -863,7 +879,8 @@ final class RemoteModelSync {
     private static final class RemoteModel {
         final UUID hash; final String contentId; final String id; final boolean authorized; final int format;
         final List<RemoteModel> aliases = new ArrayList<>();
-        final Set<String> accountedIds = new HashSet<>();
+        boolean accounted, published;
+        String requestedId;
         List<String> cacheIds;
         Path download;
         FileChannel output;
@@ -911,10 +928,27 @@ final class RemoteModelSync {
         void touchDownload() { downloadDeadline = System.nanoTime() + DOWNLOAD_TIMEOUT; }
         boolean hasExpired(long now) { long deadline = downloadDeadline; return deadline != 0 && now - deadline >= 0; }
         int catalogEntryCount() { return 1 + aliases.size(); }
-        boolean hasEnabledId() {
-            if (!ClientModelBlacklist.isDisabled(id)) return true;
-            for (RemoteModel alias : aliases) if (!ClientModelBlacklist.isDisabled(alias.id)) return true;
-            return false;
+        boolean account() {
+            if (accounted) return false;
+            accounted = true;
+            return true;
+        }
+        boolean hasEnabledId() { return enabledId() != null; }
+        @Nullable String enabledId() {
+            if (requestedId != null && !ClientModelBlacklist.isDisabled(requestedId)) return requestedId;
+            if (!ClientModelBlacklist.isDisabled(id)) return id;
+            for (RemoteModel alias : aliases) if (!ClientModelBlacklist.isDisabled(alias.id)) return alias.id;
+            return null;
+        }
+        String displayId() { return Objects.requireNonNullElse(enabledId(), id); }
+        void refreshTransferId() {
+            ModelTransferProgress previous = transfer;
+            if (previous == null) return;
+            String display = displayId();
+            if (!display.equals(previous.modelId())) {
+                transfer = new ModelTransferProgress(display, previous.stage(), previous.receivedBytes(),
+                        previous.totalBytes(), previous.chunkOffset(), previous.arrivalNanos());
+            }
         }
         List<String> ids() {
             List<String> ids = new ArrayList<>(); ids.add(id);

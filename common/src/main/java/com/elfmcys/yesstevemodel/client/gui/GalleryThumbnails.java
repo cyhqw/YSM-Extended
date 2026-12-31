@@ -2,14 +2,17 @@ package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
+import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.config.ModelFolders;
+import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
-import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 
 import javax.imageio.ImageIO;
 import java.awt.Graphics2D;
@@ -19,14 +22,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Collection;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -34,6 +35,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /** Keeps the last rendered card preview for models selected across gallery pages. */
 public final class GalleryThumbnails implements AutoCloseable {
@@ -47,14 +49,16 @@ public final class GalleryThumbnails implements AutoCloseable {
             new ArrayBlockingQueue<>(MAX_CAPTURES + MAX_READS + 2),
             Thread.ofPlatform().daemon().name("YSM Gallery Thumbnails").factory());
     private static final byte[] DELETE = new byte[0];
-    private static final Map<String, byte[]> DISK_CHANGES = new ConcurrentHashMap<>();
+    private static final Map<PreviewKey, byte[]> DISK_CHANGES = new ConcurrentHashMap<>();
     private static final AtomicBoolean FLUSH_QUEUED = new AtomicBoolean();
     private static final Set<GalleryThumbnails> INSTANCES = ConcurrentHashMap.newKeySet();
     // Only the client thread touches these requests, including work surviving a screen close.
-    private static final Map<String, CaptureRequest> IN_FLIGHT = new HashMap<>();
+    private static final Map<PreviewKey, CaptureRequest> IN_FLIGHT = new HashMap<>();
+    private static long nextTexture;
+    private final String namespace = currentNamespace();
+    private final Map<String, PreviewTarget> targets = new HashMap<>();
     private final Map<String, byte[]> captures = new HashMap<>();
-    private final Map<String, IResourceLocatable> textures = new HashMap<>();
-    private final Map<String, OuterFileTexture> owned = new HashMap<>();
+    private final Map<String, ThumbnailTexture> textures = new HashMap<>();
     private final Set<String> missing = new HashSet<>();
     private final Map<String, Object> reading = new HashMap<>();
     private final Map<String, Long> requestedFrames = new HashMap<>();
@@ -63,14 +67,34 @@ public final class GalleryThumbnails implements AutoCloseable {
 
     public GalleryThumbnails() { INSTANCES.add(this); }
 
-    boolean hasCapture(String id) {
-        return captures.containsKey(id) || pending.containsKey(id) || IN_FLIGHT.containsKey(id);
+    private static String currentNamespace() {
+        Minecraft client = Minecraft.getInstance();
+        if (client.getSingleplayerServer() != null || ClientOnlyMode.isActive()) return "local";
+        var server = client.getCurrentServer();
+        if (server != null) return "server:" + server.ip;
+        var listener = client.getConnection();
+        return listener == null ? "local" : "server:" + listener.getConnection().getRemoteAddress();
     }
 
-    void requestCapture(String id, long frame, int x, int y, int width, int height) {
+    public Consumer<GpuTexture> previewTarget(String id) {
+        return targets.computeIfAbsent(id, ignored -> new PreviewTarget());
+    }
+
+    // A PIP slot is readable between GUI frames, until it can be reassigned to another model.
+    public static void invalidatePreviewTargets() {
+        for (GalleryThumbnails gallery : INSTANCES) {
+            for (PreviewTarget target : gallery.targets.values()) target.texture = null;
+        }
+    }
+
+    boolean hasCapture(String id) {
+        return captures.containsKey(id) || pending.containsKey(id) || IN_FLIGHT.containsKey(new PreviewKey(namespace, id));
+    }
+
+    void requestCapture(String id, long frame) {
         if (closed || requestedFrames.getOrDefault(id, -1L) == frame) return;
         requestedFrames.put(id, frame);
-        pending.put(id, new CaptureRequest(x, y, width, height));
+        pending.put(id, new CaptureRequest(new PreviewKey(namespace, id)));
     }
 
     void capturePending() {
@@ -87,36 +111,26 @@ public final class GalleryThumbnails implements AutoCloseable {
 
     private void capture(String id, CaptureRequest request) {
         RenderSystem.assertOnRenderThread();
+        PreviewTarget target = targets.get(id);
+        if (target == null || target.texture == null || target.texture.isClosed()) return;
+        GpuTexture texture = target.texture;
         if (!CAPTURE_SLOTS.tryAcquire()) return;
         boolean queued = false;
         try {
-            Minecraft minecraft = Minecraft.getInstance();
-            var window = minecraft.getWindow();
-            RenderTarget target = minecraft.gameRenderer.mainRenderTarget();
-            int guiWidth = window.getGuiScaledWidth();
-            int guiHeight = window.getGuiScaledHeight();
-            int left = (int) Math.floor((double) request.x * target.width / guiWidth);
-            int right = (int) Math.ceil((double) (request.x + request.width) * target.width / guiWidth);
-            int top = (int) Math.floor((double) request.y * target.height / guiHeight);
-            int bottom = (int) Math.ceil((double) (request.y + request.height) * target.height / guiHeight);
-            left = Math.clamp(left, 0, target.width); right = Math.clamp(right, 0, target.width);
-            top = Math.clamp(top, 0, target.height); bottom = Math.clamp(bottom, 0, target.height);
-            int pixelWidth = right - left, pixelHeight = bottom - top;
-            if (pixelWidth <= 0 || pixelHeight <= 0) return;
-
+            int pixelWidth = texture.getWidth(0), pixelHeight = texture.getHeight(0);
             int bufferSize = Math.multiplyExact(Math.multiplyExact(pixelWidth, pixelHeight), 4);
             GpuBuffer buffer = RenderSystem.getDevice().createBuffer(
                     () -> "YSM GUI thumbnail readback",
                     GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST,
                     bufferSize);
             try {
-                RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(target.getColorTexture(), buffer, 0L,
-                        0, left, target.height - bottom, pixelWidth, pixelHeight);
-                IN_FLIGHT.put(id, request);
+                RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L,
+                        0, 0, 0, pixelWidth, pixelHeight);
+                IN_FLIGHT.put(request.key, request);
                 RenderSystem.queueFencedTask(() -> finishCapture(id, request, buffer, pixelWidth, pixelHeight));
                 queued = true;
             } catch (RuntimeException | Error error) {
-                if (IN_FLIGHT.get(id) == request) IN_FLIGHT.remove(id);
+                if (IN_FLIGHT.get(request.key) == request) IN_FLIGHT.remove(request.key);
                 buffer.close();
                 throw error;
             }
@@ -131,7 +145,7 @@ public final class GalleryThumbnails implements AutoCloseable {
         RenderSystem.assertOnRenderThread();
         boolean queued = false;
         try (buffer) {
-            if (IN_FLIGHT.get(id) != request || (closed && !ClientModelBlacklist.isDisabled(id))) return;
+            if (IN_FLIGHT.get(request.key) != request || (closed && !ClientModelBlacklist.isDisabled(id))) return;
             byte[] pixels = new byte[pixelWidth * pixelHeight * 4];
             try (var mapped = buffer.map(true, false)) {
                 mapped.data().get(0, pixels);
@@ -142,7 +156,7 @@ public final class GalleryThumbnails implements AutoCloseable {
             YesSteveModel.LOGGER.warn("[YSM] Failed to read model preview pixels for {}", id, error);
         } finally {
             if (!queued) {
-                if (IN_FLIGHT.get(id) == request) IN_FLIGHT.remove(id);
+                if (IN_FLIGHT.get(request.key) == request) IN_FLIGHT.remove(request.key);
                 CAPTURE_SLOTS.release();
             }
         }
@@ -158,10 +172,10 @@ public final class GalleryThumbnails implements AutoCloseable {
             byte[] result = image;
             Minecraft.getInstance().execute(() -> {
                 CAPTURE_SLOTS.release();
-                if (IN_FLIGHT.get(id) != request) return;
-                IN_FLIGHT.remove(id);
+                if (IN_FLIGHT.get(request.key) != request) return;
+                IN_FLIGHT.remove(request.key);
                 if (result == null) return;
-                if (ClientModelBlacklist.isDisabled(id)) queueChange(id, result);
+                if (ClientModelBlacklist.isDisabled(id)) queueChange(request.key, result);
                 if (requestedFrames.containsKey(id)) {
                     captures.put(id, result);
                     release(id);
@@ -178,6 +192,13 @@ public final class GalleryThumbnails implements AutoCloseable {
                 int offset = (row * pixelWidth + column) * 4;
                 int red = pixels[offset] & 255, green = pixels[offset + 1] & 255;
                 int blue = pixels[offset + 2] & 255, alpha = pixels[offset + 3] & 255;
+                // PIP composites with premultiplied alpha. PNGs and GuiPipeline.TEXTURED use straight alpha.
+                if (alpha == 0) continue;
+                if (alpha < 255) {
+                    red = Math.min(255, (red * 255 + alpha / 2) / alpha);
+                    green = Math.min(255, (green * 255 + alpha / 2) / alpha);
+                    blue = Math.min(255, (blue * 255 + alpha / 2) / alpha);
+                }
                 int gray = (54 * red + 183 * green + 19 * blue) >> 8;
                 image.setRGB(column, targetY, alpha << 24 | ((red + 3 * gray) / 4) << 16
                         | ((green + 3 * gray) / 4) << 8 | (blue + 3 * gray) / 4);
@@ -207,22 +228,26 @@ public final class GalleryThumbnails implements AutoCloseable {
         if (cached != null) return cached;
         byte[] image = captures.get(id);
         if (image == null) {
-            if (!IN_FLIGHT.containsKey(id) && !reading.containsKey(id)) requestRead(id);
+            if (!reading.containsKey(id)) {
+                PreviewKey key = new PreviewKey(namespace, id);
+                if (!IN_FLIGHT.containsKey(key)) requestRead(key);
+            }
             return null;
         }
-        OuterFileTexture texture = new OuterFileTexture(image);
-        IResourceLocatable location = UploadManager.getOrCreateLocatableWithSize(texture, false, MAX_CAPTURE_SIZE);
-        owned.put(id, texture);
-        textures.put(id, location);
-        return location;
+        Identifier location = Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "disabled_previews/" + ++nextTexture);
+        UploadManager.enqueueNamedTexture(location, new OuterFileTexture(image));
+        ThumbnailTexture texture = new ThumbnailTexture(location);
+        textures.put(id, texture);
+        return texture;
     }
 
-    private void requestRead(String id) {
+    private void requestRead(PreviewKey key) {
         if (!READ_SLOTS.tryAcquire()) return;
+        String id = key.id;
         Object token = new Object();
         reading.put(id, token);
         WORKER.execute(() -> {
-            byte[] image = readPersisted(id);
+            byte[] image = readPersisted(key);
             Minecraft.getInstance().execute(() -> {
                 READ_SLOTS.release();
                 if (!reading.remove(id, token)) return;
@@ -233,9 +258,10 @@ public final class GalleryThumbnails implements AutoCloseable {
     }
 
     void forget(String id) {
-        IN_FLIGHT.remove(id);
+        PreviewKey key = new PreviewKey(namespace, id);
+        IN_FLIGHT.remove(key);
         discard(id);
-        queueChange(id, DELETE);
+        queueChange(key, DELETE);
     }
 
     private void discard(String id) {
@@ -246,24 +272,30 @@ public final class GalleryThumbnails implements AutoCloseable {
     }
 
     public static void deletePersisted(Collection<String> ids) {
+        String namespace = currentNamespace();
         for (String id : ids) {
-            IN_FLIGHT.remove(id);
-            for (GalleryThumbnails thumbnails : INSTANCES) thumbnails.discard(id);
-            queueChange(id, DELETE);
+            PreviewKey key = new PreviewKey(namespace, id);
+            IN_FLIGHT.remove(key);
+            for (GalleryThumbnails thumbnails : INSTANCES) {
+                if (namespace.equals(thumbnails.namespace)) thumbnails.discard(id);
+            }
+            queueChange(key, DELETE);
         }
     }
 
     public static void persistCaptured(Collection<String> ids) {
+        String namespace = currentNamespace();
         for (GalleryThumbnails thumbnails : INSTANCES) {
+            if (!namespace.equals(thumbnails.namespace)) continue;
             ids.forEach(id -> {
                 byte[] image = thumbnails.captures.get(id);
-                if (image != null) queueChange(id, image);
+                if (image != null) queueChange(new PreviewKey(thumbnails.namespace, id), image);
             });
         }
     }
 
-    private static void queueChange(String id, byte[] image) {
-        DISK_CHANGES.put(id, image);
+    private static void queueChange(PreviewKey key, byte[] image) {
+        DISK_CHANGES.put(key, image);
         scheduleFlush();
     }
 
@@ -273,10 +305,10 @@ public final class GalleryThumbnails implements AutoCloseable {
         if (!FLUSH_QUEUED.compareAndSet(false, true)) return;
         WORKER.execute(() -> {
             try {
-                DISK_CHANGES.forEach((id, image) -> {
-                    if (!DISK_CHANGES.remove(id, image)) return;
-                    if (image == DELETE) deletePersisted(id);
-                    else persist(id, image);
+                DISK_CHANGES.forEach((key, image) -> {
+                    if (!DISK_CHANGES.remove(key, image)) return;
+                    if (image == DELETE) deletePersisted(key);
+                    else persist(key, image);
                 });
             } finally {
                 FLUSH_QUEUED.set(false);
@@ -285,64 +317,47 @@ public final class GalleryThumbnails implements AutoCloseable {
         });
     }
 
-    private static Path previewPath(String id) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(id.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            return ModelFolders.CACHE.resolve("disabled_previews")
-                    .resolve(HexFormat.of().formatHex(hash) + ".png");
-        } catch (NoSuchAlgorithmException error) {
-            throw new IllegalStateException("SHA-256 is unavailable", error);
-        }
+    private static Path previewPath(PreviewKey key) {
+        String identity = key.namespace + '\0' + key.id;
+        return ModelFolders.CACHE.resolve("disabled_previews")
+                .resolve(ModelCacheStore.digest(identity.getBytes(StandardCharsets.UTF_8)) + ".png");
     }
 
-    private static byte[] readPersisted(String id) {
+    private static byte[] readPersisted(PreviewKey key) {
         try {
-            byte[] queued = DISK_CHANGES.get(id);
+            byte[] queued = DISK_CHANGES.get(key);
             if (queued != null) return queued == DELETE ? null : queued;
-            Path path = previewPath(id);
+            Path path = previewPath(key);
             return Files.isRegularFile(path) ? Files.readAllBytes(path) : null;
         } catch (IOException | RuntimeException error) {
-            YesSteveModel.LOGGER.warn("[YSM] Failed to read the saved model preview for {}", id, error);
+            YesSteveModel.LOGGER.warn("[YSM] Failed to read the saved model preview for {}", key.id, error);
             return null;
         }
     }
 
-    private static void persist(String id, byte[] image) {
-        Path temporary = null;
+    private static void persist(PreviewKey key, byte[] image) {
         try {
-            Path path = previewPath(id);
-            Files.createDirectories(path.getParent());
-            temporary = Files.createTempFile(path.getParent(), path.getFileName().toString(), ".tmp");
-            Files.write(temporary, image);
-            try {
-                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ignored) {
-                Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
-            }
+            ModelCacheStore.writeAtomic(previewPath(key), image);
         } catch (IOException | RuntimeException error) {
-            YesSteveModel.LOGGER.warn("[YSM] Failed to save the model preview for {}", id, error);
-        } finally {
-            if (temporary != null) {
-                try { Files.deleteIfExists(temporary); }
-                catch (IOException error) { YesSteveModel.LOGGER.debug("[YSM] Failed to remove a temporary model preview", error); }
-            }
+            YesSteveModel.LOGGER.warn("[YSM] Failed to save the model preview for {}", key.id, error);
         }
     }
 
-    private static void deletePersisted(String id) {
-        try { Files.deleteIfExists(previewPath(id)); }
+    private static void deletePersisted(PreviewKey key) {
+        try { Files.deleteIfExists(previewPath(key)); }
         catch (IOException | RuntimeException error) {
-            YesSteveModel.LOGGER.warn("[YSM] Failed to delete the saved model preview for {}", id, error);
+            YesSteveModel.LOGGER.warn("[YSM] Failed to delete the saved model preview for {}", key.id, error);
         }
     }
 
     void retain(Set<String> visible, Set<String> selected) {
+        targets.keySet().retainAll(visible);
         missing.retainAll(visible);
         reading.keySet().retainAll(visible);
         requestedFrames.keySet().removeIf(id -> !visible.contains(id) && !selected.contains(id));
         captures.keySet().removeIf(id -> !visible.contains(id) && !selected.contains(id));
         // Keep selected captures across pages, but only own textures for visible cards.
-        for (String id : Set.copyOf(owned.keySet())) {
+        for (String id : Set.copyOf(textures.keySet())) {
             if (!visible.contains(id)) release(id);
         }
     }
@@ -350,18 +365,29 @@ public final class GalleryThumbnails implements AutoCloseable {
     private void release(String id) {
         reading.remove(id);
         missing.remove(id);
-        textures.remove(id);
-        OuterFileTexture texture = owned.remove(id);
-        if (texture != null) UploadManager.removeTexture(texture);
+        ThumbnailTexture texture = textures.remove(id);
+        if (texture != null) UploadManager.releaseNamedTexture(texture.location);
     }
 
     @Override public void close() {
         closed = true;
         INSTANCES.remove(this);
-        owned.values().forEach(UploadManager::removeTexture);
-        missing.clear(); owned.clear(); textures.clear(); captures.clear(); pending.clear();
+        textures.values().forEach(texture -> UploadManager.releaseNamedTexture(texture.location));
+        missing.clear(); targets.clear(); textures.clear(); captures.clear(); pending.clear();
         reading.clear(); requestedFrames.clear();
     }
 
-    private record CaptureRequest(int x, int y, int width, int height) {}
+    private record PreviewKey(String namespace, String id) {}
+    private record CaptureRequest(PreviewKey key) {}
+
+    private static final class PreviewTarget implements Consumer<GpuTexture> {
+        private GpuTexture texture;
+        @Override public void accept(GpuTexture texture) { this.texture = texture; }
+    }
+
+    private record ThumbnailTexture(Identifier location) implements IResourceLocatable {
+        @Override public Optional<Identifier> getResourceLocation() {
+            return UploadManager.isNamedTextureReady(location) ? Optional.of(location) : Optional.empty();
+        }
+    }
 }

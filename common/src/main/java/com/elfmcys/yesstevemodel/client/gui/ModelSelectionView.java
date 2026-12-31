@@ -63,6 +63,7 @@ final class ModelSelectionView {
     private ModelListQuery.Catalog catalog;
     private boolean metadataStale;
     private List<ModelListQuery.Entry> matches = List.of();
+    private List<BreadcrumbSegment> breadcrumb = List.of();
     private ModelListQuery.Page page;
 
     ModelSelectionView(PlayerModelScreen owner) {
@@ -141,13 +142,22 @@ final class ModelSelectionView {
 
     private void readCatalog() {
         var previous = catalog;
-        catalog = new ModelListQuery.Catalog(ClientModelManager.getCatalogListModels(),
-                ClientModelManager.getModelPackMap(), ClientModelBlacklist.disabledModelIds());
+        var models = ClientModelManager.getCatalogListModels();
+        // A partial catalog may not yet contain the current directory. Search and category
+        // filters also must not move the user out of a directory that still has models.
+        if (ClientModelManager.getSyncStatus().getCurrentState() == ClientModelManager.SyncState.IDLE) {
+            while (!currentPath.isEmpty() && models.keySet().stream().noneMatch(id -> id.startsWith(currentPath))) {
+                rememberedPages.remove(currentPath);
+                currentPath = ModelListQuery.parentPath(currentPath);
+            }
+        }
+        catalog = new ModelListQuery.Catalog(models, ClientModelManager.getModelPackMap(), ClientModelBlacklist.disabledModelIds());
         if (previous != null) catalog.index(locale).reuseUnchanged(previous.index(locale));
         metadataStale = false;
     }
 
     private void queryCatalog() {
+        breadcrumb = buildBreadcrumb();
         var player = Minecraft.getInstance().player;
         if (player == null) {
             matches = List.of();
@@ -318,6 +328,7 @@ final class ModelSelectionView {
             applySuggestion();
             return true;
         }
+        if (event.isCycleFocus()) return false;
         if (InputConstants.getKey(event).getNumericKeyValue().isPresent()) return true;
         String previous = search.getValue();
         if (!search.keyPressed(event)) return search.isFocused() && search.isVisible() && !event.isEscape();
@@ -409,30 +420,37 @@ final class ModelSelectionView {
     }
 
     private List<BreadcrumbSegment> buildBreadcrumb() {
-        List<BreadcrumbSegment> segments = new ArrayList<>();
-        if (category != Category.ALL || StringUtils.isBlank(currentPath)) {
-            return segments;
-        }
+        if (!canNavigateUp()) return List.of();
+        String[] parts = StringUtils.split(currentPath, '/');
+        if (parts.length == 0) return List.of();
         int x = uiX("breadcrumb");
         int y = uiY("breadcrumb");
-        segments.add(new BreadcrumbSegment("📂", "", x, y, this.font.width("📂")));
-        x += this.font.width("📂 ");
+        int right = x + uiWidth("breadcrumb");
+        int separator = font.width(" / ");
+        int required = (parts.length - 1) * separator;
+        for (String part : parts) required += font.width(part);
+        String root = parts.length > 1 && required + font.width("📂 ") > right - x ? "📂 …" : "📂";
+        List<BreadcrumbSegment> segments = new ArrayList<>();
+        segments.add(new BreadcrumbSegment(root, "", x, y, font.width(root)));
+        x += font.width(root) + font.width(" ");
         StringBuilder path = new StringBuilder();
-        for (String part : currentPath.split("/")) {
-            if (part.isEmpty()) {
-                continue;
-            }
-            path.append(part).append("/");
-            int width = this.font.width(part);
-            segments.add(new BreadcrumbSegment(part, path.toString(), x, y, width));
-            x += width;
-            x += this.font.width(" / ");
+        int first = 0;
+        while (first < parts.length - 1 && required > right - x) {
+            required -= font.width(parts[first]) + separator;
+            path.append(parts[first++]).append('/');
+        }
+        for (int i = first; i < parts.length; i++) {
+            path.append(parts[i]).append('/');
+            String label = WhiteRoundedUi.fitText(font, parts[i], right - x);
+            int width = font.width(label);
+            segments.add(new BreadcrumbSegment(label, path.toString(), x, y, width));
+            x += width + separator;
         }
         return segments;
     }
 
     private void renderBreadcrumb(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY) {
-        List<BreadcrumbSegment> segments = buildBreadcrumb();
+        List<BreadcrumbSegment> segments = breadcrumb;
         if (segments.isEmpty()) return;
         boolean rounded = WhiteRoundedUi.active();
         if (rounded) {
@@ -452,7 +470,7 @@ final class ModelSelectionView {
                 guiGraphics.text(this.font, segment.label, segment.x, segment.y, color, false);
                 if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY));
             } else {
-                guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 0x00FFFFA0 : 0x00F3EFE0);
+                guiGraphics.text(this.font, segment.label, segment.x, segment.y, hovered ? 0xFFFFFFA0 : 0xFFF3EFE0);
                 if (hovered) guiGraphics.fill(segment.x, segment.y + 9, segment.x + segment.width, segment.y + 10, 0xFFFFFF60);
             }
             if (i > 0 && i < segments.size() - 1) {
@@ -462,7 +480,7 @@ final class ModelSelectionView {
     }
 
     private boolean breadcrumbClicked(double mouseX, double mouseY) {
-        for (BreadcrumbSegment segment : buildBreadcrumb()) {
+        for (BreadcrumbSegment segment : breadcrumb) {
             if (segment.isClickable(currentPath) && segment.contains(mouseX, mouseY)) {
                 playClick();
                 currentPath = segment.targetPath;
@@ -531,11 +549,11 @@ final class ModelSelectionView {
         }
 
         private boolean isClickable(String currentPath) {
-            return !this.targetPath.isEmpty() && !this.targetPath.equals(currentPath);
+            return !this.targetPath.equals(currentPath);
         }
 
         private boolean contains(double mouseX, double mouseY) {
-            return mouseX >= this.x && mouseX <= this.x + this.width && mouseY >= this.y && mouseY <= this.y + 9;
+            return mouseX >= this.x && mouseX < this.x + this.width && mouseY >= this.y && mouseY < this.y + 9;
         }
     }
 }

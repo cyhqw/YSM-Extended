@@ -49,6 +49,7 @@ public class ClientModelManager {
     private static final long INSTALL_BUDGET_NANOS = TimeUnit.MILLISECONDS.toNanos(2);
     private static final Map<String, CatalogItem> catalogEntries = Collections.synchronizedMap(new LinkedHashMap<>());
     private static Set<String> serverCatalogIds = Set.of();
+    private static Set<String> appliedDisabledIds = ClientModelBlacklist.disabledModelIds();
     private static final Map<Object, Set<String>> previewOwners = new IdentityHashMap<>();
     private static final Map<String, ModelUse> usedModels = new HashMap<>();
     private static volatile String confirmedModelId;
@@ -59,7 +60,7 @@ public class ClientModelManager {
     private static final AtomicLong clientSession = new AtomicLong();
     private static final AtomicReference<CatalogLoad> activeCatalogLoad = new AtomicReference<>();
     private static final AtomicBoolean catalogPrewarmStarted = new AtomicBoolean();
-    private static boolean parsedModelRequested;
+    private static String requestedParsedModelId;
     private static final ScheduledExecutorService catalogExecutor = Executors.newSingleThreadScheduledExecutor(task -> {
         Thread thread = new Thread(task, "YSM-Local-Catalog");
         thread.setDaemon(true);
@@ -297,13 +298,13 @@ public class ClientModelManager {
             clearParsedModelRequest();
         } else {
             LocalModelRepository.requestParsedModel(modelId);
-            parsedModelRequested = true;
+            requestedParsedModelId = modelId;
         }
     }
 
     private static void clearParsedModelRequest() {
-        if (!parsedModelRequested) return;
-        parsedModelRequested = false;
+        if (requestedParsedModelId == null) return;
+        requestedParsedModelId = null;
         LocalModelRepository.clearParsedModelRequest();
     }
 
@@ -463,6 +464,7 @@ public class ClientModelManager {
         confirmedModelId = null;
         confirmedTexture = null;
         switchingModelId = null;
+        switchingTexture = null;
         selectedModelAwaitingReady = null;
         lastRequestedLocalModelId = null;
         lastRequestedLocalTexture = null;
@@ -510,6 +512,19 @@ public class ClientModelManager {
         });
         return Collections.unmodifiableMap(snapshot);
     }
+
+    public static @Nullable ModelCatalogEntry getCatalogEntry(String id) {
+        CatalogItem item = catalogEntries.get(id);
+        return item == null ? null : item.entry;
+    }
+
+    public static List<String> getEnabledCatalogIds() {
+        Set<String> disabled = ClientModelBlacklist.disabledModelIds();
+        synchronized (catalogEntries) {
+            return catalogEntries.keySet().stream().filter(id -> !disabled.contains(id)).sorted().toList();
+        }
+    }
+
     public static Set<String> getServerCatalogIds() { return serverCatalogIds; }
     public static boolean hasCatalogEntry(String id) { return catalogEntries.containsKey(id); }
     public static int getCatalogSize() { return catalogEntries.size(); }
@@ -704,7 +719,7 @@ public class ClientModelManager {
         for (var model : batch.entries()) {
             if (model instanceof RemoteCatalogPublication.Installation source) {
                 catalogDirty |= enqueueRemoteModel(source, localModel);
-                advanced++;
+                if (source.advancesProgress()) advanced++;
                 continue;
             }
             if (ClientModelBlacklist.isDisabled(model.id())) continue;
@@ -862,6 +877,7 @@ public class ClientModelManager {
 
     public static void flushPendingModels() {
         // The client tick is the only installation point, even during a catalog transfer.
+        applyDisabledModelChanges(List.of());
         publishRemoteCatalogBatch();
         installPendingModels();
         publishModelChanges();
@@ -985,6 +1001,7 @@ public class ClientModelManager {
         if (player == null) return;
         PlayerCapability.get(player).ifPresent(cap -> {
             String modelId = cap.getModelId();
+            if (ClientModelBlacklist.isDisabled(modelId)) return;
             // The renderer may still be showing the fallback while the selected skin uploads.
             String texture = cap.currentTextureName;
             Source source = loads.source(modelId);
@@ -1053,6 +1070,7 @@ public class ClientModelManager {
         var textures = assembly.getAnimationBundle().getTextures();
         String texture = textures.containsKey(switchingTexture) ? switchingTexture : assembly.getAnimationBundle().getDefaultTextureName();
         switchingModelId = null;
+        switchingTexture = null;
         if (ClientOnlyMode.isActive()) {
             ClientOnlySelection.save(id, texture);
             applyClientOnlySelection();
@@ -1069,16 +1087,43 @@ public class ClientModelManager {
     }
 
     public static void onModelsDisabled(Collection<String> modelIds) {
-        boolean changed = false;
-        for (String id : modelIds) {
-            if (!ClientModelBlacklist.isDisabled(id)) continue;
-            changed = true;
-            loads.cancel(id);
+        if (!modelIds.isEmpty()) applyDisabledModelChanges(List.of());
+    }
+
+    public static void onModelsEnabled(Collection<String> modelIds) {
+        // Enabling a legacy builtin rule may leave the configured ID set unchanged.
+        applyDisabledModelChanges(modelIds);
+    }
+
+    // GUI saves apply immediately. File watcher callbacks only publish a snapshot, consumed on the client tick.
+    private static void applyDisabledModelChanges(Collection<String> restored) {
+        Set<String> current = ClientModelBlacklist.disabledModelIds();
+        if (current == appliedDisabledIds && restored.isEmpty()) return;
+        Set<String> disabled = new HashSet<>(current);
+        disabled.removeAll(appliedDisabledIds);
+        Set<String> enabled = new LinkedHashSet<>(appliedDisabledIds);
+        enabled.addAll(restored);
+        enabled.removeAll(current);
+        appliedDisabledIds = current;
+        if (disabled.isEmpty() && enabled.isEmpty()) return;
+
+        if (!disabled.isEmpty()) {
+            if (disabled.contains(requestedParsedModelId)) clearParsedModelRequest();
+            if (disabled.contains(switchingModelId)) {
+                switchingModelId = null;
+                switchingTexture = null;
+            }
+            if (disabled.contains(lastRequestedLocalModelId)) lastRequestedLocalModelId = null;
+            for (String id : disabled) {
+                loads.disable(id);
+                usedModels.remove(id);
+            }
+            residency.removeDisabled(disabled);
+            RemoteModelSync.onModelsDisabled(disabled);
         }
+        if (!enabled.isEmpty()) restoreEnabledModels(enabled);
         notifyCatalogUpdated();
         modelsDirty = true;
-        if (!changed) return;
-        RemoteModelSync.onModelsDisabled();
         reloadIntegratedModelCatalog();
     }
 
@@ -1101,7 +1146,7 @@ public class ClientModelManager {
         });
     }
 
-    public static void onModelsEnabled(Collection<String> modelIds) {
+    private static void restoreEnabledModels(Collection<String> modelIds) {
         GalleryThumbnails.deletePersisted(modelIds);
         Set<String> missing = new LinkedHashSet<>();
         for (String id : modelIds) {
@@ -1112,9 +1157,6 @@ public class ClientModelManager {
             if (ClientOnlyMode.isActive()) restoreLocalModelSources(missing);
             else if (Minecraft.getInstance().getSingleplayerServer() == null) RemoteModelSync.onModelsEnabled(missing);
         }
-        notifyCatalogUpdated();
-        modelsDirty = true;
-        reloadIntegratedModelCatalog();
     }
 
     private static void restoreLocalModelSources(Set<String> ids) {
