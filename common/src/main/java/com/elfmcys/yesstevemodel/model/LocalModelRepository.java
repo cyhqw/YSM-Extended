@@ -8,7 +8,6 @@ import com.elfmcys.yesstevemodel.model.cache.ModelCatalogStore;
 import com.elfmcys.yesstevemodel.model.cache.ModelPackMetadata;
 import com.elfmcys.yesstevemodel.model.cache.ModelSourceTraversal;
 import com.elfmcys.yesstevemodel.model.cache.ModelSourceTraversal.ModelSource;
-import com.elfmcys.yesstevemodel.model.format.ServerAnimationInfo;
 import com.elfmcys.yesstevemodel.model.format.ServerModelData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.resource.YSMBinaryDeserializer;
@@ -85,7 +84,12 @@ public final class LocalModelRepository {
     /** Builtin Paths borrow the loader filesystem; nested archive entries are reopened on demand. */
     public record DiscoveredSource(String id, String group, Path file, @Nullable String archiveEntry,
                                    boolean binary, long generation, boolean forceValidation,
-                                   @Nullable BuiltinModelSource builtin) implements ModelCatalogEntry.Source {
+                                   @Nullable BuiltinModelSource builtin,
+                                   @Nullable ArchiveSnapshot archive) implements ModelCatalogEntry.Source {
+        public DiscoveredSource(String id, String group, Path file, @Nullable String archiveEntry,
+                                boolean binary, long generation, boolean forceValidation, @Nullable BuiltinModelSource builtin) {
+            this(id, group, file, archiveEntry, binary, generation, forceValidation, builtin, null);
+        }
         public DiscoveredSource(String id, String group, Path file, @Nullable String archiveEntry,
                                 boolean binary, long generation, boolean forceValidation) {
             this(id, group, file, archiveEntry, binary, generation, forceValidation, null);
@@ -116,9 +120,10 @@ public final class LocalModelRepository {
             Consumer<ModelCatalogEntry> selectedFound, @Nullable Set<String> requestedIds) throws IOException {
         long generation = discoveryGeneration.incrementAndGet();
         Map<String, ModelCatalogEntry> result = new LinkedHashMap<>();
+        Map<Path, ArchiveSnapshot> archives = new HashMap<>();
         Set<String> discoveredKeys = new HashSet<>();
         Set<String> localIds = new HashSet<>();
-        Set<String> disabledIds = Set.copyOf(GeneralConfig.disabledModels());
+        Set<String> disabledIds = GeneralConfig.disabledModelIds();
         CatalogFile metadata;
         synchronized (LocalModelRepository.class) { metadata = readCatalog(); }
         boolean complete = true;
@@ -152,8 +157,10 @@ public final class LocalModelRepository {
                             if (builtin == null) localIds.add(source.id());
                             discoveredKeys.add(catalogKey(group, source.id()));
                             if (disabledIds.contains(source.id())) return;
+                            ArchiveSnapshot archive = builtin == null && source.archiveEntry() != null
+                                    ? archives.computeIfAbsent(source.sourceFile(), ignored -> new ArchiveSnapshot()) : null;
                             result.computeIfAbsent(source.id(), id -> discovered(new DiscoveredSource(id, group,
-                                    source.sourceFile(), source.archiveEntry(), source.binary(), generation, force, builtin), metadata));
+                                    source.sourceFile(), source.archiveEntry(), source.binary(), generation, force, builtin, archive), metadata));
                         }
 
                         @Override
@@ -179,10 +186,7 @@ public final class LocalModelRepository {
         }
         localModelIds = Set.copyOf(localIds);
         discoveredCatalog = Collections.unmodifiableMap(result);
-        if (complete) {
-            try { pruneCatalog(discoveredKeys); collectUnusedCaches(); }
-            catch (IOException error) { YesSteveModel.LOGGER.warn("[YSM] Could not prune local model catalog", error); }
-        }
+        if (complete) collectUnusedCaches(discoveredKeys);
         return discoveredCatalog;
     }
 
@@ -205,6 +209,12 @@ public final class LocalModelRepository {
 
     /** The worker returns its own metadata for the catalog worker to validate and stage. */
     public static ResolvedSource resolveSource(DiscoveredSource source) throws Exception {
+        return resolveSource(source, null, false);
+    }
+
+    /** Request workers validate the cache while reading it. A retry bypasses only the damaged object. */
+    public static ResolvedSource resolveSource(DiscoveredSource source, @Nullable ParsedModelHandoff handoff,
+                                               boolean rebuild) throws Exception {
         checkModelEnabled(source.id());
         long started = System.nanoTime();
         ModelLoadCheckpoint.check();
@@ -215,20 +225,28 @@ public final class LocalModelRepository {
             var cached = pending != null && pending.source().equals(source) ? pending.metadata() : readCatalog().models.get(key);
             previous = cached == null ? null : cached.copy();
         }
-        SourceScan scan = source.forceValidation() ? new SourceScan(source.file()) : new SourceScan();
-        SourceSnapshot snapshot = source.builtin() == null
-                ? snapshot(source.file(), previous == null ? null : previous.source, scan)
-                : source.builtin().snapshot(source.file(), previous == null ? null : previous.source);
+        SourceSnapshot prior = previous == null ? null : previous.source;
+        SourceScan scan = null;
+        SourceSnapshot snapshot;
+        if (source.builtin() != null) {
+            scan = source.builtin().scan();
+            snapshot = source.builtin().snapshot(source.file(), prior);
+        } else if (source.archive() != null) {
+            snapshot = source.archive().resolve(source.file(), prior, source.forceValidation());
+        } else {
+            scan = source.forceValidation() ? new SourceScan(source.file()) : new SourceScan();
+            snapshot = snapshot(source.file(), prior, scan);
+        }
         long snapshotReady = System.nanoTime();
         ModelLoadProfiler.duration("source snapshot/hash", started, snapshotReady);
         if (!Files.exists(source.file())) throw new NoSuchFileException(source.file().toString());
-        ServerModelData data = restoreCachedModel(source.id(), previous, snapshot, CACHE_LOCAL, false, new HashSet<>());
+        ServerModelData data = rebuild ? null : restoreCachedModel(source.id(), previous, snapshot, false, new HashSet<>());
         if (data != null) {
             try {
-                CACHE_STORE.verify(cacheReference(previous));
+                if (handoff == null) CACHE_STORE.verify(cacheReference(previous));
                 long verified = System.nanoTime();
-                ModelLoadProfiler.duration("existing cache verification", snapshotReady, verified);
-                YesSteveModel.LOGGER.info("[YSM Load] {} source stages: snapshot={}ms, cacheVerify={}ms, cacheHit=true",
+                ModelLoadProfiler.duration("existing cache lookup", snapshotReady, verified);
+                YesSteveModel.LOGGER.info("[YSM Load] {} source stages: snapshot={}ms, cacheLookup={}ms, cacheHit=true",
                         source.id(), (snapshotReady - started) / 1_000_000, (verified - snapshotReady) / 1_000_000);
                 boolean changed = !sameSnapshot(previous.source, snapshot);
                 previous.source = snapshot;
@@ -242,9 +260,9 @@ public final class LocalModelRepository {
         long parsing = System.nanoTime();
         checkModelEnabled(source.id());
         RawYsmModel raw;
-        if (source.archiveEntry() == null) raw = parseSource(source.file(), source.binary());
-        else try (FileSystem fs = FileSystems.newFileSystem(source.file(), Map.of())) {
-            raw = parseSource(fs.getPath(source.archiveEntry()), source.binary());
+        if (source.archiveEntry() == null) raw = parseSource(source.file(), source.binary(), scan);
+        else try (FileSystem fs = ModelSourceTraversal.openArchive(source.file())) {
+            raw = parseSource(fs.getPath(source.archiveEntry()), source.binary(), null);
         }
         long parsed = System.nanoTime();
         ModelLoadProfiler.duration("source read/parse", parsing, parsed);
@@ -252,12 +270,12 @@ public final class LocalModelRepository {
         checkModelEnabled(source.id());
         LocalModelValidator.validate(raw);
         long validated = System.nanoTime();
-        CachedModelFile processed = processAndCacheModel(source.id(), raw, CACHE_LOCAL, false, new HashSet<>());
+        CachedModelFile processed = processAndCacheModel(source.id(), raw, false, new HashSet<>(), handoff, rebuild);
         long cached = System.nanoTime();
         ModelLoadProfiler.duration("source validation", parsed, validated);
         ModelLoadProfiler.duration("cache serialization/compression/persistence", validated, cached);
         if (processed == null) throw new IOException("Could not cache model " + source.id());
-        CachedModelMetadata metadata = createCachedMetadata(source.id(), raw, snapshot, processed.source(), false);
+        CachedModelMetadata metadata = createCachedMetadata(processed, snapshot);
         long described = System.nanoTime();
         ModelLoadProfiler.duration("source metadata", cached, described);
         YesSteveModel.LOGGER.info("[YSM Load] {} source stages: snapshot={}ms, parse/cachePrepare={}ms, validate={}ms, cachePersist={}ms, metadata={}ms, cacheHit=false",
@@ -266,10 +284,17 @@ public final class LocalModelRepository {
         return new ResolvedSource(source, describeCachedModel(processed.data(), metadata), metadata);
     }
 
-    private static RawYsmModel parseSource(Path path, boolean binary) throws Exception {
-        if (!binary) try (YSMFolderDeserializer reader = new YSMFolderDeserializer(path)) { return reader.deserialize(); }
+    private static RawYsmModel parseSource(Path path, boolean binary, @Nullable SourceScan scan) throws Exception {
+        if (!binary) try (var reader = new YSMFolderDeserializer(path, scan == null ? null : scan.folderResources(path))) {
+            return reader.deserialize();
+        }
         long readStarted = System.nanoTime();
-        byte[] bytes = ModelCacheStore.readBounded(path);
+        try (var input = ModelCacheStore.readInput(path)) {
+            return parseBinarySource(path, input.data(), readStarted);
+        }
+    }
+
+    private static RawYsmModel parseBinarySource(Path path, byte[] bytes, long readStarted) throws Exception {
         ModelLoadProfiler.duration("encrypted source read", readStarted, System.nanoTime());
         int version = YesModelUtils.getYsmCryptoVersion(bytes);
         if (version == -1) throw new IOException("Unknown YSM crypto version: " + path);
@@ -288,18 +313,6 @@ public final class LocalModelRepository {
                 return raw;
             }
         }
-    }
-
-    private static boolean sameSnapshot(SourceSnapshot previous, SourceSnapshot current) {
-        if (previous == current) return true;
-        if (!Objects.equals(previous.path, current.path) || !Objects.equals(previous.fingerprint, current.fingerprint)
-                || previous.files == null || previous.files.size() != current.files.size()) return false;
-        return current.files.entrySet().stream().allMatch(entry -> {
-            SourceFileState old = previous.files.get(entry.getKey());
-            SourceFileState value = entry.getValue();
-            return old != null && value != null && old.size == value.size && old.modified == value.modified
-                    && Objects.equals(old.sha256, value.sha256);
-        });
     }
 
     public static synchronized boolean stageResolved(ResolvedSource resolved) {
@@ -325,19 +338,14 @@ public final class LocalModelRepository {
         return entry != null && entry.source().equals(source) && !GeneralConfig.isModelDisabled(source.id());
     }
 
-    private static synchronized void pruneCatalog(Set<String> discoveredKeys) throws IOException {
-        CatalogFile previous = readCatalogForCleanup();
-        CatalogFile next = new CatalogFile();
-        previous.models.forEach((key, value) -> { if (discoveredKeys.contains(key)) next.models.put(key, value); });
-        if (next.models.size() == previous.models.size()) return;
-        writeCatalog(next);
-        catalogStore.remember(next);
-    }
+    public static void collectUnusedCaches() { collectUnusedCaches(null); }
 
-    public static synchronized void collectUnusedCaches() {
+    private static synchronized void collectUnusedCaches(@Nullable Set<String> discoveredKeys) {
         try {
+            CatalogFile catalog = readCatalogForCleanup();
+            if (discoveredKeys != null && catalog.models.keySet().retainAll(discoveredKeys)) writeCatalog(catalog);
             List<ModelCacheStore.Reference> sources = new ArrayList<>();
-            for (CachedModelMetadata metadata : readCatalogForCleanup().models.values()) {
+            for (CachedModelMetadata metadata : catalog.models.values()) {
                 ModelCacheStore.Reference reference = cacheReference(metadata);
                 if (reference == null) throw new IOException("Local cache reference cannot be resolved");
                 sources.add(reference);
@@ -368,18 +376,11 @@ public final class LocalModelRepository {
         Map<String, CachedModelMetadata> models = new LinkedHashMap<>();
     }
 
-    private static class CachedModelMetadata extends ModelMetadataSnapshot {
+    private static class CachedModelMetadata extends ModelCatalogMetadata {
         SourceSnapshot source;
-        boolean auth;
-        boolean customSkinModel;
-        Map<String, String[]> animations;
-        String[] textures;
-        String[][] projectiles;
-        String[][] vehicles;
         long cacheSize;
         long cacheModified;
         transient boolean changed;
-        transient ServerModelData restored;
         String cacheObject;
 
         CachedModelMetadata copy() {
@@ -471,7 +472,7 @@ public final class LocalModelRepository {
         ForkJoinPool pool = createLoadPool();
         try {
             CatalogFile previousCatalog = readCatalog();
-            CatalogLoad load = new CatalogLoad(previousCatalog, Set.copyOf(GeneralConfig.disabledModels()));
+            CatalogLoad load = new CatalogLoad(previousCatalog, GeneralConfig.disabledModelIds());
             CatalogFile nextCatalog = new CatalogFile();
             List<Path> roots = ModelFolders.roots();
             SourceScan snapshots = refreshCustomFiles ? new SourceScan(roots.toArray(Path[]::new)) : new SourceScan();
@@ -594,24 +595,24 @@ public final class LocalModelRepository {
                     }
                     CachedModelMetadata metadata = previous.models.get(key);
                     SourceSnapshot current = snapshot(source.sourceFile(), metadata == null ? null : metadata.source, snapshots);
-                    ServerModelData cached = restoreCachedModel(source.id(), metadata, current, CACHE_LOCAL, false, validCaches);
+                    ServerModelData cached = restoreCachedModel(source.id(), metadata, current, false, validCaches);
                     if (cached != null) {
-                        metadata.changed = metadata.source != current;
+                        metadata.changed = !sameSnapshot(metadata.source, current);
                         metadata.source = current;
                         loaded.put(source.id(), cached);
                         next.put(key, metadata);
                         return;
                     }
-                    RawYsmModel raw = parseSource(source.path(), source.binary());
+                    RawYsmModel raw = parseSource(source.path(), source.binary(), snapshots);
                     LocalModelValidator.validate(raw);
-                    CachedModelFile processed = processAndCacheModel(source.id(), raw, CACHE_LOCAL, false, validCaches);
+                    CachedModelFile processed = processAndCacheModel(source.id(), raw, false, validCaches, null, false);
                     if (processed == null) {
                         failures.add(source.id());
                         return;
                     }
                     loaded.put(source.id(), processed.data());
                     try {
-                        next.put(key, createCachedMetadata(source.id(), raw, current, processed.source(), false));
+                        next.put(key, createCachedMetadata(processed, current));
                     } catch (IOException error) {
                         YesSteveModel.LOGGER.warn("Failed to cache model metadata: " + source.id(), error);
                     }
@@ -653,7 +654,7 @@ public final class LocalModelRepository {
     }
 
     @Nullable
-    private static ServerModelData restoreCachedModel(String modelId, @Nullable CachedModelMetadata cached, SourceSnapshot current, Path cacheDir, boolean isAuth, Set<String> validCaches) {
+    private static ServerModelData restoreCachedModel(String modelId, @Nullable CachedModelMetadata cached, SourceSnapshot current, boolean isAuth, Set<String> validCaches) {
         if (cached == null || cached.source == null || cached.source.fingerprint == null || !cached.source.fingerprint.equals(current.fingerprint) || cached.auth != isAuth || cached.properties == null || cached.properties.sha256 == null || cached.properties.sha256.isEmpty()) return null;
         try {
             ModelCacheStore.Reference reference = cacheReference(cached);
@@ -666,12 +667,7 @@ public final class LocalModelRepository {
             validCaches.add(cacheFileName);
             if (cached.restored != null) return cached.restored;
 
-            ServerModelInfo info = cached.restore();
-            ServerAnimationInfo animations = new ServerAnimationInfo(cached.animations != null ? cached.animations : Collections.emptyMap(), cached.textures != null ? cached.textures : new String[0]);
-            String[][] projectiles = cached.projectiles != null ? cached.projectiles : new String[0][];
-            String[][] vehicles = cached.vehicles != null ? cached.vehicles : new String[0][];
-            validCaches.add(cacheFileName);
-            cached.restored = new ServerModelData(modelId, animations, projectiles, vehicles, info, cached.customSkinModel, isAuth);
+            cached.restored = cached.modelData(modelId, cached.restore());
             return cached.restored;
         } catch (Exception e) {
             YesSteveModel.LOGGER.warn("Failed to restore cached model metadata: " + modelId, e);
@@ -679,20 +675,10 @@ public final class LocalModelRepository {
         }
     }
 
-    private static CachedModelMetadata createCachedMetadata(String modelId, RawYsmModel raw, SourceSnapshot source, ModelCacheStore.Reference reference, boolean isAuth) throws IOException {
-        CachedModelMetadata cached = new CachedModelMetadata();
+    private static CachedModelMetadata createCachedMetadata(CachedModelFile processed, SourceSnapshot source) throws IOException {
+        CachedModelMetadata cached = processed.metadata();
         cached.source = source;
-        cached.auth = isAuth;
-        cached.customSkinModel = "misc/2_steve".equals(modelId) || "misc/1_alex".equals(modelId);
-        ModelMetadataSnapshot.captureInto(raw, cached);
-        cached.animations = new LinkedHashMap<>();
-        for (Map.Entry<String, RawYsmModel.RawAnimationFile> entry : raw.mainEntity.animationFiles.entrySet()) {
-            cached.animations.put(entry.getKey(), entry.getValue().animations.keySet().toArray(new String[0]));
-        }
-        cached.textures = raw.mainEntity.textures.keySet().toArray(new String[0]);
-        cached.projectiles = raw.projectiles.stream().map(value -> value.matchIds != null ? value.matchIds : new String[0]).toArray(String[][]::new);
-        cached.vehicles = raw.vehicles.stream().map(value -> value.matchIds != null ? value.matchIds : new String[0]).toArray(String[][]::new);
-
+        ModelCacheStore.Reference reference = processed.source();
         Path cacheFile = reference.file();
         cached.cacheObject = CACHE_STORE.objectName(reference);
         BasicFileAttributes attributes = Files.readAttributes(cacheFile, BasicFileAttributes.class);
@@ -709,34 +695,40 @@ public final class LocalModelRepository {
         }
     }
 
-    private record CachedModelFile(ServerModelData data, ModelCacheStore.Reference source) { }
+    private record CachedModelFile(CachedModelMetadata metadata, ModelCacheStore.Reference source) {
+        ServerModelData data() { return metadata.restored; }
+    }
 
-    private static CachedModelFile processAndCacheModel(String modelId, RawYsmModel model, Path localCacheDir, boolean isAuth, Set<String> validCacheFiles) {
+    private static CachedModelFile processAndCacheModel(String modelId, RawYsmModel model, boolean isAuth,
+                                                        Set<String> validCacheFiles, @Nullable ParsedModelHandoff handoff,
+                                                        boolean rebuild) {
         String sha256 = model.properties.sha256;
         if (sha256 == null || sha256.isEmpty()) return null;
 
         try {
             ModelCacheStore.Reference reference;
-            try (YSMByteBuf serialized = YSMBinarySerializer.serializeCache(model);
-                 var payload = new YsmCrypt.CachePayload(serialized.toArray(), 32)) {
-                reference = CACHE_STORE.write(payload);
-                parsedModelHandoff.offer(modelId, reference, model, payload.data().length);
+            try (YSMByteBuf serialized = YSMBinarySerializer.serializeCache(model)) {
+                var buffer = serialized.getRawBuf();
+                int length = buffer.readableBytes();
+                int offset = buffer.hasArray() ? buffer.arrayOffset() + buffer.readerIndex() : 0;
+                byte[] bytes = buffer.hasArray() ? buffer.array() : serialized.toArray();
+                reference = CACHE_STORE.write(bytes, offset, length, 32, rebuild);
+                ModelLoadCheckpoint.check();
+                if (handoff != null) handoff.offerSerialized(modelId, reference, model, bytes, offset, length);
+                else parsedModelHandoff.offer(modelId, reference, model, length);
             }
             validCacheFiles.add(reference.file().getFileName().toString());
-
-            boolean isCustomSkinModel = "misc/2_steve".equals(modelId) || "misc/1_alex".equals(modelId); // 对没错就是写死的
-
-            return new CachedModelFile(mapToDataClass(modelId, model, isAuth, isCustomSkinModel), reference);
+            CachedModelMetadata metadata = new CachedModelMetadata();
+            metadata.describe(modelId, model, isAuth);
+            return new CachedModelFile(metadata, reference);
+        } catch (CancellationException cancelled) {
+            throw cancelled;
         } catch (Exception e) {
             YesSteveModel.LOGGER.error("Failed to process and cache model: " + modelId, e);
             return null;
         }
     }
 
-
-    private static ServerModelData mapToDataClass(String modelId, RawYsmModel raw, boolean isAuth, boolean isCustomSkinModel) {
-        return ModelCatalogMetadata.fromModel(modelId, raw, isAuth, isCustomSkinModel);
-    }
 
     public static Optional<ServerModelData> getModelDefinition(String str) {
         return Optional.ofNullable(CACHE_NAME_INFO.get(str));
@@ -766,7 +758,7 @@ public final class LocalModelRepository {
                 if (!allowed || !Files.exists(source)) return null;
                 SourceSnapshot current = builtin == null ? snapshot(source, cached.source, new ConcurrentHashMap<>())
                         : builtin.snapshot(source, cached.source);
-                ServerModelData restored = restoreCachedModel(modelId, cached, current, CACHE_LOCAL, false, new HashSet<>());
+                ServerModelData restored = restoreCachedModel(modelId, cached, current, false, new HashSet<>());
                 return restored == null ? null : describeCachedModel(restored, cached);
             } catch (Exception e) {
                 YesSteveModel.LOGGER.debug("[YSM Load] Selected source needs a full scan: {}", modelId, e);
@@ -845,7 +837,7 @@ public final class LocalModelRepository {
 
     private static String computeModelSourceState() throws IOException {
         return computeModelSourceState(ModelFolders.roots(), new SourceScan(), BuiltinModelSource.open(FOLDER, false),
-                Set.copyOf(GeneralConfig.disabledModels()));
+                GeneralConfig.disabledModelIds());
     }
 
     private static String computeModelSourceState(List<Path> roots, SourceScan snapshots, BuiltinModelSource builtin, Set<String> disabledIds) throws IOException {

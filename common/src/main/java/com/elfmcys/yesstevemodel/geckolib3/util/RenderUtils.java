@@ -54,7 +54,13 @@ public final class RenderUtils {
             return true;
         }
         boolean hidden = isLocatorHidden(locatorHierarchy);
-        for (int i = 0; i < locatorHierarchy.size() - 1; i++) {
+        applyLocator(poseStack, locatorHierarchy, 0);
+        return hidden;
+    }
+
+    /** Apply the remaining path after a caller has already positioned the shared ancestors. */
+    public static void applyLocator(PoseStack poseStack, List<? extends IBone> locatorHierarchy, int firstBone) {
+        for (int i = firstBone; i < locatorHierarchy.size() - 1; i++) {
             RenderUtils.prepMatrixForBone(poseStack, locatorHierarchy.get(i));
         }
         IBone lastBone = locatorHierarchy.get(locatorHierarchy.size() - 1);
@@ -62,7 +68,6 @@ public final class RenderUtils {
         RenderUtils.translateToPivotPoint(poseStack, lastBone);
         RenderUtils.rotateMatrixAroundBone(poseStack, lastBone);
         RenderUtils.scaleMatrixForBone(poseStack, lastBone);
-        return hidden;
     }
 
     /** A hidden or collapsed locator is the model's explicit request to hide its attached item. */

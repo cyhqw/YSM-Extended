@@ -38,6 +38,11 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         this.preparation = TexturePredecoder.state(this, source);
     }
 
+    /** Compressed bytes kept for reloads plus a possible RGBA upload. */
+    public long estimatedRetainedBytes() {
+        return source.data.length + Math.clamp(source.estimatedBytes(), 0L, Integer.MAX_VALUE);
+    }
+
     /** Classified data stores pixel flags first, followed by one flag per 8x8 tile. */
     public record AlphaData(int width, int height, byte[] alpha, boolean classified, int uniformFlags,
                             long decodeNanos, long acquireNanos, long extractionNanos) {
@@ -88,6 +93,11 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     /** May run during background model preparation. Never allocates a GPU texture. */
     public void prepareAsync() {
         this.preparation.prepare();
+    }
+
+    /** Promote an existing preload, or queue the pixels for a pending render-thread upload. */
+    public void prepareForUpload(int priority) {
+        this.preparation.prepare(priority);
     }
 
     public boolean isPreparationPending() {
@@ -180,7 +190,7 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         }
     }
 
-    public Map<ShadersTextureType, ? extends AbstractTexture> getSuffixTextures() {
+    public Map<ShadersTextureType, OuterFileTexture> getSuffixTextures() {
         return this.suffixTextures;
     }
 }

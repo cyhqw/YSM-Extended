@@ -92,8 +92,9 @@ public abstract class GeoEntityRenderer<TEntity extends Entity, T extends Animat
         if (model == null) return;
         var client = Minecraft.getInstance();
         boolean visible = preview != null || client.player != null && !entity.isInvisibleTo(client.player);
-        state.renderType = getRenderType(animatable.getTextureLocation(), visible, state.appearsGlowing(),
-                model.getGeoModel().isTranslucentTexture(animatable.getTextureIndex()));
+        int textureIndex = animatable.getTextureIndex();
+        boolean translucent = model.getGeoModel().isTranslucentTexture(textureIndex);
+        state.renderType = getRenderType(animatable.getTextureLocation(), visible, state.appearsGlowing(), translucent);
         PoseStack local = new PoseStack();
         if ((preview == null || !preview.overridesPose()) && !GeneralConfig.DISABLE_VEHICLE_MODEL.get()) {
             ModelPreviewRenderer.renderVehicleModel(entity, local, partialTick);
@@ -104,7 +105,8 @@ public abstract class GeoEntityRenderer<TEntity extends Entity, T extends Animat
         var color = getRenderColor(animatable, partialTick);
         if (state.renderType != null) state.mesh = extractMesh(model, animatable, local, 0,
                 state.lightCoords, OverlayTexture.NO_OVERLAY, color.getRed() / 255f,
-                color.getGreen() / 255f, color.getBlue() / 255f, color.getAlpha() / 255f);
+                color.getGreen() / 255f, color.getBlue() / 255f, color.getAlpha() / 255f,
+                animatable.isModelReady() && translucent ? textureIndex : -1);
         List<LayerSnapshot> layers = new ArrayList<>();
         extractLayers(entity, partialTick, layers);
         state.layers = List.copyOf(layers);

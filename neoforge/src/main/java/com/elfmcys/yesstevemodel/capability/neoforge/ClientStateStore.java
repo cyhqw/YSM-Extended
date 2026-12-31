@@ -11,6 +11,9 @@ import java.util.function.Supplier;
 public final class ClientStateStore {
     private static final ClientEntityStateStore STATES = new ClientEntityStateStore();
     private ClientStateStore() {}
+    public static <T> Optional<T> find(Entity entity, Class<T> type) {
+        return STATES.find(entity, type);
+    }
     public static <T> Optional<T> get(Entity entity, Class<T> type, Supplier<T> factory) {
         return STATES.get(entity, type, factory);
     }

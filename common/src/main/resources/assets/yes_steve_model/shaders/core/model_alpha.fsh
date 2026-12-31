@@ -13,9 +13,15 @@ in vec4 vertexPerFaceColorFront;
 in vec4 lightMapColor;
 in vec4 overlayColor;
 in vec2 texCoord0;
+#ifdef YSM_SKINNING
+flat in uint cullBackFace;
+#endif
 out vec4 fragColor;
 
 void main() {
+#ifdef YSM_SKINNING
+    if (cullBackFace != 0u && !gl_FrontFacing) discard;
+#endif
     vec4 color = texture(Sampler0, texCoord0);
     // Classify sampled alpha before entity tint/opacity, as in the original GPU path.
     if (color.a < 0.1) {
@@ -23,7 +29,7 @@ void main() {
     }
 #if YSM_ALPHA_PASS == 1
     if (color.a < 0.99) discard;
-#else
+#elif YSM_ALPHA_PASS == 2
     if (color.a >= 0.99) discard;
 #endif
     vec4 faceVertexColor = gl_FrontFacing ? vertexPerFaceColorFront : vertexPerFaceColorBack;

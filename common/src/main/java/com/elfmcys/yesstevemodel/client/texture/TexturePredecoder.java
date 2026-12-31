@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.lang.ref.Cleaner;
+import java.util.LinkedHashSet;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -23,6 +24,12 @@ final class TexturePredecoder {
                 thread.setDaemon(true);
                 return thread;
             });
+    private static final int PRELOAD = Integer.MAX_VALUE;
+    // One monitor protects queue membership, image ownership and reservation accounting. No decoder
+    // or user-supplied executor runs under this lock. Neither collection keeps the texture owner alive.
+    private static final Object LOCK = new Object();
+    private static final LinkedHashSet<State> WAITING = new LinkedHashSet<>();
+    private static final LinkedHashSet<State> IDLE = new LinkedHashSet<>();
     private static long reservedBytes;
     private static int requests;
 
@@ -39,19 +46,67 @@ final class TexturePredecoder {
         return state;
     }
 
-    private static synchronized boolean reserve(long bytes) {
+    private static boolean reserve(long bytes) {
         if (bytes <= 0 || bytes > MAX_BYTES - reservedBytes || requests >= MAX_REQUESTS) return false;
         reservedBytes += bytes;
         requests++;
         return true;
     }
 
-    private static synchronized void release(long bytes) {
+    private static void release(long bytes) {
         reservedBytes -= bytes;
         requests--;
     }
 
-    static synchronized long reservedBytes() { return reservedBytes; }
+    static long reservedBytes() {
+        synchronized (LOCK) { return reservedBytes; }
+    }
+
+    private static boolean makeRoom(int priority) {
+        if (WAITING.size() < MAX_REQUESTS) return true;
+        if (priority == PRELOAD) return false;
+        State victim = null;
+        for (State candidate : WAITING) {
+            if (candidate.priority > priority && (victim == null || candidate.priority >= victim.priority)) {
+                victim = candidate;
+            }
+        }
+        if (victim == null) return false;
+        WAITING.remove(victim);
+        victim.retry = victim.priority != PRELOAD;
+        return true;
+    }
+
+    private static Request admit() {
+        synchronized (LOCK) {
+            if (WAITING.isEmpty()) return null;
+            State next = WAITING.getFirst();
+            for (State candidate : WAITING) {
+                if (candidate.priority < next.priority) next = candidate;
+            }
+            // A visible upload must be able to progress even if unused preloads hold the whole budget.
+            while (!reserve(next.expectedBytes)) {
+                if (next.priority == PRELOAD || IDLE.isEmpty()) return null;
+                IDLE.removeFirst().discardLocked();
+            }
+            WAITING.remove(next);
+            next.request = new Request(next);
+            return next.request;
+        }
+    }
+
+    private static void dispatch() {
+        for (Request next; (next = admit()) != null; ) {
+            try {
+                next.state.submit.accept(next);
+            } catch (RuntimeException | Error failure) {
+                synchronized (LOCK) {
+                    if (next.state.request == next) next.state.discardLocked();
+                }
+                if (!(failure instanceof RejectedExecutionException)) throw failure;
+            }
+        }
+    }
 
     @FunctionalInterface
     interface Decoder { NativeImage read(byte[] data) throws IOException; }
@@ -82,6 +137,9 @@ final class TexturePredecoder {
         private final Decoder decoder;
         private Request request;
         private Image ready;
+        private int priority = PRELOAD;
+        private boolean retry;
+        private long generation;
 
         State(byte[] data) { this(data, EXECUTOR::execute, TexturePredecoder::decode); }
 
@@ -96,25 +154,49 @@ final class TexturePredecoder {
             this.decoder = decoder;
         }
 
-        synchronized void prepare() {
-            if (request != null || ready != null) return;
-            long bytes = expectedBytes;
-            if (!reserve(bytes)) return;
-            Request next = new Request(data, bytes, decoder);
-            request = next;
-            try {
-                submit.accept(next);
-            } catch (RejectedExecutionException rejected) {
-                request = null;
-                next.cancel();
+        void prepare() { prepare(PRELOAD); }
+
+        void prepare(int requestedPriority) {
+            if (expectedBytes <= 0 || expectedBytes > MAX_BYTES) return;
+            synchronized (LOCK) {
+                if (requestedPriority < priority) {
+                    priority = requestedPriority;
+                    IDLE.remove(this);
+                }
+                if (request != null || ready != null) return;
+                if (!WAITING.contains(this)) {
+                    if (!makeRoom(priority)) {
+                        retry = priority != PRELOAD;
+                        return;
+                    }
+                    retry = false;
+                    WAITING.add(this);
+                }
             }
+            dispatch();
         }
 
-        synchronized boolean pending() { return request != null && request.pending(); }
+        boolean pending() {
+            synchronized (LOCK) {
+                if (!retry) return WAITING.contains(this) || request != null && !request.finished;
+                if (WAITING.size() == MAX_REQUESTS) return true;
+                WAITING.add(this);
+                retry = false;
+            }
+            dispatch();
+            return true;
+        }
 
         Image takeOrRead() throws IOException {
             Request previous;
-            synchronized (this) {
+            long ticket;
+            boolean waiting;
+            synchronized (LOCK) {
+                waiting = WAITING.remove(this);
+                IDLE.remove(this);
+                priority = PRELOAD;
+                retry = false;
+                ticket = generation;
                 if (ready != null) {
                     Image result = ready;
                     ready = null;
@@ -123,28 +205,49 @@ final class TexturePredecoder {
                 previous = request;
                 request = null;
             }
-            Image prepared = previous == null ? null : previous.takeOrRead();
-            if (prepared != null) return prepared;
-            long started = System.nanoTime();
-            NativeImage decoded = decoder.read(data);
-            return new Image(decoded, 0, System.nanoTime() - started);
+            // A model worker may consume an unadmitted analysis request directly. The upload queue
+            // polls pending() first, leaving the render thread free to process already prepared images.
+            if (waiting) dispatch();
+            Image image = previous == null ? null : previous.takeOrRead();
+            if (image == null) {
+                long started = System.nanoTime();
+                image = new Image(decoder.read(data), 0, System.nanoTime() - started);
+            }
+            image.generation = ticket;
+            return image;
         }
 
         /** Successful admission transfers the caller's existing pixels, not another decode. */
-        synchronized boolean retain(Image image) {
-            if (request != null || ready != null || !image.reserve()) return false;
-            ready = image;
+        boolean retain(Image image) {
+            synchronized (LOCK) {
+                if (image.generation != generation || request != null || ready != null || WAITING.contains(this)
+                        || !image.reserve()) return false;
+                ready = image;
+                retry = false;
+                if (priority == PRELOAD) IDLE.add(this);
+            }
+            dispatch();
             return true;
         }
 
         @Override
-        public synchronized void run() {
+        public void run() {
+            synchronized (LOCK) { discardLocked(); }
+            dispatch();
+        }
+
+        private void discardLocked() {
+            generation++;
+            priority = PRELOAD;
+            retry = false;
+            WAITING.remove(this);
+            IDLE.remove(this);
             if (ready != null) {
-                ready.close();
+                ready.closeLocked();
                 ready = null;
             }
             if (request != null) {
-                request.cancel();
+                request.cancelLocked();
                 request = null;
             }
         }
@@ -154,6 +257,7 @@ final class TexturePredecoder {
         final NativeImage image;
         final long decodeNanos;
         private long reservation;
+        private long generation;
         private boolean closed;
 
         Image(NativeImage image, long reservation) {
@@ -177,6 +281,11 @@ final class TexturePredecoder {
 
         @Override
         public void close() {
+            synchronized (LOCK) { closeLocked(); }
+            dispatch();
+        }
+
+        private void closeLocked() {
             if (closed) return;
             closed = true;
             try {
@@ -191,23 +300,17 @@ final class TexturePredecoder {
     }
 
     private static final class Request implements Runnable {
-        private final byte[] data;
-        private final long bytes;
-        private final Decoder decoder;
+        private final State state;
         private boolean started, finished, cancelled, ownsReservation = true;
         private NativeImage ready;
         private IOException failure;
         private long decodeNanos;
 
-        Request(byte[] data, long bytes, Decoder decoder) {
-            this.data = data;
-            this.bytes = bytes;
-            this.decoder = decoder;
-        }
+        Request(State state) { this.state = state; }
 
         @Override
         public void run() {
-            synchronized (this) {
+            synchronized (LOCK) {
                 if (cancelled || started) return;
                 started = true;
             }
@@ -215,14 +318,14 @@ final class TexturePredecoder {
             IOException error = null;
             long startedAt = System.nanoTime();
             try {
-                decoded = decoder.read(data);
-                if ((long) decoded.getWidth() * decoded.getHeight() * 4 != bytes) {
+                decoded = state.decoder.read(state.data);
+                if ((long) decoded.getWidth() * decoded.getHeight() * 4 != state.expectedBytes) {
                     throw new IOException("Decoded texture size disagrees with its dimensions");
                 }
             } catch (IOException | RuntimeException exception) {
                 error = exception instanceof IOException io ? io : new IOException("Texture decode failed", exception);
             } finally {
-                synchronized (this) {
+                synchronized (LOCK) {
                     decodeNanos = System.nanoTime() - startedAt;
                     finished = true;
                     failure = error;
@@ -234,46 +337,37 @@ final class TexturePredecoder {
                         }
                     } else {
                         ready = decoded;
+                        if (state.request == this && state.priority == PRELOAD) IDLE.add(state);
                     }
-                    notifyAll();
+                    LOCK.notifyAll();
                 }
+                dispatch();
             }
         }
-
-        synchronized boolean pending() { return !finished && !cancelled; }
 
         Image takeOrRead() throws IOException {
             // A queued decode can run here; an already running worker is reused instead of cancelled and repeated.
             EXECUTOR.remove(this);
             run();
-            synchronized (this) {
-                while (!finished && !cancelled) {
-                    try {
-                        wait();
-                    } catch (InterruptedException error) {
-                        cancel();
-                        Thread.currentThread().interrupt();
-                        throw new IOException("Interrupted while decoding model texture", error);
-                    }
+            try {
+                synchronized (LOCK) {
+                    while (!finished && !cancelled) LOCK.wait();
+                    if (failure != null) throw failure;
+                    if (ready == null) return null;
+                    Image result = new Image(ready, state.expectedBytes, decodeNanos);
+                    ready = null;
+                    ownsReservation = false;
+                    return result;
                 }
-                return takeCompleted();
+            } catch (InterruptedException error) {
+                synchronized (LOCK) { cancelLocked(); }
+                dispatch();
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while decoding model texture", error);
             }
         }
 
-        private Image takeCompleted() throws IOException {
-            if (failure != null) throw failure;
-            if (ready != null) {
-                Image result = new Image(ready, bytes, decodeNanos);
-                ready = null;
-                ownsReservation = false; // Upload now owns both the pixels and their reservation.
-                cancelled = true;
-                return result;
-            }
-            cancel();
-            return null;
-        }
-
-        synchronized void cancel() {
+        private void cancelLocked() {
             cancelled = true;
             if (ready != null) {
                 try {
@@ -287,13 +381,13 @@ final class TexturePredecoder {
                 releaseReservation();
             }
             // A running decoder releases its reservation and pixels on completion.
-            notifyAll();
+            LOCK.notifyAll();
         }
 
         private void releaseReservation() {
             if (ownsReservation) {
                 ownsReservation = false;
-                release(bytes);
+                release(state.expectedBytes);
             }
         }
     }

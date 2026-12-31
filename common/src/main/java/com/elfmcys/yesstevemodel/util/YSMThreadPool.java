@@ -40,6 +40,10 @@ public final class YSMThreadPool {
         return EXECUTOR.submit(runnable);
     }
 
+    public static void execute(Runnable runnable) {
+        EXECUTOR.execute(runnable);
+    }
+
     public static <T> Future<T> submitCallable(Callable<T> callable) {
         return EXECUTOR.submit(callable);
     }

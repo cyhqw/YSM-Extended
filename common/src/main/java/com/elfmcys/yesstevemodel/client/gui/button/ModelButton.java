@@ -11,7 +11,6 @@ import com.elfmcys.yesstevemodel.client.gui.ModelTransferIndicator;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.model.PlayerModelBundle;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
-import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
@@ -176,13 +175,10 @@ public class ModelButton extends Button {
         }
         if (ClientModelManager.isModelPending(this.targetModelId)) {
             drawPending(guiGraphics, font, this.targetModelId, x, y, this.width, previewHeight, this.transferMotion);
-        } else {
-            float previewScale = 30.0f * Math.min(1.0f, Math.min(this.width / 52.0f, previewHeight / 70.0f));
-            guiGraphics.enableScissor(x, y, x + this.width, y + previewHeight);
-            ModelPreviewRenderer.renderLivingEntityPreview(guiGraphics, x + this.width / 2.0f, y + previewHeight - previewScale / 6.0f,
-                    previewScale, minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), this.modelIdHolder,
-                    RendererManager.getPlayerRenderer(), this.disablePreviewRotation, true);
-            guiGraphics.disableScissor();
+        } else if (!ModelPreviewRenderer.renderCardPreview(guiGraphics, x + 1, y + 1, this.width - 2, previewHeight - 2,
+                minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true), this.modelIdHolder,
+                this.disablePreviewRotation, null)) {
+            drawLoading(guiGraphics, x + this.width / 2.0f, y + previewHeight / 2.0f, 8.0f, transferMotion);
         }
         guiGraphics.nextStratum();
         if (this.foregroundTexture != null && this.foregroundTexture.getResourceLocation().isPresent()) {
@@ -249,7 +245,7 @@ public class ModelButton extends Button {
         if (ClientModelManager.isRemoteModelMissingCache(id)) {
             ModelTransferIndicator.draw(graphics, font, x, y, width, height, ClientModelManager.modelTransfer(id), motion);
         } else if (state == ModelCatalogEntry.State.QUEUED || state == ModelCatalogEntry.State.LOADING) {
-            drawLoading(graphics, x + width / 2.0f, y + height / 2.0f, 8.0f);
+            drawLoading(graphics, x + width / 2.0f, y + height / 2.0f, 8.0f, motion);
         } else if (state != ModelCatalogEntry.State.READY) {
             Component label = Component.translatable(state == ModelCatalogEntry.State.FAILED
                     ? "gui.yes_steve_model.config.model_blacklist.unavailable"
@@ -262,11 +258,15 @@ public class ModelButton extends Button {
     }
 
     public static void drawLoading(GuiGraphicsExtractor guiGraphics, float centerX, float centerY, float radius) {
+        drawLoading(guiGraphics, centerX, centerY, radius, true);
+    }
+
+    public static void drawLoading(GuiGraphicsExtractor guiGraphics, float centerX, float centerY, float radius, boolean motion) {
         Font font = Minecraft.getInstance().font;
         int labelWidth = font.width("YSME");
         int labelX = Math.round(centerX - labelWidth / 2.0f);
         int labelY = Math.round(centerY - 9.0f / 2.0f);
-        float time = (float)(System.nanoTime() % 1_600_000_000L) / 1.6E9f;
+        float time = motion ? (float) (System.nanoTime() % 1_600_000_000L) / 1.6E9f : 0;
         float sweepCenter = time * (labelWidth + 10.0f) - 5.0f;
         int cursorX = labelX;
         boolean whiteRounded = WhiteRoundedUi.active();
@@ -275,7 +275,7 @@ public class ModelButton extends Button {
             int letterWidth = font.width(letter);
             float distance = Math.abs(cursorX + letterWidth / 2.0f - labelX - sweepCenter);
             float reflection = Math.max(0.0f, 1.0f - distance / 3.5f);
-            int alpha = Mth.lerpInt(reflection, 0xB0, 0xFF);
+            int alpha = motion ? Mth.lerpInt(reflection, 0xB0, 0xFF) : 0xFF;
             int rgb = whiteRounded ? WhiteRoundedUi.color(LOADING_COLORS[index]) & 0xFFFFFF : 0xFFFFFF;
             int color = alpha << 24 | rgb;
             guiGraphics.text(font, letter, cursorX, labelY, color, false);

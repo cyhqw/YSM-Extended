@@ -41,14 +41,24 @@ public final class ModelAnimationConverter {
             case 13 -> !CompatPolicy.IRONS_SPELLBOOKS;
             default -> false;
         };
+        var preview = ModelExpressionParser.preview();
         Map<String, Animation> result = LinkedHashMap.newLinkedHashMap(animFile.animations.size());
         for (RawYsmModel.RawAnimation ra : animFile.animations.values()) {
             ILoopType loopMode = ILoopType.EDefaultLoopTypes.PLAY_ONCE;
             if (ra.loopMode == 1) loopMode = ILoopType.EDefaultLoopTypes.LOOP;
             else if (ra.loopMode == 3) loopMode = ILoopType.EDefaultLoopTypes.HOLD_ON_LAST_FRAME;
 
-            List<BoneAnimation> boneAnims = deferBones && !ra.boneAnimations.isEmpty()
-                    ? new DeferredBones(ra.boneAnimations) : buildBones(ra.boneAnimations);
+            List<BoneAnimation> boneAnims;
+            if (ra.boneAnimations.isEmpty()) {
+                boneAnims = List.of();
+            } else if (deferBones || preview != null && !preview.usesClip(ra.name)) {
+                var lazy = new DeferredBones(ra.boneAnimations);
+                // Inactive compatibility clips remain on-demand even after the player upgrade.
+                if (!deferBones) preview.defer(lazy);
+                boneAnims = lazy;
+            } else {
+                boneAnims = buildBones(ra.boneAnimations);
+            }
 
             List<EventKeyFrame<String>> soundEffects = new ArrayList<>();
             for (RawYsmModel.RawSoundEffect rse : ra.soundEffects) {
@@ -89,31 +99,45 @@ public final class ModelAnimationConverter {
         return bones;
     }
 
+    /** Count the same authored keys before and after promotion without preparing a preview. */
+    public static long keyframeCount(Animation clip) {
+        if (clip.boneAnimations instanceof DeferredBones deferred) return deferred.keyframes;
+        long count = 0;
+        for (var bone : clip.boneAnimations) {
+            count += (long) bone.rotationKeyFrames.size() + bone.positionKeyFrames.size() + bone.scaleKeyFrames.size();
+        }
+        return count;
+    }
+
     /** Names, events and list sizes stay available for browsing. Each clip builds once on first use. */
-    private static final class DeferredBones extends AbstractList<BoneAnimation> {
+    static final class DeferredBones extends AbstractList<BoneAnimation> {
         private final int size;
+        private final long keyframes;
         private List<RawYsmModel.RawBoneAnimation> source;
         private volatile List<BoneAnimation> prepared;
 
         DeferredBones(List<RawYsmModel.RawBoneAnimation> source) {
             this.source = source;
             this.size = source.size();
+            long count = 0;
+            for (var bone : source) count += (long) bone.rotation.size() + bone.position.size() + bone.scale.size();
+            this.keyframes = count;
         }
 
         @Override public int size() { return size; }
 
         @Override public BoneAnimation get(int index) {
             var bones = prepared;
-            return (bones != null ? bones : prepare()).get(index);
+            if (bones != null) return bones.get(index);
+            try (var ignored = ModelExpressionParser.begin()) {
+                return prepareInScope().get(index);
+            }
         }
 
-        private synchronized List<BoneAnimation> prepare() {
+        synchronized List<BoneAnimation> prepareInScope() {
             if (prepared == null) {
-                // The model build's thread-local expression cache has already closed by playback.
-                try (var ignored = ModelExpressionParser.begin()) {
-                    prepared = buildBones(source);
-                    source = null;
-                }
+                prepared = buildBones(source);
+                source = null;
             }
             return prepared;
         }

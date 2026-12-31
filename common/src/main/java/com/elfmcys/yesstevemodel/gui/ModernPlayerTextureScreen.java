@@ -34,6 +34,8 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     public final String modelId;
     public final OrderedStringMap<String, ? extends AbstractTexture> textureMap;
     private final PlayerPreviewEntity modelHolder;
+    private TextureGrid textureGrid;
+    private String previewTexture;
     private EditBox searchBox;
     private String currentAnimation = StringPool.EMPTY;
 
@@ -70,6 +72,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
+    protected int defaultBodyBottom() {
+        return panelBottom;
+    }
+
+    @Override
     protected boolean shouldUseCompactTabs(int frameWidth) {
         return frameWidth < 640;
     }
@@ -87,11 +94,15 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         return y < rowAreaBottom && y + height > rowAreaTop;
     }
 
+    public int textureViewportTop() { return rowAreaTop; }
+    public int textureViewportBottom() { return rowAreaBottom; }
+
     @Override
     protected void registerGroups() {
         if (!textureMap.isEmpty()) {
             TextureGroup tg = new TextureGroup();
-            tg.add(new TextureGrid(this));
+            textureGrid = new TextureGrid(this);
+            tg.add(textureGrid);
             groups.add(tg);
         }
         Object2ReferenceMap<String, Animation> mainAnims = renderContext.getAnimationBundle().getMainAnimations();
@@ -126,7 +137,8 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void init() {
         super.init();
-        useDoneButton();
+        if (textureGrid != null) textureGrid.refreshLabels();
+        hideFooterButtons();
 
         previewLeft = panelRight - previewWidth();
         previewRight = panelRight;
@@ -161,6 +173,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     protected void selectGroup(OptionGroup group) {
         boolean showSearch = !(group instanceof TextureGroup);
+        if (showSearch && textureGrid != null) textureGrid.releasePreviews();
         rowAreaTop = showSearch ? previewTop + SEARCH_HEIGHT + 4 : previewTop;
         super.selectGroup(group);
         if (searchBox != null) {
@@ -207,6 +220,14 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
+    public void removed() {
+        if (textureGrid != null) textureGrid.releasePreviews();
+        modelHolder.resetModel();
+        previewTexture = null;
+        super.removed();
+    }
+
+    @Override
     protected void renderExtras(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         if (searchBox.visible && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
             WhiteRoundedUi.drawSearchHint(g, font, searchBox, previewText("search"), theme.muted());
@@ -228,7 +249,11 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         }
         g.enableScissor(previewLeft, previewTop, previewRight, previewBottom);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
-            modelHolder.initModelWithTexture(modelId, cap.getCurrentTextureName());
+            String texture = cap.getSelectedTextureName();
+            if (!texture.equals(previewTexture) || !modelId.equals(modelHolder.getModelId())) {
+                modelHolder.initModelWithTexture(modelId, texture);
+                previewTexture = texture;
+            }
             float cx = (previewLeft + previewRight) / 2.0f + offsetX;
             int viewHeight = previewBottom - previewTop;
             float cy = previewTop + viewHeight * .53f + offsetY;

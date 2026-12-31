@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.geckolib3.geo;
 
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -12,6 +13,8 @@ import java.util.List;
 /** Bounded, nestable scratch leases. No entity/model references survive a draw. */
 final class MeshRenderScratch implements AutoCloseable {
     static final long MAX_BYTES = 32L * 1024 * 1024;
+    private static final int RETAINED_COMPONENTS = 8192;
+    private static final float[] EMPTY = new float[0];
     private static final List<MeshRenderScratch> POOL = new ArrayList<>();
     private static long retainedBytes;
 
@@ -20,12 +23,12 @@ final class MeshRenderScratch implements AutoCloseable {
     final Matrix4f projectedBone = new Matrix4f();
     final Matrix3f localNormal = new Matrix3f();
     final Matrix3f globalNormal = new Matrix3f();
-    final Vector4f p1 = new Vector4f(), p2 = new Vector4f(), p3 = new Vector4f();
-    final Vector4f position = new Vector4f();
+    private final Vector4f position = new Vector4f();
+    private float[] transformed = EMPTY, projected = EMPTY;
     final Vector3f normal = new Vector3f();
-    final Matrix4f[] matrices;
+    final Matrix4f[] matrices, resolved;
     final int[] ancestors;
-    final boolean[] calculated, visible, childrenVisible;
+    final boolean[] visible, childrenVisible;
     private final long bytes;
     private final boolean pooled;
     private boolean inUse;
@@ -36,14 +39,14 @@ final class MeshRenderScratch implements AutoCloseable {
         matrices = new Matrix4f[bones];
         ancestors = new int[bones];
         for (int i = 0; i < bones; i++) matrices[i] = new Matrix4f();
-        calculated = new boolean[bones];
+        resolved = new Matrix4f[bones];
         visible = new boolean[bones];
         childrenVisible = new boolean[bones];
     }
 
     // Includes conservative object/array overhead as well as every retained primitive element.
     private static long bytesFor(int bones) {
-        return 1024L + bones * 164L;
+        return 1024L + bones * 172L + 2L * RETAINED_COMPONENTS * Float.BYTES;
     }
 
     static synchronized MeshRenderScratch acquire(int bones) {
@@ -68,13 +71,42 @@ final class MeshRenderScratch implements AutoCloseable {
             retainedBytes += best.bytes;
         }
         best.inUse = true;
-        Arrays.fill(best.calculated, 0, bones, false);
+        Arrays.fill(best.resolved, 0, bones, null);
         return best;
+    }
+
+    float[] transform(float[] points, Matrix4fc pose) {
+        if (transformed.length < points.length) transformed = new float[points.length];
+        transformInto(points, pose, transformed);
+        return transformed;
+    }
+
+    void transformInto(float[] points, Matrix4fc pose, float[] target) {
+        for (int i = 0; i < points.length; i += 3) {
+            position.set(points[i], points[i + 1], points[i + 2], 1f).mul(pose);
+            target[i] = position.x;
+            target[i + 1] = position.y;
+            target[i + 2] = position.z;
+        }
+    }
+
+    // Culling uses homogeneous x, y, w. Keep the same stride as the original xyz triples.
+    float[] project(float[] points, Matrix4fc projection) {
+        if (projected.length < points.length) projected = new float[points.length];
+        for (int i = 0; i < points.length; i += 3) {
+            position.set(points[i], points[i + 1], points[i + 2], 1f).mul(projection);
+            projected[i] = position.x;
+            projected[i + 1] = position.y;
+            projected[i + 2] = position.w;
+        }
+        return projected;
     }
 
     @Override
     public void close() {
         if (!pooled) return;
+        if (transformed.length > RETAINED_COMPONENTS) transformed = EMPTY;
+        if (projected.length > RETAINED_COMPONENTS) projected = EMPTY;
         synchronized (MeshRenderScratch.class) {
             inUse = false;
         }

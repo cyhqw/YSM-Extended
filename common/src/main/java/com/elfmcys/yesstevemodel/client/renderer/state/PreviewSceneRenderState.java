@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.renderer.state;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.textures.GpuTexture;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.block.BlockModelRenderState;
@@ -18,6 +19,7 @@ import org.joml.Quaternionf;
 import org.joml.Quaternionfc;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /** Owns extracted states, never live entities or animation callbacks. */
 public final class PreviewSceneRenderState implements PictureInPictureRenderState {
@@ -28,10 +30,18 @@ public final class PreviewSceneRenderState implements PictureInPictureRenderStat
     private final Quaternionf cameraRotation;
     private final @Nullable ScreenRectangle scissorArea;
     private final @Nullable ScreenRectangle bounds;
+    private final @Nullable Consumer<GpuTexture> capture;
 
     public PreviewSceneRenderState(List<? extends Entry> entries, int x0, int y0, int x1, int y1,
                                    float scale, float anchorX, float anchorY, Matrix3x2fc pose,
                                    @Nullable ScreenRectangle scissorArea, Quaternionfc cameraRotation) {
+        this(entries, x0, y0, x1, y1, scale, anchorX, anchorY, pose, scissorArea, cameraRotation, null);
+    }
+
+    public PreviewSceneRenderState(List<? extends Entry> entries, int x0, int y0, int x1, int y1,
+                                   float scale, float anchorX, float anchorY, Matrix3x2fc pose,
+                                   @Nullable ScreenRectangle scissorArea, Quaternionfc cameraRotation,
+                                   @Nullable Consumer<GpuTexture> capture) {
         this.entries = List.copyOf(entries);
         this.x0 = x0;
         this.y0 = y0;
@@ -42,6 +52,7 @@ public final class PreviewSceneRenderState implements PictureInPictureRenderStat
         this.anchorY = anchorY;
         this.pose = new Matrix3x2f(pose);
         this.cameraRotation = new Quaternionf(cameraRotation);
+        this.capture = capture;
         this.scissorArea = scissorArea;
         ScreenRectangle transformed = new ScreenRectangle(x0, y0, x1 - x0, y1 - y0)
                 .transformMaxBounds(this.pose);
@@ -49,6 +60,9 @@ public final class PreviewSceneRenderState implements PictureInPictureRenderStat
     }
 
     public List<Entry> entries() { return entries; }
+    public void publishTexture(GpuTexture texture) {
+        if (capture != null) capture.accept(texture);
+    }
     @Override public int x0() { return x0; }
     @Override public int y0() { return y0; }
     @Override public int x1() { return x1; }

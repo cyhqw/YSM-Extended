@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
+import com.google.common.collect.Iterables;
 
 import java.util.*;
 
@@ -35,23 +36,30 @@ final class GallerySelection {
     boolean showDisabledOnly;
     int page, treeScroll;
 
-    void replace(Collection<Model> entries) {
+    boolean replace(Collection<Model> entries) {
+        if (Iterables.elementsEqual(entries, models.values())) return false;
         models.clear();
         entries.forEach(model -> models.put(model.id, model));
         selected.removeIf(id -> !models.containsKey(id) || models.get(id).disabled || models.get(id).protectedModel);
         rebuildTree();
+        return true;
     }
     int size() { return models.size(); }
     Branch current() { return current; }
     TreeActions treeActions(Branch branch) {
         List<Model> toEnable = new ArrayList<>();
         List<String> toDisable = new ArrayList<>();
+        String query = search.toLowerCase(Locale.ROOT);
         for (Model model : models.values()) {
-            if (!branch.contains(model.source, model.id)) continue;
+            if (!branch.contains(model.source, model.id) || !matches(model, query)) continue;
             if (model.disabled) toEnable.add(model);
             else if (!model.protectedModel) toDisable.add(model.id);
         }
         return new TreeActions(toEnable, toDisable);
+    }
+    private boolean matches(Model model, String query) {
+        return (!showDisabledOnly || model.disabled) && (query.isEmpty()
+                || PinyinMatcher.contains(model.id, query) || PinyinMatcher.contains(model.name, query));
     }
     List<Model> filtered() {
         if (filteredModels != null && current.equals(filteredBranch) && search.equals(filteredSearch)
@@ -61,8 +69,7 @@ final class GallerySelection {
         filteredModels = models.values().stream().filter(model ->
                 current.contains(model.source, model.id)
                         && (recursive || model.id.indexOf('/', current.path.length()) < 0)
-                        && (!showDisabledOnly || model.disabled)
-                        && (query.isEmpty() || PinyinMatcher.contains(model.id, query) || PinyinMatcher.contains(model.name, query))).toList();
+                        && matches(model, query)).toList();
         filteredBranch = current;
         filteredSearch = search;
         filteredDisabledOnly = showDisabledOnly;
@@ -82,11 +89,17 @@ final class GallerySelection {
     void selectVisible() { filtered().stream().filter(model -> !model.disabled && !model.protectedModel).forEach(model -> selected.add(model.id)); }
     void setDisabled(Collection<String> ids, boolean disabled) {
         for (String id : ids) {
+            selected.remove(id);
             Model model = models.get(id);
-            if (model != null) models.put(id, new Model(id, model.name, model.source, disabled, model.protectedModel, model.legacyDisabled));
+            if (model == null || model.disabled == disabled) continue;
+            models.put(id, new Model(id, model.name, model.source, disabled, model.protectedModel, false));
+            int change = disabled ? 1 : -1;
+            directories.get(new Branch(model.source, "")).disabled += change;
+            for (int slash = id.indexOf('/'); slash >= 0; slash = id.indexOf('/', slash + 1)) {
+                directories.get(new Branch(model.source, id.substring(0, slash + 1))).disabled += change;
+            }
         }
-        selected.removeAll(ids);
-        rebuildTree();
+        filteredModels = null;
     }
     private void rebuildTree() {
         filteredModels = null;

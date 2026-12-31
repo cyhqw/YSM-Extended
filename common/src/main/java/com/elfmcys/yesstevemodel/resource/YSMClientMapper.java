@@ -16,6 +16,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.file.*;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.resource.models.*;
+import com.elfmcys.yesstevemodel.geckolib3.geo.BakedGeometry;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
@@ -27,24 +28,110 @@ import java.util.stream.IntStream;
 public class YSMClientMapper {
     private static final ThreadLocal<BuildTextures> BUILD_TEXTURES = new ThreadLocal<>();
 
+    private static final class GeometryBuild {
+        final String key;
+        final RawYsmModel.RawGeometry raw;
+        final int textureCount;
+        final ModelBakeCache.Geometry data;
+        final boolean cached;
+        boolean hasImage, failed;
+
+        GeometryBuild(String key, RawYsmModel.RawGeometry raw, int skins, ModelBakeCache.Session cache) {
+            this.key = key;
+            this.raw = raw;
+            textureCount = Math.max(1, skins);
+            var previous = cache.get(key, raw, textureCount);
+            cached = previous != null;
+            data = cached || raw == null ? previous : new ModelBakeCache.Geometry(raw, textureCount, skins > 0);
+        }
+
+        void accept(TranslucencyScanner.AlphaIndex index, int skin) {
+            if (index == null) {
+                failed = true;
+                return;
+            }
+            hasImage = true;
+            TranslucencyScanner.accumulate(index, raw, data, skin);
+        }
+    }
+
+    private record SkinUse(GeometryBuild geometry, int skin) {}
+    private record SubEntityBuild(RawYsmModel.RawSubEntity raw, GeometryBuild geometry, OuterFileTexture texture) {}
+
     private static final class BuildTextures {
         final List<OuterFileTexture> owned = new ArrayList<>();
         final Map<RawYsmModel.RawTexture, OuterFileTexture> textures = new IdentityHashMap<>();
-        final Map<OuterFileTexture, TranslucencyScanner.AlphaIndex> alpha = new IdentityHashMap<>();
-        final Set<RawYsmModel.RawTexture> sharedSources = Collections.newSetFromMap(new IdentityHashMap<>());
-        final Set<OuterFileTexture> sharedTextures = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<OuterFileTexture, List<SkinUse>> uses = new IdentityHashMap<>();
+        final Set<OuterFileTexture> retainPixels = Collections.newSetFromMap(new IdentityHashMap<>());
+        final List<OuterFileTexture> pending = new ArrayList<>();
         long textureDecodeNanos, textureAcquireNanos, textureAlphaNanos, textureIndexNanos;
         int analyzedTextures;
 
-        BuildTextures(RawYsmModel raw) {
-            Set<RawYsmModel.RawTexture> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-            remember(raw.mainEntity.textures.values(), seen);
-            for (var sub : raw.projectiles) remember(sub.textures.values(), seen);
-            for (var sub : raw.vehicles) remember(sub.textures.values(), seen);
+        GeometryBuild geometry(String key, RawYsmModel.RawGeometry raw, Collection<OuterFileTexture> skins,
+                               OuterFileTexture preferred, ModelBakeCache.Session cache) {
+            var build = new GeometryBuild(key, raw, skins.size(), cache);
+            if (preferred != null) retainPixels.add(preferred);
+            if (build.cached || raw == null) return build;
+            int skin = 0;
+            for (var texture : skins) {
+                var targets = uses.computeIfAbsent(texture, source -> {
+                    pending.add(source);
+                    return new ArrayList<>();
+                });
+                targets.add(new SkinUse(build, skin++));
+            }
+            return build;
         }
 
-        private void remember(Collection<RawYsmModel.RawTexture> sources, Set<RawYsmModel.RawTexture> seen) {
-            for (var source : sources) if (!seen.add(source)) sharedSources.add(source);
+        List<SubEntityBuild> subEntities(String prefix, List<RawYsmModel.RawSubEntity> entities, ModelBakeCache.Session cache) {
+            var builds = new ArrayList<SubEntityBuild>(entities.size());
+            for (var sub : entities) {
+                ModelLoadCheckpoint.check();
+                List<OuterFileTexture> skins = new ArrayList<>(sub.textures.size());
+                for (var texture : sub.textures.values()) skins.add(toTextureWithPbr(texture));
+                OuterFileTexture primary = skins.isEmpty() ? null : skins.getFirst();
+                var geometry = geometry(prefix + builds.size(), sub.model, skins, primary, cache);
+                builds.add(new SubEntityBuild(sub, geometry, primary));
+            }
+            return builds;
+        }
+
+        void analyze(OuterFileTexture preferred) {
+            // Decode priority is independent of the original skin indices recorded above.
+            if (preferred != null && pending.remove(preferred)) pending.addFirst(preferred);
+            for (int i = 0; i < pending.size(); i++) {
+                ModelLoadCheckpoint.check();
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new java.util.concurrent.CancellationException("Model texture analysis interrupted");
+                }
+                for (int next = i; next < Math.min(i + 3, pending.size()); next++) pending.get(next).prepareAsync();
+                analyzeSkin(pending.get(i));
+            }
+            pending.clear();
+            retainPixels.clear();
+        }
+
+        private void analyzeSkin(OuterFileTexture texture) {
+            TranslucencyScanner.AlphaIndex index = null;
+            try {
+                var alpha = texture.analyzeAlphaClassified(retainPixels.contains(texture));
+                long indexing = System.nanoTime();
+                index = new TranslucencyScanner.AlphaIndex(alpha);
+                analyzedTextures++;
+                textureDecodeNanos += alpha.decodeNanos();
+                textureAcquireNanos += alpha.acquireNanos();
+                textureAlphaNanos += alpha.extractionNanos();
+                textureIndexNanos += System.nanoTime() - indexing;
+            } catch (java.util.concurrent.CancellationException cancelled) {
+                throw cancelled;
+            } catch (Exception error) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new java.util.concurrent.CancellationException("Model texture analysis interrupted");
+                }
+                YesSteveModel.LOGGER.warn("[YSM Load] Texture alpha analysis failed", error);
+            }
+            // A single index serves the main mesh, arms and every related submodel, then expires here.
+            for (SkinUse target : uses.remove(texture)) target.geometry.accept(index, target.skin);
         }
     }
 
@@ -69,10 +156,7 @@ public class YSMClientMapper {
             }
         }
         texture.setSuffixTextures(suffixTextures);
-        if (building != null) {
-            building.textures.put(raw, texture);
-            if (building.sharedSources.contains(raw)) building.sharedTextures.add(texture);
-        }
+        if (building != null) building.textures.put(raw, texture);
         return texture;
     }
 
@@ -85,39 +169,37 @@ public class YSMClientMapper {
     }
 
     public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision, String preferredTexture) {
+        return buildParsedBundle(raw, modelId, revision, preferredTexture, null);
+    }
+
+    public static ClientModelInfo buildParsedBundle(RawYsmModel raw, String modelId, String revision,
+                                                    String preferredTexture, ModelExpressionParser.DeferredExpressions deferred) {
         Vector3v.beginConstantPooling();
         BuildTextures previousTextures = BUILD_TEXTURES.get();
-        BuildTextures textures = new BuildTextures(raw);
+        BuildTextures textures = new BuildTextures();
         BUILD_TEXTURES.set(textures);
         boolean completed = false;
         long started = System.nanoTime();
-        try (var expressions = ModelExpressionParser.begin();
+        try (var expressions = ModelExpressionParser.begin(deferred);
              var cache = ModelBakeCache.open(revision == null ? null : LocalModelRepository.CACHE_INTERNAL, revision)) {
             Map<String, OuterFileTexture> mainTextures = new LinkedHashMap<>();
             for (var rt : raw.mainEntity.textures.values()) mainTextures.put(rt.name, toTextureWithPbr(rt));
-            int textureCount = Math.max(1, mainTextures.size());
-            var cachedMain = cache.get("main", raw.mainEntity.mainModel, textureCount);
-            var cachedArm = raw.mainEntity.armModel == null ? null : cache.get("arm", raw.mainEntity.armModel, textureCount);
-            boolean scanMain = cachedMain == null && raw.mainEntity.mainModel != null;
-            boolean scanArm = cachedArm == null && raw.mainEntity.armModel != null;
             OuterFileTexture selected = mainTextures.get(preferredTexture);
             if (selected == null) selected = mainTextures.get(raw.properties.defaultTexture);
             if (selected == null && !mainTextures.isEmpty()) selected = mainTextures.values().iterator().next();
             if (selected != null) selected.prepareAsync();
-            TranslucencyScanner analyzed = scanMain || scanArm
-                    ? analyzeTextures(mainTextures.values(), selected, textureCount) : null;
-            boolean cacheable = analyzed == null || analyzed.isCacheable();
-            TranslucencyScanner mainScanner = scanMain ? analyzed : null;
-            TranslucencyScanner armScanner = scanArm ? analyzed.fork(textureCount) : null;
+            var main = textures.geometry("main", raw.mainEntity.mainModel, mainTextures.values(), selected, cache);
+            var arm = raw.mainEntity.armModel == null ? null
+                    : textures.geometry("arm", raw.mainEntity.armModel, mainTextures.values(), selected, cache);
+            var projectileBuilds = textures.subEntities("projectile/", raw.projectiles, cache);
+            var vehicleBuilds = textures.subEntities("vehicle/", raw.vehicles, cache);
+            textures.analyze(selected);
             ModelLoadCheckpoint.check();
             long texturesReady = System.nanoTime();
 
             GeometryDescription context = buildContext(raw.mainEntity.mainModel);
-            GeoModel mainMesh = buildPreparedMesh(raw.mainEntity.mainModel, context, textureCount, mainScanner,
-                    raw.properties.allCutout, cache, "main", cachedMain, cacheable);
-            GeoModel armMesh = raw.mainEntity.armModel == null ? mainMesh
-                    : buildPreparedMesh(raw.mainEntity.armModel, context, textureCount, armScanner,
-                            raw.properties.allCutout, cache, "arm", cachedArm, cacheable);
+            GeoModel mainMesh = buildPreparedMesh(main, context, raw.properties.allCutout, cache);
+            GeoModel armMesh = arm == null ? mainMesh : buildPreparedMesh(arm, context, raw.properties.allCutout, cache);
             ModelLoadCheckpoint.check();
             long geometryReady = System.nanoTime();
 
@@ -138,9 +220,9 @@ public class YSMClientMapper {
             ModelLoadCheckpoint.check();
             long resourcesReady = System.nanoTime();
             long submodelsStarted = System.nanoTime();
-            ProjectileModelFiles[] projectiles = buildExtraItemModels(raw, context, raw.properties.mergeMultilineExpr, cache);
+            ProjectileModelFiles[] projectiles = buildExtraItemModels(projectileBuilds, context, raw.properties.mergeMultilineExpr, cache);
             long projectilesReady = System.nanoTime();
-            VehicleModelFiles[] vehicles = buildExtraEntityModels(raw, context, raw.properties.mergeMultilineExpr, cache);
+            VehicleModelFiles[] vehicles = buildExtraEntityModels(vehicleBuilds, context, raw.properties.mergeMultilineExpr, cache);
             long vehiclesReady = System.nanoTime();
 
             Map<String, OuterFileTexture> avatars = new LinkedHashMap<>();
@@ -174,82 +256,19 @@ public class YSMClientMapper {
         }
     }
 
-    static TranslucencyScanner analyzeTextures(Collection<OuterFileTexture> textures, OuterFileTexture preferred,
-                                              int textureCount) {
-        BuildTextures building = BUILD_TEXTURES.get();
-        Map<OuterFileTexture, TranslucencyScanner.AlphaIndex> analyzed = new IdentityHashMap<>();
-        if (building != null) {
-            for (var texture : textures) {
-                if (building.alpha.containsKey(texture)) analyzed.put(texture, building.alpha.get(texture));
-            }
-        }
-        List<OuterFileTexture> pending = new ArrayList<>();
-        Set<OuterFileTexture> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-        if (preferred != null && textures.contains(preferred)) {
-            preferred.prepareAsync();
-            if (!analyzed.containsKey(preferred)) {
-                pending.add(preferred);
-                seen.add(preferred);
-            }
-        }
-        for (var texture : textures) {
-            if (!analyzed.containsKey(texture) && seen.add(texture)) pending.add(texture);
-        }
-        for (int i = 0; i < pending.size(); i++) {
-            ModelLoadCheckpoint.check();
-            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Model texture analysis interrupted");
-            // Two decode workers plus the consuming model worker. Refused reservations are retried as the window advances.
-            for (int next = i; next < Math.min(i + 3, pending.size()); next++) pending.get(next).prepareAsync();
-            OuterFileTexture texture = pending.get(i);
-            try {
-                var alpha = texture.analyzeAlphaClassified(texture == preferred);
-                long indexing = System.nanoTime();
-                analyzed.put(texture, new TranslucencyScanner.AlphaIndex(alpha));
-                if (building != null) {
-                    building.analyzedTextures++;
-                    building.textureDecodeNanos += alpha.decodeNanos();
-                    building.textureAcquireNanos += alpha.acquireNanos();
-                    building.textureAlphaNanos += alpha.extractionNanos();
-                    building.textureIndexNanos += System.nanoTime() - indexing;
-                }
-            } catch (Exception error) {
-                if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Model texture analysis interrupted");
-                analyzed.put(texture, null);
-                YesSteveModel.LOGGER.warn("[YSM Load] Texture alpha analysis failed", error);
-            }
-        }
-        // Only cross-part references need build-scoped indices; one-off submodel alpha can be collected immediately.
-        if (building != null) {
-            analyzed.forEach((texture, index) -> {
-                if (building.sharedTextures.contains(texture)) building.alpha.put(texture, index);
-            });
-        }
-        // Decode priority must not change skin indices used by geometry and the texture selector.
-        var indexes = textures.stream().map(analyzed::get).toArray(TranslucencyScanner.AlphaIndex[]::new);
-        return new TranslucencyScanner(indexes, textureCount);
-    }
-
-    private static GeoModel buildPreparedMesh(RawYsmModel.RawGeometry raw, GeometryDescription context, int textureCount,
-                                             TranslucencyScanner scanner, boolean allCutout, ModelBakeCache.Session cache,
-                                             String name, ModelBakeCache.Geometry previous, boolean cacheable) {
-        var next = previous == null && raw != null && cacheable ? new ModelBakeCache.Geometry(raw, textureCount) : null;
+    private static GeoModel buildPreparedMesh(GeometryBuild build, GeometryDescription context,
+                                              boolean allCutout, ModelBakeCache.Session cache) {
         ModelLoadCheckpoint.check();
-        GeoModel mesh = buildMesh(raw, context, textureCount, scanner, allCutout, previous, next);
-        if (next != null) cache.put(name, next);
-        return mesh;
-    }
-
-    private static GeoModel buildMesh(RawYsmModel.RawGeometry rawGeo, GeometryDescription context, int textureCount,
-                                      TranslucencyScanner scanner, boolean allCutout) {
-        return buildMesh(rawGeo, context, textureCount, scanner, allCutout, null, null);
-    }
-
-    private static GeoModel buildMesh(RawYsmModel.RawGeometry rawGeo, GeometryDescription context, int textureCount,
-                                      TranslucencyScanner scanner, boolean allCutout,
-                                      ModelBakeCache.Geometry previous, ModelBakeCache.Geometry next) {
+        var rawGeo = build.raw;
+        int textureCount = build.textureCount;
         if (rawGeo == null || rawGeo.bones.isEmpty()) {
-            return buildMesh(new GeoBone[0], Map.of(), context, new boolean[Math.max(1, textureCount)]);
+            return buildMesh(new GeoBone[0], Map.of(), context, new boolean[textureCount]);
         }
+        var data = build.data;
+        // If every image failed, keep the raw faces. A partial scan still supplies the geometry flags
+        // from valid images, but cannot certify per-skin passes or populate the derived cache.
+        if (!build.cached && !build.hasImage) Arrays.fill(data.faces, (byte) TranslucencyScanner.FLAG_VISIBLE);
+        boolean classified = !build.failed && data.alphaPasses.length != 0;
         GeoBone[] geoBones = new GeoBone[rawGeo.bones.size()];
         List<GeoModel.BakedBone> bakedBones = new ArrayList<>(geoBones.length);
         Map<String, String> parentMap = new HashMap<>(geoBones.length);
@@ -266,47 +285,42 @@ public class YSMClientMapper {
             bb.pivotX = rb.pivot[0]; bb.pivotY = rb.pivot[1]; bb.pivotZ = rb.pivot[2];
             bb.rotX = rb.rotation[0]; bb.rotY = rb.rotation[1]; bb.rotZ = rb.rotation[2];
             boolean forceCull = allCutout;
+            var geometry = new BakedGeometry.Builder();
             for (var rc : rb.cubes) {
-                var bc = new GeoModel.BakedCube();
+                int firstFace = geometry.faceCount();
                 boolean cubeHasHole = false;
                 for (var rf : rc.faces) {
-                    int state = previous != null ? previous.faces[faceIndex]
-                            : scanner != null ? scanner.scan(rf) : TranslucencyScanner.FLAG_VISIBLE;
-                    if (next != null) next.faces[faceIndex] = (byte) state;
-                    faceIndex++;
+                    int passOffset = classified ? faceIndex * textureCount : -1;
+                    int state = data.faces[faceIndex++];
                     if ((state & TranslucencyScanner.FLAG_VISIBLE) == 0) continue;
-                    if (previous == null) {
+                    if (!build.cached) {
                         cubeHasHole |= (state & TranslucencyScanner.FLAG_HAS_HOLE) != 0;
                         if (!forceCull && isNegativeSizedFace(rf)) forceCull = true;
                     }
-                    var bq = new GeoModel.BakedQuad();
-                    bq.isTranslucent = (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0;
-                    System.arraycopy(rf.normal, 0, bq.normal, 0, 3);
-                    for (int vertex = 0; vertex < 4; vertex++) {
-                        System.arraycopy(rf.positions[vertex], 0, bq.positions, vertex * 3, 3);
-                        bq.uvs[vertex * 2] = rf.u[vertex];
-                        bq.uvs[vertex * 2 + 1] = rf.v[vertex];
-                    }
-                    bc.quads.add(bq);
+                    geometry.addFace(rf.positions, rf.normal, rf.uvs,
+                            (state & TranslucencyScanner.FLAG_TRANSLUCENT) != 0, passOffset);
                 }
-                if (previous != null) {
-                    bc.cullable = previous.culled[cubeIndex] != 0;
-                } else if (!bc.quads.isEmpty()) {
+                int visibleFaces = geometry.faceCount() - firstFace;
+                boolean cullable = false;
+                if (build.cached) {
+                    cullable = data.culled[cubeIndex] != 0;
+                } else if (visibleFaces > 0) {
                     // Test only facts that can still change the routing, preserving the original shell.
-                    bc.cullable = forceCull || (!cubeHasHole && bc.quads.size() >= 5)
+                    cullable = forceCull || (!cubeHasHole && visibleFaces >= 5)
                             || CubeFaceCulling.hasInvertedFaces(rc)
-                            || (!cubeHasHole && bc.quads.size() > 1 && isZeroThickness(bc));
+                            || (!cubeHasHole && visibleFaces > 1 && geometry.isZeroThickness(firstFace));
                 }
-                if (next != null) next.culled[cubeIndex] = (byte) (bc.cullable ? 1 : 0);
+                if (cullable) geometry.markCullable(firstFace);
+                if (!build.cached) data.culled[cubeIndex] = (byte) (cullable ? 1 : 0);
                 cubeIndex++;
-                if (!bc.quads.isEmpty()) bb.cubes.add(bc);
             }
+            bb.geometry = geometry.build();
             bakedBones.add(bb);
         }
-        int[] parents = previous != null ? previous.parents : next != null ? next.parents : new int[bakedBones.size()];
+        int[] parents = data.parents;
         for (int i = 0; i < bakedBones.size(); i++) {
             var bone = bakedBones.get(i);
-            if (previous == null) {
+            if (!build.cached) {
                 String parent = parentMap.get(bone.name);
                 parents[i] = parent == null || parent.isEmpty() ? -1 : boneIndices.getOrDefault(parent, -1);
             }
@@ -319,29 +333,13 @@ public class YSMClientMapper {
                 case "LeftArm" -> 1; case "RightArm" -> 2; case "Background" -> 3;
                 default -> bone.parentIdx == -1 ? 0 : bakedBones.get(bone.parentIdx).partMask;
             };
-            if (next != null) next.partMasks[index] = bone.partMask;
+            if (!build.cached) data.partMasks[index] = bone.partMask;
         }
-        boolean[] translucent = previous != null ? previous.translucent.clone()
-                : scanner != null ? scanner.getResults() : new boolean[Math.max(1, textureCount)];
-        if (next != null) System.arraycopy(translucent, 0, next.translucent, 0, translucent.length);
-        GeoModel mesh = buildMesh(geoBones, parentMap, context, translucent);
+        GeoModel mesh = buildMesh(geoBones, parentMap, context, data.translucent.clone());
         mesh.bakedBones = bakedBones;
+        if (classified) mesh.setFaceAlphaPasses(data.alphaPasses, textureCount);
+        if (!build.cached && !build.failed) cache.put(build.key, data);
         return mesh;
-    }
-
-    private static boolean isZeroThickness(GeoModel.BakedCube cube) {
-        float[] normal = cube.quads.getFirst().normal;
-        float[] base = cube.quads.getFirst().positions;
-        for (var quad : cube.quads) {
-            for (int i = 0; i < 4; i++) {
-                int offset = i * 3;
-                float dx = quad.positions[offset] - base[0];
-                float dy = quad.positions[offset + 1] - base[1];
-                float dz = quad.positions[offset + 2] - base[2];
-                if (Math.abs(dx * normal[0] + dy * normal[1] + dz * normal[2]) > 1e-3f) return false;
-            }
-        }
-        return true;
     }
 
     public static ServerModelInfo buildModelInfo(RawYsmModel raw/*, String modelId*/) {
@@ -379,21 +377,21 @@ public class YSMClientMapper {
         return new ModelExtraResourcesFile(sounds, functions, translations);
     }
 
-    private static ProjectileModelFiles[] buildExtraItemModels(RawYsmModel raw, GeometryDescription context,
+    private static ProjectileModelFiles[] buildExtraItemModels(List<SubEntityBuild> builds, GeometryDescription context,
                                                                 boolean mergeMultilineExpr, ModelBakeCache.Session cache) {
-        ProjectileModelFiles[] result = new ProjectileModelFiles[raw.projectiles.size()];
+        ProjectileModelFiles[] result = new ProjectileModelFiles[builds.size()];
         for (int i = 0; i < result.length; i++) {
-            SubEntityData data = buildSubEntity(raw.projectiles.get(i), context, mergeMultilineExpr, cache, "projectile/" + i);
+            SubEntityData data = buildSubEntity(builds.get(i), context, mergeMultilineExpr, cache);
             result[i] = new ProjectileModelFiles(data.matches, data.mesh, data.animations, data.controllers, data.texture);
         }
         return result;
     }
 
-    private static VehicleModelFiles[] buildExtraEntityModels(RawYsmModel raw, GeometryDescription context,
+    private static VehicleModelFiles[] buildExtraEntityModels(List<SubEntityBuild> builds, GeometryDescription context,
                                                                boolean mergeMultilineExpr, ModelBakeCache.Session cache) {
-        VehicleModelFiles[] result = new VehicleModelFiles[raw.vehicles.size()];
+        VehicleModelFiles[] result = new VehicleModelFiles[builds.size()];
         for (int i = 0; i < result.length; i++) {
-            SubEntityData data = buildSubEntity(raw.vehicles.get(i), context, mergeMultilineExpr, cache, "vehicle/" + i);
+            SubEntityData data = buildSubEntity(builds.get(i), context, mergeMultilineExpr, cache);
             result[i] = new VehicleModelFiles(data.matches, data.mesh, data.animations, data.controllers, data.texture);
         }
         return result;
@@ -402,21 +400,10 @@ public class YSMClientMapper {
     private record SubEntityData(String[] matches, GeoModel mesh, AnimationFile animations,
                                  AnimationControllerFile controllers, OuterFileTexture texture) {}
 
-    private static SubEntityData buildSubEntity(RawYsmModel.RawSubEntity sub, GeometryDescription context,
-                                                boolean mergeMultilineExpr, ModelBakeCache.Session cache, String key) {
-        ModelLoadCheckpoint.check();
-        int textureCount = Math.max(1, sub.textures.size());
-        var baked = cache.get(key, sub.model, textureCount);
-        List<OuterFileTexture> textures = new ArrayList<>(sub.textures.size());
-        for (var texture : sub.textures.values()) textures.add(toTextureWithPbr(texture));
-        OuterFileTexture texture = textures.isEmpty() ? null : textures.getFirst();
-        TranslucencyScanner scanner = null;
-        boolean cacheable = true;
-        if (baked == null && sub.model != null && !textures.isEmpty()) {
-            scanner = analyzeTextures(textures, texture, textureCount);
-            cacheable = scanner.isCacheable();
-        }
-        GeoModel mesh = buildPreparedMesh(sub.model, context, textureCount, scanner, false, cache, key, baked, cacheable);
+    private static SubEntityData buildSubEntity(SubEntityBuild build, GeometryDescription context,
+                                                boolean mergeMultilineExpr, ModelBakeCache.Session cache) {
+        var sub = build.raw;
+        GeoModel mesh = buildPreparedMesh(build.geometry, context, false, cache);
         ModelLoadCheckpoint.check();
         Map<String, Animation> animations = new LinkedHashMap<>();
         for (var file : sub.animationFiles.values()) animations.putAll(ModelAnimationConverter.buildAnimations(file, mergeMultilineExpr));
@@ -427,7 +414,7 @@ public class YSMClientMapper {
             }
         }
         String[] matches = sub.matchIds != null && sub.matchIds.length > 0 ? sub.matchIds : new String[]{"unknown"};
-        return new SubEntityData(matches, mesh, new AnimationFile(animations), new AnimationControllerFile(controllers), texture);
+        return new SubEntityData(matches, mesh, new AnimationFile(animations), new AnimationControllerFile(controllers), build.texture);
     }
 
     private static Map<String, OuterFileTexture> buildExtraTextures(RawYsmModel raw) {
@@ -544,17 +531,14 @@ public class YSMClientMapper {
     }
 
     private static boolean isNegativeSizedFace(RawYsmModel.RawFace f) {
-        float[] p0 = f.positions[0];
-        float[] p1 = f.positions[1];
-        float[] p2 = f.positions[2];
+        float[] points = f.positions;
+        float ax = points[3] - points[0];
+        float ay = points[4] - points[1];
+        float az = points[5] - points[2];
 
-        float ax = p1[0] - p0[0];
-        float ay = p1[1] - p0[1];
-        float az = p1[2] - p0[2];
-
-        float bx = p2[0] - p0[0];
-        float by = p2[1] - p0[1];
-        float bz = p2[2] - p0[2];
+        float bx = points[6] - points[0];
+        float by = points[7] - points[1];
+        float bz = points[8] - points[2];
 
         float nx = ay * bz - az * by;
         float ny = az * bx - ax * bz;
@@ -562,11 +546,9 @@ public class YSMClientMapper {
 
         float len2 = nx * nx + ny * ny + nz * nz;
         if (len2 <= 1e-10f) {
-            float[] p3 = f.positions[3];
-
-            bx = p3[0] - p0[0];
-            by = p3[1] - p0[1];
-            bz = p3[2] - p0[2];
+            bx = points[9] - points[0];
+            by = points[10] - points[1];
+            bz = points[11] - points[2];
 
             nx = ay * bz - az * by;
             ny = az * bx - ax * bz;

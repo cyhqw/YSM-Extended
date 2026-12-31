@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.geckolib3.geo.GpuSkinPipelines;
 import com.elfmcys.yesstevemodel.mixin.client.RenderPipelinesAccessor;
 import com.elfmcys.yesstevemodel.mixin.client.RenderTypeInvoker;
 import com.mojang.blaze3d.pipeline.BlendFunction;
@@ -38,6 +39,7 @@ public final class CustomEntityTranslucentRenderType {
         RenderPipelinesAccessor.ysm$register(AlphaPipelines.OPAQUE);
         RenderPipelinesAccessor.ysm$register(AlphaPipelines.TRANSPARENT);
         pipelinesRegistered = true;
+        GpuSkinPipelines.register();
     }
 
     public static boolean alphaPassesReady() {
@@ -46,7 +48,7 @@ public final class CustomEntityTranslucentRenderType {
 
     public static RenderType get(Identifier texture) {
         // Iris owns shaderpack alpha/PBR programs; Real Camera must see each textured quad once.
-        if (RealCameraCapture.isCapturing() || IrisCompat.isShaderPackInUse()) {
+        if (RealCameraCapture.isCapturing() || !IrisCompat.allowsCustomPipelines()) {
             return RenderTypes.entityTranslucent(texture);
         }
         return CACHE.computeIfAbsent(texture, location -> {
@@ -59,6 +61,13 @@ public final class CustomEntityTranslucentRenderType {
     /** Only the base type is routable; pass types must not recursively enter alpha routing. */
     public static @Nullable Identifier textureOf(RenderType type) {
         return TEXTURES.get(type);
+    }
+
+    public static void release(Identifier texture) {
+        RenderType base = CACHE.remove(texture);
+        if (base != null) TEXTURES.remove(base);
+        OPAQUE_CACHE.remove(texture);
+        TRANSPARENT_CACHE.remove(texture);
     }
 
     public static RenderType opaquePass(Identifier texture) {
@@ -82,22 +91,21 @@ public final class CustomEntityTranslucentRenderType {
                 .createRenderSetup());
     }
 
-    private static RenderPipeline alphaPipeline(boolean opaque) {
+    /** Pass 0 keeps cutout samples, 1 keeps opaque samples and 2 blends translucent samples. */
+    public static RenderPipeline.Builder modelPipeline(String name, int pass) {
         return RenderPipeline.builder(RenderPipelinesAccessor.ysm$getEntitySnippet())
-                .withLocation(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID,
-                        opaque ? "pipeline/model_opaque" : "pipeline/model_transparent"))
+                .withLocation(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "pipeline/model_" + name))
                 .withFragmentShader(Identifier.fromNamespaceAndPath(YesSteveModel.MOD_ID, "core/model_alpha"))
-                .withShaderDefine("YSM_ALPHA_PASS", opaque ? 1 : 2)
+                .withShaderDefine("YSM_ALPHA_PASS", pass)
                 .withShaderDefine("PER_FACE_LIGHTING")
                 .withBindGroupLayout(BindGroupLayouts.SAMPLER1)
-                .withColorTargetState(opaque ? ColorTargetState.DEFAULT : new ColorTargetState(BlendFunction.TRANSLUCENT))
+                .withColorTargetState(pass == 2 ? new ColorTargetState(BlendFunction.TRANSLUCENT) : ColorTargetState.DEFAULT)
                 .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, true))
-                .withCull(false)
-                .build();
+                .withCull(false);
     }
 
     private static final class AlphaPipelines {
-        private static final RenderPipeline OPAQUE = alphaPipeline(true);
-        private static final RenderPipeline TRANSPARENT = alphaPipeline(false);
+        private static final RenderPipeline OPAQUE = modelPipeline("opaque", 1).build();
+        private static final RenderPipeline TRANSPARENT = modelPipeline("transparent", 2).build();
     }
 }

@@ -4,6 +4,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import com.elfmcys.yesstevemodel.compat.sbackpack.SBackpackCompat;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering;
+import com.elfmcys.yesstevemodel.geckolib3.geo.GpuSkinRenderer;
 import org.jetbrains.annotations.Nullable;
 
 public final class RendererManager {
@@ -25,6 +26,7 @@ public final class RendererManager {
         projectileRenderer = null;
         handRenderer = null;
         vehicleRenderer = null;
+        GpuSkinRenderer.reload();
         MaidRendering.resetRenderer();
     }
 

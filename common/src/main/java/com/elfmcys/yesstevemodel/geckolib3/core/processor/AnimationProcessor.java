@@ -19,7 +19,6 @@ import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.AnimationContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.TransitionVector3f;
 import com.elfmcys.yesstevemodel.molang.runtime.ExpressionEvaluator;
 import com.elfmcys.yesstevemodel.molang.runtime.Struct;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -56,6 +55,8 @@ public class AnimationProcessor<TEntity extends Entity> {
     private final RandomSource random = new XoroshiroRandomSource(RandomSupport.generateUniqueSeed());
 
     private final ConcurrentLinkedQueue<PendingExpression> pendingExpressions = new ConcurrentLinkedQueue<>();
+    private @Nullable PendingExpression playerUpdate;
+    private @Nullable PendingExpression directUpdate;
 
     private float lastAudioTickTime = 0.0f;
 
@@ -231,8 +232,7 @@ public class AnimationProcessor<TEntity extends Entity> {
 
     @Nullable
     public IBone getBone(int i) {
-        BoneTopLevelSnapshot renderer = this.bones.byId(i);
-        return renderer != null ? renderer.bone : null;
+        return bones.bone(i);
     }
 
     public void reset() {
@@ -241,22 +241,14 @@ public class AnimationProcessor<TEntity extends Entity> {
         this.animationStorage.initialize(null);
         this.initExpressions = Object2ReferenceMaps.emptyMap();
         this.pendingExpressions.clear();
+        this.playerUpdate = null;
+        this.directUpdate = null;
         this.audioPlayerManager.stopAll();
     }
 
     public void initBones(AnimatedGeoModel model, Object2ReferenceMap<String, List<IValue>> object2ReferenceMap) {
         reset();
-        if (!model.bones().isEmpty()) {
-            ReferenceArrayList<BoneTopLevelSnapshot> ordered = new ReferenceArrayList<>(model.bones().size());
-            int boneId = model.getGeoModel().bones.get(0).getBoneId();
-            ordered.add(new BoneTopLevelSnapshot(model.bones().get(boneId)));
-            Int2ReferenceMaps.fastForEach(model.bones(), entry -> {
-                if (entry.getIntKey() != boneId) {
-                    ordered.add(new BoneTopLevelSnapshot(entry.getValue()));
-                }
-            });
-            this.bones = IndexedBoneSnapshots.of(ordered);
-        }
+        this.bones = IndexedBoneSnapshots.forModel(model);
         this.needsInit = true;
         this.initExpressions = object2ReferenceMap;
     }
@@ -272,14 +264,32 @@ public class AnimationProcessor<TEntity extends Entity> {
     }
 
     public boolean supportsPoseResampling() {
-        if (this.needsInit || !this.pendingExpressions.isEmpty()) return false;
+        if (this.needsInit || this.playerUpdate != null || !this.pendingExpressions.isEmpty()) return false;
         for (IAnimationController controller : this.animatable.getAnimationData().getAnimationControllers()) {
             if (!controller.supportsPoseResampling()) return false;
         }
         return true;
     }
 
+    /** Called on the animation thread immediately before evaluating this pose. */
+    public void preparePlayerUpdate(IValue value) {
+        if (playerUpdate == null || playerUpdate.IValue != value) {
+            playerUpdate = new PendingExpression(value, true, true, null);
+        }
+        if (directUpdate == null && pendingExpressions.isEmpty()) {
+            directUpdate = playerUpdate;
+        } else {
+            // The first pose and debugger watches can already have work queued ahead of player_update.
+            pendingExpressions.add(playerUpdate);
+        }
+    }
+
     private void preProcess(ExpressionEvaluator<AnimationContext<?>> evaluator) {
+        if (directUpdate != null) {
+            PendingExpression update = directUpdate;
+            directUpdate = null;
+            postProcess(update, evaluator);
+        }
         if (pendingExpressions.isEmpty()) return;
         Iterator<PendingExpression> it = this.pendingExpressions.iterator();
         while (it.hasNext()) {

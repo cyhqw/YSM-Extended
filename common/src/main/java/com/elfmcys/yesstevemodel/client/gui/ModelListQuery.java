@@ -1,8 +1,6 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
-import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
-import com.elfmcys.yesstevemodel.resource.models.Metadata;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import org.apache.commons.lang3.StringUtils;
@@ -10,6 +8,7 @@ import org.apache.commons.lang3.StringUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -51,15 +50,32 @@ final class ModelListQuery {
     record PackEntry(String id, ModelPackData pack) implements Entry {}
     record Page(int index, int maxPage, List<Entry> entries) {}
 
-    record Catalog(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs, Set<String> disabledModels) {
-        Catalog {
-            models = Collections.unmodifiableMap(new LinkedHashMap<>(models));
+    static final class Catalog {
+        private final Map<String, ModelAssembly> models;
+        private final Map<String, ModelPackData> packs;
+        private final Set<String> disabledPacks = new HashSet<>();
+        private ModelSearchIndex search;
+
+        Catalog(Map<String, ModelAssembly> models, Map<String, ModelPackData> packs, Set<String> disabledModels) {
+            this.models = Collections.unmodifiableMap(new LinkedHashMap<>(models));
             Map<String, ModelPackData> folders = new LinkedHashMap<>(packs);
             for (String id : models.keySet()) {
                 ensurePackHierarchy(FileTypeUtil.splitFileNameAndParentDir(id).right(), folders);
             }
-            packs = Collections.unmodifiableMap(folders);
-            disabledModels = Set.copyOf(disabledModels);
+            this.packs = Collections.unmodifiableMap(folders);
+            if (!disabledModels.isEmpty()) {
+                // The first ID at or after a prefix proves whether a folder has descendants.
+                var disabled = new TreeSet<>(disabledModels);
+                var enabled = new TreeSet<>(models.keySet());
+                for (String path : folders.keySet()) {
+                    if (hasPrefix(disabled, path) && !hasPrefix(enabled, path)) disabledPacks.add(path);
+                }
+            }
+        }
+
+        ModelSearchIndex index(String locale) {
+            if (search == null || !search.locale.equals(locale)) search = new ModelSearchIndex(locale, models, packs);
+            return search;
         }
     }
 
@@ -73,26 +89,39 @@ final class ModelListQuery {
 
     static List<Entry> query(Catalog catalog, Filters filters, PlayerAccess access) {
         List<Entry> entries = new ArrayList<>();
+        ModelSearchIndex index = catalog.index(filters.locale());
+        String search = filters.search();
+        boolean browsing = StringUtils.isBlank(search);
+        boolean tagSearch = search.startsWith(TAG_SEARCH_PREFIX);
+        boolean authorSearch = search.startsWith(AUTHOR_SEARCH_PREFIX);
         if (filters.category() == Category.ALL) {
-            // The first ID at or after a prefix proves whether the folder has any descendants.
-            var disabled = new TreeSet<>(catalog.disabledModels());
-            var enabled = disabled.isEmpty() ? null : new TreeSet<>(catalog.models().keySet());
-            catalog.packs().forEach((path, pack) -> {
+            String packQuery = tagSearch ? search.substring(TAG_SEARCH_PREFIX.length()) : search;
+            catalog.packs.forEach((path, pack) -> {
                 if (!withinPath(path, filters.path())) return;
-                if (enabled != null && hasPrefix(disabled, path) && !hasPrefix(enabled, path)) return;
-                if (matchesPack(path, pack, filters)) {
+                if (catalog.disabledPacks.contains(path)) return;
+                if (browsing ? isDirectChild(filters.path(), path) : index.folders().get(path).matches(packQuery)) {
                     entries.add(new PackEntry(path, pack));
                 }
             });
         }
 
-        catalog.models().forEach((id, model) -> {
+        String modelQuery = authorSearch ? search.substring(AUTHOR_SEARCH_PREFIX.length()) : search;
+        if (!tagSearch) catalog.models.forEach((id, model) -> {
             if (filters.category() == Category.ALL && !withinPath(id, filters.path())) return;
-            if (filters.category() == Category.AUTH && access.isLocked(id, model)) return;
             if (filters.category() == Category.STAR && !access.starredModels().contains(id)) return;
-            if (matchesModel(id, model, filters)) {
-                entries.add(new ModelEntry(id, model, access.isLocked(id, model)));
+            if (filters.hiddenModels().contains(id)) return;
+            boolean locked = access.isLocked(id, model);
+            if (filters.category() == Category.AUTH && locked) return;
+            if (browsing) {
+                var location = FileTypeUtil.splitFileNameAndParentDir(id);
+                if (filters.hiddenModels().contains(location.left())) return;
+                if (filters.category() == Category.ALL && !location.right().equals(filters.path())) return;
+            } else {
+                var fields = index.model(id);
+                if (filters.hiddenModels().contains(fields.fileName().value())) return;
+                if (!matchesModel(fields, modelQuery, authorSearch)) return;
             }
+            entries.add(new ModelEntry(id, model, locked));
         });
         boolean browsingRoot = filters.category() == Category.ALL && filters.path().isEmpty() && filters.search().isBlank();
         entries.sort(Comparator.<Entry>comparingInt(entry -> {
@@ -138,48 +167,9 @@ final class ModelListQuery {
         return slash < 0 ? "" : trimmed.substring(0, slash + 1);
     }
 
-    private static boolean matchesPack(String path, ModelPackData pack, Filters filters) {
-        String search = filters.search();
-        if (StringUtils.isBlank(search)) return isDirectChild(filters.path(), path);
-        if (search.startsWith(TAG_SEARCH_PREFIX)) search = search.substring(TAG_SEARCH_PREFIX.length());
-        if (PinyinMatcher.contains(FileTypeUtil.getFinalPathSegment(path), search)) return true;
-        if (pack.getTranslations() != null) {
-            if (PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedStringForLocale(
-                    pack, filters.locale(), "name", pack.getName()), search)) return true;
-            String description = pack.getDescription();
-            return description != null && PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedStringForLocale(
-                    pack, filters.locale(), "description", description), search);
-        }
-        return false;
-    }
-
-    private static boolean matchesModel(String id, ModelAssembly model, Filters filters) {
-        String search = filters.search();
-        var location = FileTypeUtil.splitFileNameAndParentDir(id);
-        if (filters.hiddenModels().contains(id) || filters.hiddenModels().contains(location.left())) return false;
-        if (StringUtils.isBlank(search)) {
-            return filters.category() != Category.ALL || location.right().equals(filters.path());
-        }
-        if (search.startsWith(TAG_SEARCH_PREFIX)) return false;
-        Metadata metadata = model.getModelData().getExtraInfo();
-        if (search.startsWith(AUTHOR_SEARCH_PREFIX)) {
-            return metadata != null && matchesAuthor(model, metadata, filters.locale(), search.substring(AUTHOR_SEARCH_PREFIX.length()));
-        }
-        if (PinyinMatcher.contains(id, search)) return true;
-        if (metadata == null) return false;
-        return PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedModelStringForLocale(
-                model, filters.locale(), "metadata.name", metadata.getName()), search)
-                || PinyinMatcher.contains(ModelMetadataPresenter.getLocalizedModelStringForLocale(
-                model, filters.locale(), "metadata.tips", metadata.getTips()), search)
-                || matchesAuthor(model, metadata, filters.locale(), search);
-    }
-
-    private static boolean matchesAuthor(ModelAssembly model, Metadata metadata, String locale, String search) {
-        for (int i = 0; i < metadata.getAuthors().size(); i++) {
-            String name = ModelMetadataPresenter.getLocalizedModelStringForLocale(model, locale,
-                    "metadata.authors.%d.name".formatted(i), metadata.getAuthors().get(i).getName());
-            if (PinyinMatcher.contains(name, search)) return true;
-        }
-        return false;
+    private static boolean matchesModel(ModelSearchIndex.Model model, String query, boolean authorsOnly) {
+        if (authorsOnly) return model.matchesAuthor(query);
+        return model.id().indexOfLowerCase(query) >= 0 || model.name().indexOfLowerCase(query) >= 0
+                || model.tips().indexOfLowerCase(query) >= 0 || model.matchesAuthor(query);
     }
 }

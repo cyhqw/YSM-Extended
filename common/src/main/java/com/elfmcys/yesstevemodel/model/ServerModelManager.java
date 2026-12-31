@@ -16,7 +16,6 @@ import com.elfmcys.yesstevemodel.capability.AuthModelsCapability;
 import com.elfmcys.yesstevemodel.capability.ModelInfoCapability;
 import com.elfmcys.yesstevemodel.client.ExportResult;
 import com.elfmcys.yesstevemodel.config.ServerConfig;
-import com.elfmcys.yesstevemodel.model.format.ServerAnimationInfo;
 import com.elfmcys.yesstevemodel.model.format.ServerModelData;
 import com.elfmcys.yesstevemodel.model.format.ServerModelInfo;
 import com.elfmcys.yesstevemodel.model.format.UUIDComponentData;
@@ -28,6 +27,7 @@ import com.elfmcys.yesstevemodel.resource.YSMServerMapper;
 import com.elfmcys.yesstevemodel.resource.YSMFolderDeserializer;
 import com.elfmcys.yesstevemodel.resource.models.MainModelInfo;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import com.elfmcys.yesstevemodel.util.YSMThreadPool;
 import net.minecraft.network.Connection;
 import com.google.gson.JsonObject;
@@ -114,27 +114,13 @@ public final class ServerModelManager {
         Map<String, CachedModelMetadata> models = new LinkedHashMap<>();
     }
 
-    private static class CachedModelMetadata implements Cloneable {
+    private static class CachedModelMetadata extends ModelCatalogMetadata implements Cloneable {
         SourceSnapshot source;
-        boolean auth;
-        boolean customSkinModel;
-        RawYsmModel.RawMetadata metadata;
-        RawYsmModel.RawProperties properties;
-        RawYsmModel.RawFooter footer;
-        int bones;
-        int cubes;
-        int faces;
-        Map<String, String[]> animations;
-        Map<String, Map<String, String>> translations;
-        String[] textures;
-        String[][] projectiles;
-        String[][] vehicles;
         long cacheSize;
         long cacheModified;
-        transient ServerModelData restored;
 
         CachedModelMetadata withSource(SourceSnapshot snapshot) {
-            if (source == snapshot) return this;
+            if (sameSnapshot(source, snapshot)) return this;
             try {
                 CachedModelMetadata copy = (CachedModelMetadata) clone();
                 copy.source = snapshot;
@@ -238,6 +224,9 @@ public final class ServerModelManager {
             load.loaded.values().forEach(data -> models.put(data.getModelId(), data));
             IntOpenHashSet hashes = new IntOpenHashSet(models.size());
             models.values().forEach(data -> hashes.add(data.getLoadedModelData().getHashId()));
+            Set<String> uncertainIds = new HashSet<>();
+            load.failedKeys.forEach(key -> uncertainIds.add(modelIdFromKey(key)));
+            load.retainDisabledAnimationKeys(hashes, uncertainIds);
             String[] authIds = models.values().stream().filter(ServerModelData::isAuth)
                     .map(ServerModelData::getModelId).toArray(String[]::new);
 
@@ -252,8 +241,6 @@ public final class ServerModelManager {
 
             YesSteveModel.LOGGER.info("[YSM] Loaded {} models in {}ms ({} failed sources, {} incomplete groups)",
                     models.size(), System.currentTimeMillis() - begin, load.failedKeys.size() + load.failedSources.size(), load.incompleteGroups.size());
-            Set<String> uncertainIds = new HashSet<>();
-            load.failedKeys.forEach(key -> uncertainIds.add(modelIdFromKey(key)));
             return new PublishedCatalog(new ModelLoadResult(true, null, models, authIds), Map.copyOf(load.loaded),
                     Map.copyOf(load.packs), hashes, Set.copyOf(uncertainIds), Set.copyOf(load.hiddenIds),
                     load.incompleteGroups.isEmpty(), sourceState,
@@ -383,6 +370,25 @@ public final class ServerModelManager {
             if (!incompleteGroups.isEmpty()) previousPacks.forEach(packs::putIfAbsent);
         }
 
+        // Disabling a model hides it from sync but its saved MoLang variables still belong to it.
+        void retainDisabledAnimationKeys(IntOpenHashSet hashes, Set<String> uncertainIds) {
+            for (String key : disabledKeys) {
+                ServerModelData live = previousModels.get(key);
+                if (live != null) {
+                    hashes.add(live.getLoadedModelData().getHashId());
+                    continue;
+                }
+                CachedModelMetadata cached = previous.models.get(key);
+                String hash = cached == null || cached.properties == null ? null : cached.properties.sha256;
+                if (hash != null && hash.length() >= 8 && hash.chars().limit(8).allMatch(HexFormat::isHexDigit)) {
+                    hashes.add(FileTypeUtil.parseHexId(hash));
+                } else {
+                    // A cold start without a usable cache cannot safely prune animation keys.
+                    uncertainIds.add(modelIdFromKey(key));
+                }
+            }
+        }
+
         private final class SourceLoad implements ModelSourceTraversal.Visitor {
             private final String group;
             private final boolean auth;
@@ -411,12 +417,13 @@ public final class ServerModelManager {
                         next.put(key, metadata.withSource(current));
                         return;
                     }
-                    RawYsmModel raw = parseSource(source.path(), source.binary());
-                    ServerModelData data = processAndCacheModel(source.id(), raw, CACHE_SERVER, auth, validCaches);
-                    if (data == null) throw new IOException("Could not cache model " + source.id());
-                    loaded.put(key, data);
+                    RawYsmModel raw = parseSource(source.path(), source.binary(), snapshots);
+                    CachedModelMetadata processed = processAndCacheModel(source.id(), raw, CACHE_SERVER, auth, validCaches);
+                    if (processed == null) throw new IOException("Could not cache model " + source.id());
+                    loaded.put(key, processed.restored);
                     try {
-                        next.put(key, createCachedMetadata(source.id(), raw, current, CACHE_SERVER, auth));
+                        recordCacheAttributes(processed, current, CACHE_SERVER);
+                        next.put(key, processed);
                     } catch (IOException error) {
                         YesSteveModel.LOGGER.warn("Failed to cache model metadata: " + source.id(), error);
                     }
@@ -445,19 +452,23 @@ public final class ServerModelManager {
         }
     }
 
-    private static RawYsmModel parseSource(Path path, boolean binary) throws Exception {
-        if (!binary) try (YSMFolderDeserializer reader = new YSMFolderDeserializer(path)) { return reader.deserialize(); }
-        byte[] bytes = Files.readAllBytes(path);
-        int version = YesModelUtils.getYsmCryptoVersion(bytes);
-        if (version == -1) throw new IOException("Unknown YSM crypto version: " + path);
-        if (version == 1 || version == 2) {
-            try (YSMFolderDeserializer reader = new YSMFolderDeserializer(YesModelUtils.input(bytes))) { return reader.deserialize(); }
+    private static RawYsmModel parseSource(Path path, boolean binary, SourceScan scan) throws Exception {
+        if (!binary) try (var reader = new YSMFolderDeserializer(path, scan.folderResources(path))) {
+            return reader.deserialize();
         }
-        try (var decrypted = YsmCrypt.decryptYsmFileLeased(bytes);
-             YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
-            RawYsmModel raw = reader.deserializeKeepOpen();
-            reader.parseYSMFooter(raw);
-            return raw;
+        try (var input = ModelCacheStore.readInput(path)) {
+            byte[] bytes = input.data();
+            int version = YesModelUtils.getYsmCryptoVersion(bytes);
+            if (version == -1) throw new IOException("Unknown YSM crypto version: " + path);
+            if (version == 1 || version == 2) {
+                try (YSMFolderDeserializer reader = new YSMFolderDeserializer(YesModelUtils.input(bytes))) { return reader.deserialize(); }
+            }
+            try (var decrypted = YsmCrypt.decryptYsmFileLeased(bytes);
+                 YSMBinaryDeserializer reader = new YSMBinaryDeserializer(decrypted.data())) {
+                RawYsmModel raw = reader.deserializeKeepOpen();
+                reader.parseYSMFooter(raw);
+                return raw;
+            }
         }
     }
 
@@ -495,19 +506,11 @@ public final class ServerModelManager {
             validCaches.add(cacheFileName);
             if (cached.restored != null) return cached.restored;
 
-            RawYsmModel raw = new RawYsmModel();
-            raw.metadata = cached.metadata != null ? cached.metadata : new RawYsmModel.RawMetadata();
-            raw.properties = cached.properties;
-            raw.footer = cached.footer != null ? cached.footer : new RawYsmModel.RawFooter();
-            if (cached.translations != null) {
-                cached.translations.forEach((locale, values) -> raw.languageFiles.put(locale, new RawYsmModel.RawLanguageFile("", values)));
-            }
-            ServerModelInfo info = YSMServerMapper.buildModelInfo(raw, new MainModelInfo(cached.bones, cached.cubes, cached.faces));
-            ServerAnimationInfo animations = new ServerAnimationInfo(cached.animations != null ? cached.animations : Collections.emptyMap(), cached.textures != null ? cached.textures : new String[0]);
-            String[][] projectiles = cached.projectiles != null ? cached.projectiles : new String[0][];
-            String[][] vehicles = cached.vehicles != null ? cached.vehicles : new String[0][];
-            validCaches.add(cacheFileName);
-            cached.restored = new ServerModelData(modelId, animations, projectiles, vehicles, info, cached.customSkinModel, isAuth);
+            ServerModelInfo info = YSMServerMapper.buildModelInfo(
+                    cached.metadata == null ? new RawYsmModel.RawMetadata() : cached.metadata, cached.properties,
+                    cached.footer == null ? new RawYsmModel.RawFooter() : cached.footer, cached.translations,
+                    new MainModelInfo(cached.bones, cached.cubes, cached.faces));
+            cached.restored = cached.modelData(modelId, info);
             return cached.restored;
         } catch (Exception e) {
             YesSteveModel.LOGGER.warn("Failed to restore cached model metadata: " + modelId, e);
@@ -515,94 +518,16 @@ public final class ServerModelManager {
         }
     }
 
-    private static CachedModelMetadata createCachedMetadata(String modelId, RawYsmModel raw, SourceSnapshot source, Path cacheDir, boolean isAuth) throws IOException {
-        CachedModelMetadata cached = new CachedModelMetadata();
+    private static void recordCacheAttributes(CachedModelMetadata cached, SourceSnapshot source, Path cacheDir) throws IOException {
         cached.source = source;
-        cached.auth = isAuth;
-        cached.customSkinModel = "misc/2_steve".equals(modelId) || "misc/1_alex".equals(modelId);
-        cached.metadata = copyMetadata(raw.metadata);
-        cached.properties = copyProperties(raw.properties);
-        cached.footer = copyFooter(raw.footer);
-
-        if (raw.mainEntity.mainModel != null) {
-            cached.bones = raw.mainEntity.mainModel.bones.size();
-            for (RawYsmModel.RawBone bone : raw.mainEntity.mainModel.bones) {
-                cached.cubes += bone.cubes.size();
-                for (RawYsmModel.RawCube cube : bone.cubes) cached.faces += cube.faces.size();
-            }
-        }
-        cached.animations = new LinkedHashMap<>();
-        for (Map.Entry<String, RawYsmModel.RawAnimationFile> entry : raw.mainEntity.animationFiles.entrySet()) {
-            cached.animations.put(entry.getKey(), entry.getValue().animations.keySet().toArray(new String[0]));
-        }
-        cached.translations = new LinkedHashMap<>();
-        for (Map.Entry<String, RawYsmModel.RawLanguageFile> entry : raw.languageFiles.entrySet()) {
-            cached.translations.put(entry.getKey(), new LinkedHashMap<>(entry.getValue().data));
-        }
-        cached.textures = raw.mainEntity.textures.keySet().toArray(new String[0]);
-        cached.projectiles = raw.projectiles.stream().map(value -> value.matchIds != null ? value.matchIds : new String[0]).toArray(String[][]::new);
-        cached.vehicles = raw.vehicles.stream().map(value -> value.matchIds != null ? value.matchIds : new String[0]).toArray(String[][]::new);
-
-        long[] hashes = YsmCrypt.calculateModelHashes(raw.properties.sha256, serverKey);
+        long[] hashes = YsmCrypt.calculateModelHashes(cached.properties.sha256, serverKey);
         Path cacheFile = cacheDir.resolve(String.format("%016x%016x", hashes[0], hashes[1]));
         BasicFileAttributes attributes = Files.readAttributes(cacheFile, BasicFileAttributes.class);
         cached.cacheSize = attributes.size();
         cached.cacheModified = attributes.lastModifiedTime().toMillis();
-        return cached;
     }
 
-    private static RawYsmModel.RawMetadata copyMetadata(RawYsmModel.RawMetadata source) {
-        RawYsmModel.RawMetadata copy = new RawYsmModel.RawMetadata();
-        copy.name = source.name;
-        copy.tips = source.tips;
-        copy.licenseType = source.licenseType;
-        copy.licenseDescription = source.licenseDescription;
-        copy.links = new LinkedHashMap<>(source.links);
-        for (RawYsmModel.RawMetadata.Author author : source.authors) {
-            RawYsmModel.RawMetadata.Author item = new RawYsmModel.RawMetadata.Author();
-            item.name = author.name;
-            item.role = author.role;
-            item.comment = author.comment;
-            item.contacts = new LinkedHashMap<>(author.contacts);
-            item.avatar = author.avatar;
-            copy.authors.add(item);
-        }
-        return copy;
-    }
-
-    private static RawYsmModel.RawProperties copyProperties(RawYsmModel.RawProperties source) {
-        RawYsmModel.RawProperties copy = new RawYsmModel.RawProperties();
-        copy.sha256 = source.sha256;
-        copy.widthScale = source.widthScale;
-        copy.heightScale = source.heightScale;
-        copy.defaultTexture = source.defaultTexture;
-        copy.previewAnimation = source.previewAnimation;
-        copy.isFree = source.isFree;
-        copy.renderLayersFirst = source.renderLayersFirst;
-        copy.allCutout = source.allCutout;
-        copy.disablePreviewRotation = source.disablePreviewRotation;
-        copy.guiNoLighting = source.guiNoLighting;
-        copy.mergeMultilineExpr = source.mergeMultilineExpr;
-        copy.guiForeground = source.guiForeground;
-        copy.guiBackground = source.guiBackground;
-        copy.extraAnimations = new LinkedHashMap<>(source.extraAnimations);
-        copy.extraAnimationClassifies = new ArrayList<>(source.extraAnimationClassifies);
-        copy.extraAnimationButtons = new ArrayList<>(source.extraAnimationButtons);
-        return copy;
-    }
-
-    private static RawYsmModel.RawFooter copyFooter(RawYsmModel.RawFooter source) {
-        RawYsmModel.RawFooter copy = new RawYsmModel.RawFooter();
-        copy.version = source.version;
-        copy.unkInt1 = source.unkInt1;
-        copy.rand = source.rand;
-        copy.time = source.time;
-        copy.extra = source.extra;
-        copy.unkInt2 = source.unkInt2;
-        return copy;
-    }
-
-    private static ServerModelData processAndCacheModel(String modelId, RawYsmModel model, Path serverCacheDir, boolean isAuth, Set<String> validCacheFiles) {
+    private static CachedModelMetadata processAndCacheModel(String modelId, RawYsmModel model, Path serverCacheDir, boolean isAuth, Set<String> validCacheFiles) {
         String sha256 = model.properties.sha256;
         if (sha256 == null || sha256.isEmpty()) return null;
 
@@ -636,17 +561,13 @@ public final class ServerModelManager {
             }
             validCacheFiles.add(cacheFileName);
 
-            boolean isCustomSkinModel = "misc/2_steve".equals(modelId) || "misc/1_alex".equals(modelId); // 对没错就是写死的
-
-            return mapToDataClass(modelId, model, isAuth, isCustomSkinModel);
+            var metadata = new CachedModelMetadata();
+            metadata.describe(modelId, model, isAuth);
+            return metadata;
         } catch (Exception e) {
             YesSteveModel.LOGGER.error("Failed to process and cache model: " + modelId, e);
             return null;
         }
-    }
-
-    private static ServerModelData mapToDataClass(String modelId, RawYsmModel raw, boolean isAuth, boolean isCustomSkinModel) {
-        return ModelCatalogMetadata.fromModel(modelId, raw, isAuth, isCustomSkinModel);
     }
 
     public static boolean isClientOnlyHost() {
@@ -730,6 +651,12 @@ public final class ServerModelManager {
         return catalog == null ? Set.of() : catalog.result().getAuthModelIds();
     }
 
+    /** Existing sources omitted from the integrated server's network catalog. */
+    public static Set<String> getHiddenModelIds() {
+        PublishedCatalog catalog = published;
+        return catalog == null ? Set.of() : catalog.disabledIds();
+    }
+
     public static boolean canReuseLoadedModels() {
         PublishedCatalog catalog = published;
         if (catalog == null || catalog.sourceState() == null) return false;
@@ -755,7 +682,7 @@ public final class ServerModelManager {
 
     private static Set<String> disabledModels() {
         // A dedicated server has no client configuration or client model classes.
-        return PlatformAPI.isServer() ? Set.of() : Set.copyOf(GeneralConfig.disabledModels());
+        return PlatformAPI.isServer() ? Set.of() : GeneralConfig.disabledModelIds();
     }
 
     public static void requestPlayerAuth(ServerPlayer serverPlayer, @Nullable Consumer<UUIDComponentData> consumer) {
@@ -812,18 +739,27 @@ public final class ServerModelManager {
             try {
                 if (serverKey == null) initializePacks();
                 PublishedCatalog next = buildModelCatalog(previous, disabled);
-                server.execute(() -> finishReload(server, next, next.result(), callbacks));
+                server.execute(() -> finishReload(server, disabled, next, next.result(), callbacks));
             } catch (Exception e) {
                 YesSteveModel.LOGGER.error("[YSM] Model loading failed", e);
                 ModelLoadResult failure = new ModelLoadResult(false, Component.literal(e.toString()), null, null);
-                server.execute(() -> finishReload(server, null, failure, callbacks));
+                server.execute(() -> finishReload(server, disabled, null, failure, callbacks));
             }
         });
     }
 
-    private static synchronized void finishReload(MinecraftServer server, @Nullable PublishedCatalog next,
+    private static synchronized void finishReload(MinecraftServer server, Set<String> disabled, @Nullable PublishedCatalog next,
                                                   ModelLoadResult result, List<Consumer<ModelLoadResult>> callbacks) {
         if (catalogServer != server) return;
+        // Publishing an obsolete catalog would reset the equipped model before the next reload.
+        if (reloadAgain || !disabled.equals(disabledModels())) {
+            reloadAgain = false;
+            List<Consumer<ModelLoadResult>> queued = new ArrayList<>(callbacks);
+            queued.addAll(queuedReloadCallbacks);
+            queuedReloadCallbacks.clear();
+            startReload(server, queued);
+            return;
+        }
         if (next != null) {
             published = next;
             List<ServerPlayer> players = server.getPlayerList().getPlayers();
@@ -832,12 +768,6 @@ public final class ServerModelManager {
             catalogExecutor.execute(() -> { if (catalogServer == server) collectCaches(next); });
         }
         reloadInProgress = false;
-        if (reloadAgain) {
-            reloadAgain = false;
-            List<Consumer<ModelLoadResult>> queued = List.copyOf(queuedReloadCallbacks);
-            queuedReloadCallbacks.clear();
-            startReload(server, queued);
-        }
         for (Consumer<ModelLoadResult> callback : callbacks) {
             try {
                 callback.accept(result);
