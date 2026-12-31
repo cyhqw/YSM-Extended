@@ -20,7 +20,7 @@ import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
 import com.elfmcys.yesstevemodel.geckolib3.model.provider.data.EntityModelData;
 import com.elfmcys.yesstevemodel.client.upload.IResourceLocatable;
 import com.elfmcys.yesstevemodel.model.ModelLoadPriority;
-import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.booleans.BooleanArrayList;
 import it.unimi.dsi.fastutil.booleans.BooleanList;
 import net.minecraft.resources.Identifier;
@@ -35,9 +35,8 @@ import java.util.List;
 
 public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity<T> {
 
+    /** Requested skin, including a selection that has not finished uploading. */
     public String currentTextureName;
-
-    private int textureIndex;
 
     private final Vector2f armorBoneOffset;
 
@@ -145,7 +144,6 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
     public void resetModel() {
         super.resetModel();
         this.currentTextureName = null;
-        this.textureIndex = 0;
         this.forceDisabled = false;
     }
 
@@ -193,18 +191,8 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
     }
 
     private void updateCurrentTexture() {
-        // Texture selection can change again while an earlier selection is still uploading.
         if (getRenderShape() instanceof LivingAnimatable<?>.TexturedModelWrapper wrapper && !wrapper.isDefault) {
-            OrderedStringMap<String, ? extends OuterFileTexture> map = wrapper.context.getAnimationBundle().getTextures();
-            OuterFileTexture abstractTexture = map.get(this.currentTextureName);
-            if (abstractTexture != null) {
-                wrapper.setTexture(abstractTexture);
-                this.textureIndex = map.getValuesList().indexOf(abstractTexture);
-            } else {
-                this.currentTextureName = map.getKeyAt(0);
-                wrapper.setTexture(map.getValueAt(0));
-                this.textureIndex = 0;
-            }
+            wrapper.selectTexture();
         }
     }
 
@@ -256,28 +244,24 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
     }
 
     public String getCurrentTextureName() {
-        if (isModelReady()) return this.currentTextureName == null ? "" : this.currentTextureName;
         ModelAssembly assembly = getModelAssembly();
         return assembly == null || assembly.getAnimationBundle() == null || assembly.getAnimationBundle().getTextures().isEmpty()
-                ? "" : assembly.getAnimationBundle().getTextures().getKeyAt(0);
+                ? "" : assembly.getAnimationBundle().getTextures().getKeyAt(getTextureIndex());
     }
 
     @Override
     @NotNull
     public Identifier getTextureLocation() {
         if (isModelReady()) {
-            IResourceLocatable texture = ((TexturedModelWrapper) getRenderShape()).currentTexture;
-            if (texture != null) return texture.getResourceLocation().orElse(ClientModelManager.getDefaultTexture());
+            var wrapper = (LivingAnimatable<?>.TexturedModelWrapper) getRenderShape();
+            return wrapper.currentTexture.getResourceLocation().orElseGet(ClientModelManager::getDefaultTexture);
         }
         return ClientModelManager.getDefaultTexture();
     }
 
     @Override
     public int getTextureIndex() {
-        if (isModelReady()) {
-            return this.textureIndex;
-        }
-        return 0;
+        return isModelReady() ? ((LivingAnimatable<?>.TexturedModelWrapper) getRenderShape()).displayedIndex : 0;
     }
 
     @Override
@@ -308,19 +292,15 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
 
         // Keep the auxiliary textures reachable while this model is worn. Spare skins are requested on selection.
         private final List<IResourceLocatable> auxiliaryTextures;
-        private OuterFileTexture selected;
+        private int displayedIndex;
+        private int requestedIndex;
+        private @Nullable IResourceLocatable pendingTexture;
         private final int textureResolution;
 
         public TexturedModelWrapper(ModelAssembly modelAssembly, boolean isActive, boolean prewarmEntities, boolean registerImmediately, int textureResolution) {
             super(modelAssembly, isActive);
             this.textureResolution = textureResolution;
-            var bundle = modelAssembly.getAnimationBundle();
-            var texture = bundle.getTextures().get(currentTextureName);
-            if (texture == null) {
-                // Match updateCurrentTexture on the first upload, even when the declared default is a later skin.
-                texture = isDefault ? bundle.getDefaultTexture() : bundle.getTextures().getValueAt(0);
-            }
-            setTexture(texture);
+            selectTexture();
             if (prewarmEntities && (!modelAssembly.getProjectileModels().isEmpty() || !modelAssembly.getVehicleModels().isEmpty())) {
                 this.auxiliaryTextures = new ArrayList<>();
                 for (ProjectileModelBundle projectileModelBundle : modelAssembly.getProjectileModels().values()) {
@@ -334,18 +314,43 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
             }
         }
 
-        private void setTexture(OuterFileTexture texture) {
-            if (selected == texture) return;
-            this.currentTexture = UploadManager.getOrCreateLocatableWithSize(texture, false, this.textureResolution);
-            this.selected = texture;
+        private void selectTexture() {
+            var bundle = context.getAnimationBundle();
+            var textures = bundle.getTextures();
+            int index = textures.getKeys().indexOf(currentTextureName);
+            if (index < 0 && !isDefault) {
+                index = 0;
+                currentTextureName = textures.getKeyAt(0);
+            }
+            if (currentTexture != null && requestedIndex == index) return;
+            OuterFileTexture texture = index < 0 ? bundle.getDefaultTexture() : textures.getValueAt(index);
+            var next = UploadManager.getOrCreateLocatableWithSize(texture, false, textureResolution);
             ModelLoadPriority priority = ModelLoadPriority.WORLD;
             if (LivingAnimatable.this instanceof IPreviewAnimatable) priority = ModelLoadPriority.PREVIEW;
             else if (LivingAnimatable.this instanceof CustomPlayerEntity player && player.isLocalPlayerModel()) priority = ModelLoadPriority.CURRENT;
             UploadManager.prioritize(texture, priority.ordinal());
+
+            // Only this assembly's last visible skin and the newest request need strong references.
+            requestedIndex = index;
+            if (currentTexture == null || currentTexture.getResourceLocation().isEmpty() || next.getResourceLocation().isPresent()) {
+                display(next);
+            } else {
+                pendingTexture = next;
+            }
+        }
+
+        private void display(IResourceLocatable texture) {
+            currentTexture = texture;
+            displayedIndex = requestedIndex;
+            pendingTexture = null;
         }
 
         @Override
         public boolean isValid() {
+            // MoLang workers also query readiness. Only the render thread commits a completed switch.
+            if (pendingTexture != null && RenderSystem.isOnRenderThread() && pendingTexture.getResourceLocation().isPresent()) {
+                display(pendingTexture);
+            }
             return this.currentTexture.getResourceLocation().isPresent();
         }
     }
