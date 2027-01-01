@@ -15,8 +15,9 @@ import java.util.Map;
 /** Optional derived data: source payloads remain the authority and the public format is unchanged. */
 public final class ModelBakeCache {
     private static final int MAGIC = 0x59534d42;
-    private static final int VERSION = 2; // Alpha analysis must use pixels from the replacement codecs.
+    private static final int VERSION = 5;
     private static final int MAX_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_ALPHA_PASS_BYTES = 4 * 1024 * 1024;
 
     private ModelBakeCache() {}
 
@@ -32,26 +33,36 @@ public final class ModelBakeCache {
         public final int[] parents;
         public final int[] partMasks;
         public final byte[] faces;
+        public final byte[] alphaPasses;
         public final byte[] culled;
         public final boolean[] translucent;
 
-        public Geometry(RawYsmModel.RawGeometry raw, int textureCount) {
+        public Geometry(RawYsmModel.RawGeometry raw, int textureCount, boolean classifyAlphaPasses) {
             boneCubes = new int[raw.bones.size()];
             parents = new int[boneCubes.length];
             partMasks = new int[boneCubes.length];
-            int cubes = 0, faceCount = 0;
+            int cubes = 0;
             for (int i = 0; i < boneCubes.length; i++) {
-                var bone = raw.bones.get(i);
-                boneCubes[i] = bone.cubes.size();
-                cubes += bone.cubes.size();
-                for (var cube : bone.cubes) faceCount += cube.faces.size();
+                boneCubes[i] = raw.bones.get(i).cubes.size();
+                cubes = Math.addExact(cubes, boneCubes[i]);
             }
             cubeFaces = new int[cubes];
-            int index = 0;
-            for (var bone : raw.bones) for (var cube : bone.cubes) cubeFaces[index++] = cube.faces.size();
+            int index = 0, faceCount = 0;
+            for (var bone : raw.bones) {
+                for (var cube : bone.cubes) {
+                    cubeFaces[index++] = cube.faces.size();
+                    faceCount = Math.addExact(faceCount, cube.faces.size());
+                }
+            }
             faces = new byte[faceCount];
+            long alphaPassBytes = alphaPassBytes(faceCount, textureCount);
+            alphaPasses = new byte[classifyAlphaPasses && alphaPassBytes <= MAX_ALPHA_PASS_BYTES ? (int) alphaPassBytes : 0];
             culled = new byte[cubes];
             translucent = new boolean[Math.max(1, textureCount)];
+        }
+
+        private static long alphaPassBytes(int faceCount, int textures) {
+            return Math.ceilDiv((long) faceCount * textures, 4L);
         }
 
         private Geometry(DataInputStream input) throws IOException {
@@ -60,6 +71,7 @@ public final class ModelBakeCache {
             parents = readInts(input);
             partMasks = readInts(input);
             faces = readBytes(input);
+            alphaPasses = readBytes(input);
             culled = readBytes(input);
             byte[] flags = readBytes(input);
             translucent = new boolean[flags.length];
@@ -80,7 +92,9 @@ public final class ModelBakeCache {
                     faceCount += cube.faces.size();
                 }
             }
-            return cubeIndex == cubeFaces.length && faceCount == faces.length;
+            return cubeIndex == cubeFaces.length && faceCount == faces.length
+                    && (alphaPasses.length == 0 || alphaPasses.length <= MAX_ALPHA_PASS_BYTES
+                    && alphaPasses.length == alphaPassBytes(faceCount, textures));
         }
 
         private void write(DataOutputStream output) throws IOException {
@@ -89,6 +103,7 @@ public final class ModelBakeCache {
             writeInts(output, parents);
             writeInts(output, partMasks);
             writeBytes(output, faces);
+            writeBytes(output, alphaPasses);
             writeBytes(output, culled);
             output.writeInt(translucent.length);
             for (boolean flag : translucent) output.writeBoolean(flag);
@@ -108,8 +123,9 @@ public final class ModelBakeCache {
                 if (Files.size(file) > MAX_BYTES) return;
                 byte[] bytes = Files.readAllBytes(file);
                 if (bytes.length < 40) return;
-                byte[] checksum = ModelSourceScanner.newSha256().digest(Arrays.copyOfRange(bytes, 32, bytes.length));
-                if (!MessageDigest.isEqual(checksum, Arrays.copyOf(bytes, 32))) return;
+                MessageDigest checksum = ModelSourceScanner.newSha256();
+                checksum.update(bytes, 32, bytes.length - 32);
+                if (!MessageDigest.isEqual(checksum.digest(), Arrays.copyOf(bytes, 32))) return;
                 try (var input = new DataInputStream(new ByteArrayInputStream(bytes, 32, bytes.length - 32))) {
                     if (input.readInt() != MAGIC || input.readInt() != VERSION) return;
                     int count = readCount(input, 1);

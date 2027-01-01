@@ -1,10 +1,15 @@
 package com.elfmcys.yesstevemodel.resource;
 
+import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
-import com.google.gson.JsonArray;
+import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel.RawMolangVector;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
 
+import java.io.IOException;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -12,151 +17,199 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.CancellationException;
 
 final class FolderAnimationParser {
-    private FolderAnimationParser() {}
+    private final AnimationValuePool values = new AnimationValuePool();
 
-    static RawYsmModel.RawAnimationFile parseAnimations(JsonObject root) {
-        RawYsmModel.RawAnimationFile raf = new RawYsmModel.RawAnimationFile();
-
-        if (root.has("animations")) {
-            JsonObject anims = root.getAsJsonObject("animations");
-            for (Map.Entry<String, JsonElement> entry : anims.entrySet()) {
-                if (!entry.getValue().isJsonObject()) continue;
-                JsonObject aObj = entry.getValue().getAsJsonObject();
-                RawYsmModel.RawAnimation anim = new RawYsmModel.RawAnimation();
-                anim.name = entry.getKey();
-                anim.length = (float) getDouble(aObj, "animation_length", Float.POSITIVE_INFINITY);
-
-                if (aObj.has("loop")) {
-                    String loopStr = aObj.get("loop").getAsString();
-                    if ("true".equals(loopStr)) anim.loopMode = 1;
-                    else if ("hold_on_last_frame".equals(loopStr)) anim.loopMode = 3;
-                    else anim.loopMode = 0;
-                } else {
-                    anim.loopMode = 2;
-                }
-
-                if (aObj.has("blend_weight")) {
-                    JsonElement bw = aObj.get("blend_weight");
-                    if (bw.isJsonPrimitive() && bw.getAsJsonPrimitive().isNumber()) {
-                        anim.blendWeight = bw.getAsFloat();
-                    } else {
-                        anim.blendWeight = bw.getAsString();
-                    }
-                }
-
-                if (aObj.has("bones") && aObj.get("bones").isJsonObject()) {
-                    JsonObject bonesObj = aObj.getAsJsonObject("bones");
-                    for (Map.Entry<String, JsonElement> bEntry : bonesObj.entrySet()) {
-                        if (!bEntry.getValue().isJsonObject()) continue;
-                        JsonObject bObj = bEntry.getValue().getAsJsonObject();
-                        RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
-                        ba.boneName = bEntry.getKey();
-
-                        parseChannelToKeyframes(bObj, "rotation", ba.rotation);
-                        parseChannelToKeyframes(bObj, "position", ba.position);
-                        parseChannelToKeyframes(bObj, "scale", ba.scale);
-
-                        anim.boneAnimations.add(ba);
-                    }
-                }
-
-                if (aObj.has("timeline") && aObj.get("timeline").isJsonObject()) {
-                    JsonObject tlObj = aObj.getAsJsonObject("timeline");
-                    for (Map.Entry<String, JsonElement> tlEntry : tlObj.entrySet()) {
-                        RawYsmModel.RawTimelineEvent tle = new RawYsmModel.RawTimelineEvent();
-                        tle.timestamp = Float.parseFloat(tlEntry.getKey());
-                        JsonElement val = tlEntry.getValue();
-                        Iterable<JsonElement> arr = val.isJsonArray() ? val.getAsJsonArray() : Collections.singletonList(val);
-                        for (JsonElement e : arr) tle.events.add(e.getAsString());
-                        anim.timelineEvents.add(tle);
-                    }
-                }
-
-                if (aObj.has("sound_effects") && aObj.get("sound_effects").isJsonObject()) {
-                    JsonObject sfxObj = aObj.getAsJsonObject("sound_effects");
-                    for (Map.Entry<String, JsonElement> sfxEntry : sfxObj.entrySet()) {
-                        RawYsmModel.RawSoundEffect sfx = new RawYsmModel.RawSoundEffect();
-                        sfx.timestamp = Float.parseFloat(sfxEntry.getKey());
-                        sfx.effectName = getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
-                        anim.soundEffects.add(sfx);
-                    }
-                }
-
-                raf.animations.put(anim.name, anim);
+    RawYsmModel.RawAnimationFile parseAnimations(JsonReader reader) throws IOException {
+        var file = new RawYsmModel.RawAnimationFile();
+        var errors = new LinkedHashMap<String, RuntimeException>();
+        boolean validAnimations = true;
+        reader.beginObject();
+        while (reader.hasNext()) {
+            if (!"animations".equals(reader.nextName())) {
+                reader.skipValue();
+                continue;
             }
+            validAnimations = reader.peek() == JsonToken.BEGIN_OBJECT;
+            if (!validAnimations) {
+                reader.skipValue();
+                continue;
+            }
+            file.animations.clear();
+            errors.clear();
+            reader.beginObject();
+            while (reader.hasNext()) {
+                ModelLoadCheckpoint.check();
+                String name = reader.nextName();
+                // Gson keeps the first position and last value of a duplicate key. A later clip
+                // can replace an ignored value or a conversion error after its JSON was consumed.
+                errors.remove(name);
+                RawYsmModel.RawAnimation animation = null;
+                if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+                    var clip = JsonParser.parseReader(reader).getAsJsonObject();
+                    try {
+                        animation = parseClip(name, clip);
+                    } catch (CancellationException cancelled) {
+                        throw cancelled;
+                    } catch (RuntimeException malformed) {
+                        errors.put(name, malformed);
+                    }
+                } else {
+                    reader.skipValue();
+                }
+                file.animations.put(name, animation);
+            }
+            reader.endObject();
         }
-        return raf;
+        reader.endObject();
+        if (!validAnimations) throw new IllegalStateException("Expected animations to be an object");
+        if (!errors.isEmpty()) throw errors.firstEntry().getValue();
+        file.animations.values().removeIf(Objects::isNull);
+        return file;
     }
 
-    private static void parseChannelToKeyframes(JsonObject bObj, String channel, List<RawYsmModel.RawKeyframe> targetList) {
+    private RawYsmModel.RawAnimation parseClip(String name, JsonObject aObj) {
+        RawYsmModel.RawAnimation anim = new RawYsmModel.RawAnimation();
+        anim.name = name;
+        anim.length = (float) getDouble(aObj, "animation_length", Float.POSITIVE_INFINITY);
+
+        if (aObj.has("loop")) {
+            String loopStr = aObj.get("loop").getAsString();
+            if ("true".equals(loopStr)) anim.loopMode = 1;
+            else if ("hold_on_last_frame".equals(loopStr)) anim.loopMode = 3;
+            else anim.loopMode = 0;
+        } else {
+            anim.loopMode = 2;
+        }
+
+        if (aObj.has("blend_weight")) {
+            JsonElement bw = aObj.get("blend_weight");
+            if (bw.isJsonPrimitive() && bw.getAsJsonPrimitive().isNumber()) {
+                anim.blendWeight = bw.getAsFloat();
+            } else {
+                anim.blendWeight = bw.getAsString();
+            }
+        }
+
+        if (aObj.has("bones") && aObj.get("bones").isJsonObject()) {
+            JsonObject bonesObj = aObj.getAsJsonObject("bones");
+            for (Map.Entry<String, JsonElement> bEntry : bonesObj.entrySet()) {
+                if (!bEntry.getValue().isJsonObject()) continue;
+                JsonObject bObj = bEntry.getValue().getAsJsonObject();
+                RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
+                ba.boneName = values.text(bEntry.getKey());
+
+                parseChannelToKeyframes(bObj, "rotation", ba.rotation);
+                parseChannelToKeyframes(bObj, "position", ba.position);
+                parseChannelToKeyframes(bObj, "scale", ba.scale);
+
+                anim.boneAnimations.add(ba);
+            }
+        }
+
+        if (aObj.has("timeline") && aObj.get("timeline").isJsonObject()) {
+            JsonObject tlObj = aObj.getAsJsonObject("timeline");
+            for (Map.Entry<String, JsonElement> tlEntry : tlObj.entrySet()) {
+                RawYsmModel.RawTimelineEvent tle = new RawYsmModel.RawTimelineEvent();
+                tle.timestamp = Float.parseFloat(tlEntry.getKey());
+                JsonElement val = tlEntry.getValue();
+                Iterable<JsonElement> arr = val.isJsonArray() ? val.getAsJsonArray() : Collections.singletonList(val);
+                for (JsonElement e : arr) tle.events.add(e.getAsString());
+                anim.timelineEvents.add(tle);
+            }
+        }
+
+        if (aObj.has("sound_effects") && aObj.get("sound_effects").isJsonObject()) {
+            JsonObject sfxObj = aObj.getAsJsonObject("sound_effects");
+            for (Map.Entry<String, JsonElement> sfxEntry : sfxObj.entrySet()) {
+                RawYsmModel.RawSoundEffect sfx = new RawYsmModel.RawSoundEffect();
+                sfx.timestamp = Float.parseFloat(sfxEntry.getKey());
+                sfx.effectName = getStr(sfxEntry.getValue().getAsJsonObject(), "effect", "");
+                anim.soundEffects.add(sfx);
+            }
+        }
+
+        return anim;
+    }
+
+    private void parseChannelToKeyframes(JsonObject bObj, String channel, List<RawYsmModel.RawKeyframe> targetList) {
         if (!bObj.has(channel)) return;
         JsonElement cElem = bObj.get(channel);
 
         if (!cElem.isJsonObject()) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = 0.0f;
-            kf.interpolationMode = 0; // linear
-            kf.hasPreData = false;
-            kf.postData = jsonElementToMolangArray(cElem);
-            targetList.add(kf);
+            targetList.add(new RawYsmModel.RawKeyframe(0, 0, RawMolangVector.ZERO, jsonElementToMolangVector(cElem), false));
             return;
         }
 
         JsonObject kfsObj = cElem.getAsJsonObject();
-        List<Map.Entry<String, JsonElement>> sorted = new ArrayList<>(kfsObj.entrySet());
-        sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
-
-        for (Map.Entry<String, JsonElement> entry : sorted) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = Float.parseFloat(entry.getKey());
-            kf.interpolationMode = 0;
-
-            JsonElement valElem = entry.getValue();
-            if (valElem.isJsonObject()) {
-                JsonObject obj = valElem.getAsJsonObject();
-                if (obj.has("lerp_mode")) {
-                    String lm = obj.get("lerp_mode").getAsString();
-                    if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
-                    else if ("step".equals(lm)) kf.interpolationMode = 1;
-                } else
-                    kf.interpolationMode = 1;
-
-                if (obj.has("pre") && obj.has("post")) {
-                    kf.hasPreData = true;
-                    kf.preData = jsonElementToMolangArray(obj.get("pre"));
-                    kf.postData = jsonElementToMolangArray(obj.get("post"));
-                } else {
-                    kf.hasPreData = false;
-                    kf.postData = jsonElementToMolangArray(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
-                }
-            } else {
-                kf.hasPreData = false;
-                kf.postData = jsonElementToMolangArray(valElem);
+        if (targetList instanceof ArrayList<?> list) list.ensureCapacity(kfsObj.size());
+        float previous = Float.NEGATIVE_INFINITY;
+        for (var entry : kfsObj.entrySet()) {
+            float time = Float.parseFloat(entry.getKey());
+            if (!(time > previous)) {
+                // Preserve double-precision ordering even when two authored times round to one tick.
+                targetList.clear();
+                var sorted = new ArrayList<>(kfsObj.entrySet());
+                sorted.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
+                for (var point : sorted) targetList.add(parseKeyframe(Float.parseFloat(point.getKey()), point.getValue()));
+                return;
             }
-            targetList.add(kf);
+            targetList.add(parseKeyframe(time, entry.getValue()));
+            previous = time;
         }
     }
 
-    private static Object[] jsonElementToMolangArray(JsonElement elem) {
-        Object[] arr = new Object[]{0f, 0f, 0f};
-        if (elem == null || elem.isJsonNull()) return arr;
+    private RawYsmModel.RawKeyframe parseKeyframe(float time, JsonElement valElem) {
+        var kf = new RawYsmModel.RawKeyframe(time, 0, RawMolangVector.ZERO, RawMolangVector.ZERO, false);
+        if (valElem.isJsonObject()) {
+            JsonObject obj = valElem.getAsJsonObject();
+            if (obj.has("lerp_mode")) {
+                String lm = obj.get("lerp_mode").getAsString();
+                if ("catmullrom".equals(lm)) kf.interpolationMode = 2;
+                else if ("step".equals(lm)) kf.interpolationMode = 1;
+            } else
+                kf.interpolationMode = 1;
 
-        if (elem.isJsonArray()) {
-            JsonArray jArr = elem.getAsJsonArray();
-            for (int i = 0; i < Math.min(3, jArr.size()); i++) {
-                JsonElement e = jArr.get(i);
-                if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) arr[i] = e.getAsFloat();
-                else arr[i] = e.getAsString();
+            if (obj.has("pre") && obj.has("post")) {
+                kf.hasPreData = true;
+                kf.preVector = jsonElementToMolangVector(obj.get("pre"));
+                kf.postVector = jsonElementToMolangVector(obj.get("post"));
+            } else {
+                kf.hasPreData = false;
+                kf.postVector = jsonElementToMolangVector(obj.has("post") ? obj.get("post") : obj.has("pre") ? obj.get("pre") : obj);
             }
         } else {
-            Object val;
-            if (elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber()) val = elem.getAsFloat();
-            else val = elem.getAsString();
-            arr[0] = val; arr[1] = val; arr[2] = val;
+            kf.hasPreData = false;
+            kf.postVector = jsonElementToMolangVector(valElem);
         }
-        return arr;
+        return kf;
+    }
+
+    private RawMolangVector jsonElementToMolangVector(JsonElement elem) {
+        if (elem == null || elem.isJsonNull()) return RawMolangVector.ZERO;
+        JsonElement x = axis(elem, 0), y = axis(elem, 1), z = axis(elem, 2);
+        return values.vector(number(x), number(y), number(z), expression(x), expression(y), expression(z), 0);
+    }
+
+    private static JsonElement axis(JsonElement elem, int axis) {
+        if (!elem.isJsonArray()) return elem;
+        var array = elem.getAsJsonArray();
+        return axis < array.size() ? array.get(axis) : null;
+    }
+
+    private static boolean isNumber(JsonElement elem) {
+        return elem != null && elem.isJsonPrimitive() && elem.getAsJsonPrimitive().isNumber();
+    }
+
+    private static float number(JsonElement elem) {
+        return isNumber(elem) ? elem.getAsFloat() : 0;
+    }
+
+    private static String expression(JsonElement elem) {
+        return elem == null || isNumber(elem) ? null : elem.getAsString();
     }
 
     static Map<String, RawYsmModel.RawAnimationController> parseControllers(JsonObject root) {

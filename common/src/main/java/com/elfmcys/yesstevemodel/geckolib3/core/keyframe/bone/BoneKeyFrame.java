@@ -42,7 +42,7 @@ public abstract class BoneKeyFrame {
         return this.endTick;
     }
 
-    // Snap normalized progress near endpoints; the end branch also selects the keyframe's post value.
+    // Snap progress near endpoints. The end branch also selects the keyframe's post value.
     public static boolean isBegin(float percentCompleted) {
         return percentCompleted < ENDPOINT_EPSILON;
     }

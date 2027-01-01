@@ -12,11 +12,12 @@ import java.util.*;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/** Borrows the loader's resource filesystem; model workers must never close it. */
+/** Shares resource filesystems for the mod lifetime; model workers must never close them. */
 public final class BuiltinModelSource {
     private static final String PREFIX = "assets/yes_steve_model/builtin/";
     private static final Map<Path, ModelSourceScanner.SourceScan> PACKAGED_SCANS = new HashMap<>();
     private static final Set<Path> MIGRATED_DIRECTORIES = new HashSet<>();
+    private static final Map<Path, FileSystem> RESOURCE_ARCHIVES = new HashMap<>();
     private final Path root;
     private final Path blacklist;
     private final List<Pattern> rules;
@@ -30,8 +31,21 @@ public final class BuiltinModelSource {
     }
 
     public static Path resourceRoot() throws IOException {
-        Path root = Platform.getMod(YesSteveModel.MOD_ID).findResource("assets", YesSteveModel.MOD_ID, "builtin")
-                .orElseThrow(() -> new IOException("Builtin model resources are missing"));
+        var mod = Platform.getMod(YesSteveModel.MOD_ID);
+        Path root = mod.findResource("assets", YesSteveModel.MOD_ID, "builtin").orElse(null);
+        if (root == null) {
+            // Some launchers expose the physical JAR instead of a traversable resource root.
+            Path archive = mod.getFilePaths().stream().filter(Files::isRegularFile).findFirst()
+                    .orElseThrow(() -> new IOException("Builtin model resources are missing")).toAbsolutePath().normalize();
+            synchronized (RESOURCE_ARCHIVES) {
+                FileSystem filesystem = RESOURCE_ARCHIVES.get(archive);
+                if (filesystem == null) {
+                    filesystem = FileSystems.newFileSystem(archive, Map.of());
+                    RESOURCE_ARCHIVES.put(archive, filesystem);
+                }
+                root = filesystem.getPath("/assets/" + YesSteveModel.MOD_ID + "/builtin");
+            }
+        }
         if (!Files.isDirectory(root)) throw new IOException("Invalid builtin resource root: " + root);
         return root.toAbsolutePath().normalize();
     }
@@ -63,6 +77,7 @@ public final class BuiltinModelSource {
     public boolean allows(Path path) {
         Path absolute = path.toAbsolutePath().normalize();
         if (!absolute.getFileSystem().equals(root.getFileSystem()) || !absolute.startsWith(root)) return false;
+        if (rules.isEmpty()) return true;
         Path relative = root.relativize(Files.isRegularFile(absolute) ? absolute.getParent() : absolute);
         if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("default")) return true;
         String modelPath = PREFIX + portable(relative.subpath(0, 2)) + '/';
@@ -95,6 +110,29 @@ public final class BuiltinModelSource {
         Files.writeString(blacklist, separator + String.join(newline, additions) + newline,
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         return additions.size();
+    }
+
+    /** Removes only exact rules written by {@link #disableModels(Collection)}. */
+    public int enableModels(Collection<Path> folders) throws IOException {
+        Set<Path> modelFolders = new HashSet<>(tree().modelFolders());
+        Set<String> removals = new HashSet<>();
+        for (Path folder : folders) {
+            Path absolute = folder.toAbsolutePath().normalize();
+            if (!modelFolders.contains(absolute)) continue;
+            Path relative = root.relativize(absolute);
+            if (relative.getNameCount() < 2 || relative.getName(0).toString().equals("default")) continue;
+            String modelPath = PREFIX + portable(relative.subpath(0, 2)) + '/';
+            removals.add('^' + Pattern.quote(modelPath) + '$');
+        }
+        if (removals.isEmpty() || Files.notExists(blacklist)) return 0;
+        String contents = Files.readString(blacklist, StandardCharsets.UTF_8);
+        String newline = contents.contains("\r\n") ? "\r\n" : "\n";
+        List<String> lines = new ArrayList<>(Arrays.asList(contents.split("\\r?\\n", -1)));
+        int previousSize = lines.size();
+        lines.removeIf(line -> removals.contains(line.trim()));
+        int removed = previousSize - lines.size();
+        if (removed > 0) ModelCacheStore.writeAtomic(blacklist, String.join(newline, lines).getBytes(StandardCharsets.UTF_8));
+        return removed;
     }
 
     public ModelSourceScanner.SourceSnapshot snapshot(Path source, ModelSourceScanner.SourceSnapshot previous) throws IOException {
@@ -173,7 +211,7 @@ public final class BuiltinModelSource {
         });
         MIGRATED_DIRECTORIES.add(directory);
         if (remaining[0] > 0) YesSteveModel.LOGGER.warn(
-                "[YSM] built/ is no longer loaded. {} modified or unknown files remain; move wanted models to custom/.", remaining[0]);
+                "[YSM] built/ is no longer loaded. {} modified or unknown files remain; move wanted models to ysm/model/.", remaining[0]);
     }
 
     private static String portable(Path path) { return path.toString().replace('\\', '/'); }

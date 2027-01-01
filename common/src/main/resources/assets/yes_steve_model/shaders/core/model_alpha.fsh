@@ -10,13 +10,16 @@ uniform vec4 FogColor;
 uniform int AlphaPass;
 
 in float vertexDistance;
-in vec4 vertexColor;
+in vec4 frontColor;
+in vec4 backColor;
 in vec4 lightMapColor;
 in vec4 overlayColor;
 in vec2 texCoord0;
+flat in uint cullBackFace;
 out vec4 fragColor;
 
 void main() {
+    if (cullBackFace != 0u && !gl_FrontFacing) discard;
     vec4 color = texture(Sampler0, texCoord0);
     // The original GPU path classifies texture alpha before vertex-color modulation.
     if (color.a < 0.1
@@ -24,7 +27,7 @@ void main() {
             || (AlphaPass == 2 && color.a >= 0.99)) {
         discard;
     }
-    color *= vertexColor * ColorModulator;
+    color *= (gl_FrontFacing ? frontColor : backColor) * ColorModulator;
     color.rgb = mix(overlayColor.rgb, color.rgb, overlayColor.a);
     color *= lightMapColor;
     fragColor = linear_fog(color, vertexDistance, FogStart, FogEnd, FogColor);

@@ -1,45 +1,45 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import net.minecraft.client.gui.screens.Screen;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.config.ExtraPlayerRenderConfig;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.DefaultUiTheme;
+import com.elfmcys.yesstevemodel.gui.UiIcon;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
-import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.util.Mth;
 
-
-public class ExtraPlayerRenderScreen extends Screen {
-
+public class ExtraPlayerRenderScreen extends ModelMenuScreen {
+    private static final int MARGIN = 12;
+    private static final int HEADER_HEIGHT = 22;
+    private static final Component CONTROLS = Component.translatable("controls.title");
+    private DefaultUiTheme theme;
+    private List<FormattedCharSequence> tips;
+    private int panelWidth;
+    private int tipsHeight;
+    private int actionHeight;
+    private AbstractWidget visibility;
+    private FooterButton reset;
     private int mouseStartX;
-
     private int mouseStartY;
-
     private float rotationX;
-
     private float rotationY;
-
     private boolean isDragging;
-
     private boolean isRightDragging;
-
-    private int offsetX;
-
-    private int offsetY;
+    private int offsetX = 5;
+    private int offsetY = 1;
 
     public ExtraPlayerRenderScreen() {
-        super(Component.literal("YSM Extra Player Render Config GUI"));
-        this.isDragging = false;
-        this.isRightDragging = false;
-        this.offsetX = 5;
-        this.offsetY = 1;
-        this.mouseStartX = ExtraPlayerRenderConfig.PLAYER_POS_X.get().intValue();
-        this.mouseStartY = ExtraPlayerRenderConfig.PLAYER_POS_Y.get().intValue();
+        super(Component.translatable("key.yes_steve_model.open_extra_player_render.desc"));
+        this.mouseStartX = ExtraPlayerRenderConfig.PLAYER_POS_X.get();
+        this.mouseStartY = ExtraPlayerRenderConfig.PLAYER_POS_Y.get();
         this.rotationX = ExtraPlayerRenderConfig.PLAYER_SCALE.get().floatValue();
         this.rotationY = ExtraPlayerRenderConfig.PLAYER_YAW_OFFSET.get().floatValue();
         if (PauseScreenButtonBuilder.isAndroid()) {
@@ -48,73 +48,130 @@ public class ExtraPlayerRenderScreen extends Screen {
         }
     }
 
+    @Override
     public void init() {
         clearWidgets();
-        int i = -30;
-        if (PauseScreenButtonBuilder.isAndroid()) {
-            addRenderableWidget(Button.builder(Component.translatable("controls.reset"), button -> {
-                resetTransform();
-            }).bounds((this.width / 2) - 50, this.height - 35, 100, 30).build());
-            i = -60;
+        theme = DefaultUiTheme.forConfigScreen();
+        boolean android = PauseScreenButtonBuilder.isAndroid();
+        actionHeight = android ? 38 : 26;
+        int maxWidth = Math.max(1, width - 2 * MARGIN - 16);
+        Component instructions = Component.translatable("gui.yes_steve_model.extra_player_render.tips");
+        tips = font.split(instructions, Math.min(maxWidth, Math.clamp(width / 2, 160, 260)));
+        int availableHeight = height - 2 * MARGIN - HEADER_HEIGHT - 15 - actionHeight;
+        if (tips.size() * (font.lineHeight + 2) > availableHeight) {
+            tips = font.split(instructions, maxWidth);
         }
-        MutableComponent mutableComponentTranslatable = Component.translatable("gui.yes_steve_model.hide_or_show");
-        int iWidth = this.font.width(mutableComponentTranslatable) + 24;
-        addRenderableWidget(Checkbox.builder(mutableComponentTranslatable, this.font)
-                .pos((this.width - iWidth) / 2, this.height + i)
-                .selected(ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get())
-                .onValueChange((checkbox, selected) -> {
+        tipsHeight = HEADER_HEIGHT + 10 + tips.size() * (font.lineHeight + 2);
+        int actionTop = MARGIN + tipsHeight + 5;
+        visibility = addRenderableWidget(WhiteRoundedUi.createCheckbox(font, 0, actionTop + (actionHeight - 18) / 2, 0,
+                Component.translatable("gui.yes_steve_model.hide_or_show"), ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get(), false, selected -> {
                     ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.set(selected);
                     ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.save();
-                })
-                .build());
+                }));
+        int contentWidth = Math.max(visibility.getWidth(), font.width(CONTROLS) + 18);
+        if (android) {
+            Component label = Component.translatable("controls.reset");
+            int buttonWidth = Math.max(64, font.width(label) + 16);
+            reset = addRenderableWidget(new FooterButton(0, actionTop + 4, buttonWidth, 30, theme, label, this::resetTransform));
+            contentWidth = Math.max(contentWidth, visibility.getWidth() + 8 + buttonWidth);
+        }
+        for (var line : tips) contentWidth = Math.max(contentWidth, font.width(line));
+        panelWidth = Math.min(contentWidth, maxWidth) + 16;
+        positionPanel();
     }
 
+    private int positionPanel() {
+        // Keep both cards on the side opposite the preview while it moves.
+        int left = mouseStartX + rotationX / 2 > width / 2 ? MARGIN : width - MARGIN - panelWidth;
+        visibility.setX(left + 8);
+        if (reset != null) reset.setX(left + panelWidth - 8 - reset.getWidth());
+        return left;
+    }
+
+    private void renderPanel(GuiGraphics g) {
+        int left = positionPanel();
+        int right = left + panelWidth;
+        int actionTop = MARGIN + tipsHeight + 5;
+        if (theme.isRounded()) {
+            theme.drawPanelCard(g, left, MARGIN, panelWidth, tipsHeight);
+        } else {
+            g.fill(left, MARGIN, right, MARGIN + HEADER_HEIGHT, theme.toolbar());
+            g.fill(left, MARGIN + HEADER_HEIGHT, right, MARGIN + tipsHeight, theme.cell());
+        }
+        theme.drawPanelCard(g, left, actionTop, panelWidth, actionHeight);
+        int accent = theme.isRounded() ? WhiteRoundedUi.MODERN_ACCENT_BLUE : theme.accent();
+        UiIcon.INFO.draw(g, left + 6, MARGIN + 4, 14, accent);
+        g.drawString(font, CONTROLS, left + 24, MARGIN + 7, accent, !theme.isRounded());
+        int y = MARGIN + HEADER_HEIGHT + 4;
+        for (var line : tips) {
+            g.drawString(font, line, left + 8, y, theme.ink(), !theme.isRounded());
+            y += font.lineHeight + 2;
+        }
+    }
+
+    public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+        renderBlurredBackground(partialTick);
+    }
+
+    @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        renderBackground(guiGraphics, mouseX, mouseY, partialTick);
         int boxLeft = this.mouseStartX;
         int boxTop = this.mouseStartY;
-        int boxRight = (int) (boxLeft + (this.rotationX));
-        int boxBottom = (int) (boxTop + (this.rotationX * 2.0f));
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0.0f, 0.0f, (-500.0f) - ((50.0f * this.rotationX) / 40.0f));
-        guiGraphics.vLine((this.width / 2) - 1, -2, this.height + 2, -1610612737);
-        guiGraphics.hLine(-2, this.width + 2, (this.height / 2) - 1, -1610612737);
-        guiGraphics.vLine(10, -2, this.height + 2, -1610612737);
-        guiGraphics.vLine(this.width - 10, -2, this.height + 2, -1610612737);
-        guiGraphics.hLine(-2, this.width + 2, 10, -1610612737);
-        guiGraphics.hLine(-2, this.width + 2, this.height - 10, -1610612737);
-        guiGraphics.vLine(boxLeft, boxTop, boxBottom, -65536);
-        guiGraphics.vLine(boxRight, boxTop, boxBottom, -65536);
-        guiGraphics.hLine(boxLeft, boxRight, boxTop, -65536);
-        guiGraphics.hLine(boxLeft, boxRight, boxBottom, -65536);
-        guiGraphics.fillGradient(boxLeft, boxTop, boxRight, boxBottom, 1342177279, 1342177279);
-        guiGraphics.fillGradient(boxLeft - this.offsetX, boxTop - this.offsetX, boxLeft + this.offsetX, boxTop + this.offsetX, -16711777, -16711777);
-        guiGraphics.fillGradient(boxRight - this.offsetX, boxBottom - this.offsetX, boxRight + this.offsetX, boxBottom + this.offsetX, -16777057, -16777057);
-        int tipY = 15;
-        for (FormattedCharSequence formattedCharSequence : this.font.split(Component.translatable("gui.yes_steve_model.extra_player_render.tips"), 500)) {
-            guiGraphics.drawString(this.font, formattedCharSequence, (this.width - 15) - this.font.width(formattedCharSequence), tipY, 16777215);
-            tipY += 10;
+        int boxRight = (int) (boxLeft + this.rotationX);
+        int boxBottom = (int) (boxTop + this.rotationX * 2.0f);
+        guiGraphics.flush();
+        int guideColor = WhiteRoundedUi.withAlpha(theme.accent(), 0.45F);
+        guiGraphics.vLine(this.width / 2 - 1, -2, this.height + 2, guideColor);
+        guiGraphics.hLine(-2, this.width + 2, this.height / 2 - 1, guideColor);
+        int frameColor = WhiteRoundedUi.withAlpha(theme.muted(), 0.35F);
+        guiGraphics.vLine(10, -2, this.height + 2, frameColor);
+        guiGraphics.vLine(this.width - 10, -2, this.height + 2, frameColor);
+        guiGraphics.hLine(-2, this.width + 2, 10, frameColor);
+        guiGraphics.hLine(-2, this.width + 2, this.height - 10, frameColor);
+        int fill = WhiteRoundedUi.withAlpha(theme.accent(), 0.18F);
+        if (theme.isRounded()) {
+            RoundedRect.fill(guiGraphics, boxLeft, boxTop, boxRight - boxLeft, boxBottom - boxTop, 6, fill);
+            RoundedRect.outline(guiGraphics, boxLeft, boxTop, boxRight - boxLeft, boxBottom - boxTop, 6, 1.4F, theme.accent());
+        } else {
+            guiGraphics.fill(boxLeft, boxTop, boxRight, boxBottom, fill);
+            guiGraphics.renderOutline(boxLeft, boxTop, boxRight - boxLeft, boxBottom - boxTop, theme.accent());
         }
-        guiGraphics.pose().popPose();
-        if (Minecraft.getInstance().player != null && !ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get().booleanValue()) {
+        if (Minecraft.getInstance().player != null && !ExtraPlayerRenderConfig.DISABLE_PLAYER_RENDER.get()) {
             ModelPreviewRenderer.renderPlayerOverlay(guiGraphics, Minecraft.getInstance().player, this.mouseStartX, this.mouseStartY, this.rotationX, this.rotationY, -500, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true));
         }
+        guiGraphics.flush();
+        renderPanel(guiGraphics);
         ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
+        drawHandle(guiGraphics, boxLeft, boxTop, WhiteRoundedUi.MODERN_ACCENT_GREEN);
+        drawHandle(guiGraphics, boxRight, boxBottom, WhiteRoundedUi.MODERN_ACCENT_BLUE);
+    }
+
+    private void drawHandle(GuiGraphics g, int x, int y, int color) {
+        int size = offsetX * 2;
+        if (theme.isRounded()) {
+            RoundedRect.fill(g, x - offsetX, y - offsetX, size, size, 3, color);
+            RoundedRect.outline(g, x - offsetX, y - offsetX, size, size, 3, 1, theme.ink());
+        } else {
+            g.fill(x - offsetX, y - offsetX, x + offsetX, y + offsetX, color);
+            g.renderOutline(x - offsetX, y - offsetX, size, size, theme.ink());
+        }
     }
 
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        boolean inLeftHandleX = ((double) (this.mouseStartX - this.offsetX)) < mouseX && mouseX < ((double) (this.mouseStartX + this.offsetX));
-        boolean inLeftHandleY = ((double) (this.mouseStartY - this.offsetX)) < mouseY && mouseY < ((double) (this.mouseStartY + this.offsetX));
-        if (button == 0 && inLeftHandleX && inLeftHandleY) {
+        boolean inLeftHandleX = this.mouseStartX - this.offsetX < mouseX && mouseX < this.mouseStartX + this.offsetX;
+        boolean inLeftHandleY = this.mouseStartY - this.offsetX < mouseY && mouseY < this.mouseStartY + this.offsetX;
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && inLeftHandleX && inLeftHandleY) {
             this.isDragging = true;
         }
-        int rightHandleX = (int) (this.mouseStartX + (this.rotationX));
-        int rightHandleY = (int) (this.mouseStartY + (this.rotationX * 2.0f));
-        boolean inRightHandleX = ((double) (rightHandleX - this.offsetX)) < mouseX && mouseX < ((double) (rightHandleX + this.offsetX));
-        boolean inRightHandleY = ((double) (rightHandleY - this.offsetX)) < mouseY && mouseY < ((double) (rightHandleY + this.offsetX));
-        if (button == 0 && inRightHandleX && inRightHandleY) {
+        int rightHandleX = (int) (this.mouseStartX + this.rotationX);
+        int rightHandleY = (int) (this.mouseStartY + this.rotationX * 2.0f);
+        boolean inRightHandleX = rightHandleX - this.offsetX < mouseX && mouseX < rightHandleX + this.offsetX;
+        boolean inRightHandleY = rightHandleY - this.offsetX < mouseY && mouseY < rightHandleY + this.offsetX;
+        if (button == InputConstants.MOUSE_BUTTON_LEFT && inRightHandleX && inRightHandleY) {
             this.isRightDragging = true;
         }
-        return super.mouseClicked(mouseX, mouseY, button);
+        return isDragging || isRightDragging || super.mouseClicked(mouseX, mouseY, button);
     }
 
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
@@ -125,7 +182,7 @@ public class ExtraPlayerRenderScreen extends Screen {
 
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (this.isRightDragging) {
-            this.rotationX = (float) Math.min(mouseX - this.mouseStartX, (mouseY - this.mouseStartY) / 2.0d);
+            this.rotationX = (float) Math.clamp(Math.min(mouseX - this.mouseStartX, (mouseY - this.mouseStartY) / 2.0d), 8.0, 360.0);
             return true;
         }
         if (this.isDragging) {
@@ -140,9 +197,8 @@ public class ExtraPlayerRenderScreen extends Screen {
         return false;
     }
 
-    @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        if (keyCode == InputConstants.KEY_R && hasAltDown()) {
+        if (keyCode == InputConstants.KEY_R && Screen.hasAltDown()) {
             resetTransform();
             return true;
         }
@@ -161,9 +217,8 @@ public class ExtraPlayerRenderScreen extends Screen {
         // Persist even when another screen replaces this one without calling onClose.
         ExtraPlayerRenderConfig.PLAYER_POS_X.set(Math.max(0, this.mouseStartX));
         ExtraPlayerRenderConfig.PLAYER_POS_Y.set(Math.max(0, this.mouseStartY));
-        ExtraPlayerRenderConfig.PLAYER_SCALE.set(Mth.clamp((double) this.rotationX, 8.0d, 360.0d));
+        ExtraPlayerRenderConfig.PLAYER_SCALE.set(Math.clamp(this.rotationX, 8.0, 360.0));
         ExtraPlayerRenderConfig.PLAYER_YAW_OFFSET.set((double) this.rotationY);
-        // All transform values share one spec, so save them together after updating each value.
         ExtraPlayerRenderConfig.PLAYER_POS_X.save();
         super.removed();
     }

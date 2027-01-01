@@ -2,7 +2,7 @@ package com.elfmcys.yesstevemodel.client.input;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.event.AnimationLockEvent;
-import com.elfmcys.yesstevemodel.client.gui.AnimationRouletteScreen;
+import com.elfmcys.yesstevemodel.client.wheel.RouletteSessionController;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
@@ -35,7 +35,7 @@ public final class ExtraAnimationKey {
         if (!initialized) {
             initialized = true;
             for (int i = 0; i <= 7; i++) {
-                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYSYM, -1, "key.category.yes_steve_model");
+                KeyMapping eventMapping = KeyMappingFactory.createInGameNone(String.format("key.yes_steve_model.extra_animation.%d.desc", Integer.valueOf(i)), InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.category.yes_steve_model.main");
                 KEY_MAPPINGS.add(eventMapping);
             }
         }
@@ -61,6 +61,7 @@ public final class ExtraAnimationKey {
             if (action == 1 && InputUtil.isKeyPressed(keyCode, scanCode, eventMapping) && localPlayer != null && !AnimationLockEvent.isPlayerMoving(localPlayer)) {
                 PlayerCapability.get(localPlayer).ifPresent(cap -> {
                     ModelAssembly modelAssembly = cap.getModelAssembly();
+                    if (modelAssembly == null) return;
                     int index = KEY_MAPPINGS.indexOf(eventMapping);
                     ModelProperties modelProperties = modelAssembly.getModelData().getModelProperties();
                     OrderedStringMap<String, String> map = modelProperties.getExtraAnimation();
@@ -75,8 +76,7 @@ public final class ExtraAnimationKey {
                             return;
                         }
                         if (rouletteKey.startsWith("#") && modelProperties.getExtraAnimationClassify().containsKey(rouletteKey.substring(1))) {
-                            AnimationRouletteScreen.setInitialSubmenu(rouletteKey.substring(1));
-                            Minecraft.getInstance().setScreen(new AnimationRouletteScreen(modelProperties.getExtraAnimationButtons(), modelProperties.getExtraAnimationClassify(), modelAssembly, cap));
+                            RouletteSessionController.browse(cap, rouletteKey.substring(1));
                             return;
                         }
                         if (NetworkHandler.isClientConnected()) {

@@ -1,7 +1,10 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
-import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectRenderer;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectSnapshot;
+import com.elfmcys.yesstevemodel.client.renderer.effect.ModelSwitchEffectTimeline;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
 import com.elfmcys.yesstevemodel.client.renderer.layer.CustomPlayerArmorLayer;
@@ -18,7 +21,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
@@ -44,11 +46,47 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
         }
         capability.tickModel();
         SpecialPlayerRenderEvent renderEvent = new SpecialPlayerRenderEvent(player, capability, capability.getModelId());
-        this.currentTexture = renderEvent.getTextureLocation();
-        if (SpecialPlayerRenderEvent.post(renderEvent).isFalse()) {
+        if (SpecialPlayerRenderEvent.post(renderEvent).isFalse()) return;
+        ResourceLocation previous = currentTexture;
+        currentTexture = renderEvent.getTextureLocation();
+        try {
+            renderEntityWithTexture(capability, currentTexture, entityYaw, partialTick, poseStack, bufferSource, packedLight);
+        } finally {
+            currentTexture = previous;
+        }
+    }
+
+    @Override
+    protected void renderWorldEffects(CustomPlayerEntity animatable, float partialTick, PoseStack poses,
+                                      MultiBufferSource buffers) {
+        if (!(animatable instanceof PlayerCapability capability)) return;
+        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()) {
+            capability.clearSwitchEffect();
             return;
         }
-        renderEntityWithTexture(capability, renderEvent.getTextureLocation(), entityYaw, partialTick, poseStack, bufferSource, packedLight);
+        Player player = capability.getEntity();
+        double gameTicks = (double) player.level().getGameTime() + partialTick;
+        var active = capability.activeSwitchEffect(gameTicks);
+        if (active == null) return;
+        float age = (float) (gameTicks - active.startTick()) / ModelSwitchEffectTimeline.TICKS_PER_SECOND;
+        if (age <= 0.0f) return;
+
+        // Size the stroke from the model's rest pivots, independent of the animated silhouette.
+        var model = capability.getCurrentModel();
+        float height = 1.8f;
+        if (model != null && model.viewLocatorBone() != null) {
+            height = model.viewLocatorBone().getPivotY() * 1.15f / 16.0f;
+        } else if (model != null && !model.headBones().isEmpty()) {
+            height = model.headBones().getLast().getPivotY() * 1.32f / 16.0f;
+        }
+        if (!Float.isFinite(height) || height <= 0.0f) height = 1.8f;
+        // Match IGeoRenderer.renderEarly's vertical and horizontal axes.
+        float radius = height * 0.32f * Math.abs(capability.getHeightScale()) * player.getScale();
+        height *= Math.abs(capability.getWidthScale()) * player.getScale();
+        if (!Float.isFinite(height) || !Float.isFinite(radius)) return;
+        var snapshot = new ModelSwitchEffectSnapshot(age, active.seed(),
+                Math.clamp(height, 0.6f, 16.0f), Math.clamp(radius, 0.2f, 6.0f));
+        ModelSwitchEffectRenderer.submit(snapshot, poses, buffers, entityRenderDispatcher.cameraOrientation());
     }
 
     @Override
@@ -84,7 +122,8 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
 
     @NotNull
     public ResourceLocation getTextureLocation(Player player) {
-        return this.currentTexture == null ? PlayerCapability.get(player).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation()) : this.currentTexture;
+        return currentTexture == null ? PlayerCapability.get(player).map(PlayerCapability::getTextureLocation)
+                .orElse(MissingTextureAtlasSprite.getLocation()) : currentTexture;
     }
 
     public void renderNameTag(Player player, Component component, PoseStack poseStack, MultiBufferSource multiBufferSource, int i, float partialTick) {
@@ -104,11 +143,5 @@ public class CustomPlayerRenderer extends GeoReplacedEntityRenderer<Player, Cust
         }
         super.renderNameTag(player, component, poseStack, multiBufferSource, i, partialTick);
         poseStack.popPose();
-    }
-
-    @Override
-    public void setupRotations(Player player, PoseStack poseStack, float ageInTicks, float rotationYaw, float partialTicks, float entityScale) {
-        super.setupRotations(player, poseStack, ageInTicks, rotationYaw, partialTicks, entityScale);
-
     }
 }

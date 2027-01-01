@@ -2,7 +2,7 @@ package com.elfmcys.yesstevemodel.model.cache;
 
 import java.util.Objects;
 
-/** Owns a decompressed array and its reservation. Do not retain data after close. */
+/** Owns a file or decompressed array and its reservation until close. */
 public final class ModelPayload implements AutoCloseable {
     private byte[] data;
     private final DecompressionBudget.Lease lease;

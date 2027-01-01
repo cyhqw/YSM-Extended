@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.capability;
 
+import com.elfmcys.yesstevemodel.config.ModelFolders;
+import com.elfmcys.yesstevemodel.model.cache.ModelCacheStore;
 import com.google.common.collect.Sets;
 import dev.architectury.injectables.annotations.ExpectPlatform;
 import net.minecraft.nbt.ListTag;
@@ -14,7 +16,7 @@ import java.util.Set;
 public class StarModelsCapability {
 
     private static java.nio.file.Path localFile() {
-        return com.elfmcys.yesstevemodel.model.LocalModelRepository.FOLDER.resolve("client_favorites.json");
+        return ModelFolders.DATA.resolve("client_favorites.json");
     }
     private Set<String> starModels = Sets.newHashSet();
     private final boolean localPersistence;
@@ -36,13 +38,13 @@ public class StarModelsCapability {
     }
 
     private void save() {
-        if (!localPersistence || com.elfmcys.yesstevemodel.network.NetworkHandler.isClientConnected()) return;
+        if (!localPersistence) return;
         java.nio.file.Path file = localFile();
         try {
             java.nio.file.Files.createDirectories(file.getParent());
             var json = new com.google.gson.JsonArray();
             starModels.stream().sorted().forEach(json::add);
-            java.nio.file.Files.writeString(file, json.toString());
+            ModelCacheStore.writeAtomic(file, json.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
         } catch (Exception e) {
             com.elfmcys.yesstevemodel.YesSteveModel.LOGGER.warn("Failed to save local favorite models", e);
         }
@@ -97,7 +99,7 @@ public class StarModelsCapability {
     public void deserializeNBT(ListTag listTag) {
         this.starModels.clear();
         for (Tag tag : listTag) {
-            if (tag instanceof net.minecraft.nbt.StringTag value) this.starModels.add(value.getAsString());
+            if (tag instanceof StringTag value) this.starModels.add(value.getAsString());
         }
     }
 }

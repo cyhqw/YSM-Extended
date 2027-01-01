@@ -1,6 +1,5 @@
 package com.elfmcys.yesstevemodel.gui;
 
-import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
 import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
@@ -9,40 +8,33 @@ import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
-import com.mojang.blaze3d.systems.RenderSystem;
-import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.renderer.texture.AbstractTexture;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.components.AnimationRow;
 import com.elfmcys.yesstevemodel.gui.components.TextureGrid;
 import com.elfmcys.yesstevemodel.gui.components.buttons.FooterButton;
-import com.elfmcys.yesstevemodel.gui.components.buttons.IconButton;
-import com.elfmcys.yesstevemodel.gui.components.buttons.TabButton;
 import com.elfmcys.yesstevemodel.gui.components.groups.CategoryGroup;
 import com.elfmcys.yesstevemodel.gui.components.groups.TextureGroup;
-
+import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.platform.InputConstants;
+import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.network.chat.Component;
 
 public class ModernPlayerTextureScreen extends OptionScreen {
-
-    private static final ResourceLocation ICON_TEXTURE = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/icon.png");
+    private static final int SEARCH_HEIGHT = 18;
     private static final List<String> CATEGORY_ORDER = List.of("_textures", "main", "extra", "arm", "fp_arm", "tac", "carryon", "parcool", "swem", "slashblade", "tlm", "immersive_melodies", "irons_spell_books", "arrow");
 
     public final ModelAssembly renderContext;
     public final String modelId;
     public final OrderedStringMap<String, ? extends AbstractTexture> textureMap;
     private final PlayerPreviewEntity modelHolder;
-    private final List<IconButton> icons = new ArrayList<>();
-    private IconButton hoveredIcon;
+    private TextureGrid textureGrid;
+    private String previewTexture;
     private EditBox searchBox;
     private String currentAnimation = StringPool.EMPTY;
 
@@ -52,8 +44,9 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     private float pitch = -5.0f;
     private float zoom = 80.0f;
     private float offsetX = 0.0f;
-    private float offsetY = -60.0f;
+    private float offsetY = 0.0f;
     private boolean showGround = true;
+    private FooterButton groundButton;
 
     private boolean draggingPreview;
     private int draggingButton = -1;
@@ -67,34 +60,48 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
-    protected int computePanelWidth() {
-        return Math.min(this.width - 40, 780);
+    protected UiIcon titleIcon() {
+        return UiIcon.PALETTE;
     }
 
     @Override
-    protected int computePanelHeight() {
-        return Math.min(this.height - 40, 380);
+    protected void layoutAreas(boolean tabs) {
+        super.layoutAreas(tabs);
+        previewTop = rowAreaTop;
     }
 
     @Override
-    protected boolean shouldUseCompactTabs() {
-        return this.width < 640;
+    protected int defaultBodyBottom() {
+        return panelBottom;
+    }
+
+    @Override
+    protected boolean shouldUseCompactTabs(int frameWidth) {
+        return frameWidth < 640;
     }
 
     @Override
     protected int computeRowAreaRight() {
-        return panelRight - previewWidth() - 6;
+        return panelRight - previewWidth() - panelGap();
     }
 
     private int previewWidth() {
-        return compactTabs ? 200 : 280;
+        return (panelRight - rowAreaLeft) * (theme.isRounded() ? 54 : 46) / 100;
     }
+
+    public boolean isTextureRowVisible(int y, int height) {
+        return y < rowAreaBottom && y + height > rowAreaTop;
+    }
+
+    public int textureViewportTop() { return rowAreaTop; }
+    public int textureViewportBottom() { return rowAreaBottom; }
 
     @Override
     protected void registerGroups() {
         if (!textureMap.isEmpty()) {
             TextureGroup tg = new TextureGroup();
-            tg.add(new TextureGrid(this));
+            textureGrid = new TextureGrid(this);
+            tg.add(textureGrid);
             groups.add(tg);
         }
         Object2ReferenceMap<String, Animation> mainAnims = renderContext.getAnimationBundle().getMainAnimations();
@@ -117,56 +124,61 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         });
         for (String cat : sortedCats) {
             CategoryGroup g = new CategoryGroup(cat);
+            buckets.get(cat).sort(String.CASE_INSENSITIVE_ORDER);
             for (String name : buckets.get(cat)) {
                 g.add(new AnimationRow(0, 0, 0, 18, name, this));
             }
             groups.add(g);
         }
+        if (groups.size() > 1 && groups.getFirst() instanceof TextureGroup) groups.addLast(groups.removeFirst());
     }
 
     @Override
     protected void init() {
         super.init();
-        removeWidget(applyBtn);
-        removeWidget(undoBtn);
-        removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
-        applyBtn.active = false;
-        undoBtn.active = false;
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
-        saveBtn.setX(panelRight - saveBtn.getWidth());
+        if (textureGrid != null) textureGrid.refreshLabels();
+        hideFooterButtons();
 
         previewLeft = panelRight - previewWidth();
-        previewTop = rowAreaTop;
         previewRight = panelRight;
-        previewBottom = panelBottom - 60;
+        previewBottom = rowAreaBottom - 22;
+        int span = previewRight - previewLeft;
+        int floorLabel = Math.max(font.width(previewText("ground_on")), font.width(previewText("ground_off")));
+        int floorWidth = Math.min(span / 2, Math.max((span - 8) / 3, floorLabel + 10));
+        int toolWidth = (span - floorWidth - 8) / 2;
+        tool(previewLeft, toolWidth, "stop", () -> selectAnimation("idle"));
+        tool(previewLeft + toolWidth + 4, toolWidth, "reset", this::resetView);
+        groundButton = tool(previewRight - floorWidth, floorWidth, showGround ? "ground_on" : "ground_off", () -> {
+            showGround = !showGround;
+            groundButton.setMessage(previewText(showGround ? "ground_on" : "ground_off"));
+        });
 
-        icons.clear();
-        int iconY = panelTop;
-        int iconX = panelRight - 18;
-        icons.add(new IconButton(iconX, iconY, 18, 64, 16, () -> this.currentAnimation = "idle", Component.translatable("gui.yes_steve_model.model.stop")));
-        iconX -= 20;
-        icons.add(new IconButton(iconX, iconY, 18, 48, 16, this::resetView, Component.translatable("gui.yes_steve_model.model.reset")));
-        iconX -= 20;
-        icons.add(new IconButton(iconX, iconY, 18, 64, 0, () -> this.showGround = !this.showGround, Component.translatable("gui.yes_steve_model.model.ground")));
-
-        int searchW = Mth.clamp(panelRight - panelLeft - 3 * 18 - 2 * 2 - 200, 80, 140);
-        int searchX = iconX - 2 - searchW;
         String oldQuery = searchBox != null ? searchBox.getValue() : "";
-        searchBox = new EditBox(this.font, searchX, iconY, searchW, 18, Component.translatable("gui.yes_steve_model.search.placeholder"));
-        searchBox.setTextColor(0xFFFFFF);
-        searchBox.setHint(Component.translatable("gui.yes_steve_model.search.placeholder"));
+        searchBox = WhiteRoundedUi.createSearchBox(font, rowAreaLeft, previewTop, rowAreaRight - rowAreaLeft,
+                SEARCH_HEIGHT, previewText("search"), true);
         searchBox.setMaxLength(64);
         searchBox.setValue(oldQuery);
         searchBox.setResponder(s -> applySearchFilter());
         addRenderableWidget(searchBox);
+        searchBox.visible = activeGroup != null && !(activeGroup instanceof TextureGroup);
+    }
+
+    private static Component previewText(String key) { return Component.translatable("gui.yes_steve_model.preview." + key); }
+
+    private FooterButton tool(int left, int width, String key, Runnable action) {
+        return addRenderableWidget(new FooterButton(left, previewBottom + 4, width, 18, theme, previewText(key), action));
     }
 
     @Override
     protected void selectGroup(OptionGroup group) {
+        boolean showSearch = !(group instanceof TextureGroup);
+        if (showSearch && textureGrid != null) textureGrid.releasePreviews();
+        rowAreaTop = showSearch ? previewTop + SEARCH_HEIGHT + 4 : previewTop;
         super.selectGroup(group);
+        if (searchBox != null) {
+            searchBox.visible = showSearch;
+            if (!showSearch && getFocused() == searchBox) setFocused(null);
+        }
         applySearchFilter();
     }
 
@@ -175,25 +187,16 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         String s = searchBox != null ? searchBox.getValue().toLowerCase().trim() : "";
         for (OptionRow<?> r : activeRows) r.closeOverlay();
         activeRows.clear();
-        int rowY = rowAreaTop;
-        int rowW = rowAreaRight - rowAreaLeft;
         for (OptionRow<?> template : activeGroup.getRows()) {
             if (!s.isEmpty() && template instanceof AnimationRow ar && !ar.matches(s)) continue;
-            template.setX(rowAreaLeft);
-            template.setY(rowY);
-            template.setWidth(rowW);
             activeRows.add(template);
-            rowY += template.getHeight() + 2;
         }
-        rowContentHeight = rowY - rowAreaTop;
-        maxRowScroll = Math.max(0, rowContentHeight - (rowAreaBottom - rowAreaTop));
-        rowScrollOffset = Math.min(rowScrollOffset, maxRowScroll);
-        rowScrollDisplay = Math.min(rowScrollDisplay, maxRowScroll);
+        layoutActiveRows();
     }
 
     private void resetView() {
         offsetX = 0.0f;
-        offsetY = -60.0f;
+        offsetY = 0.0f;
         zoom = 80.0f;
         yaw = 165.0f;
         pitch = -5.0f;
@@ -216,99 +219,26 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     }
 
     @Override
-    public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        hoveredIcon = null;
-        for (IconButton btn : icons) {
-            if (btn.contains(mouseX, mouseY)) {
-                hoveredIcon = btn;
-                break;
-            }
-        }
-        super.render(g, mouseX, mouseY, partialTick);
-        for (IconButton btn : icons) drawIcon(g, btn);
-    }
-
-    private void drawIcon(GuiGraphics g, IconButton btn) {
-        boolean hover = btn == hoveredIcon;
-        int bg = hover ? 0x90171717 : 0x90000000;
-        g.fill(btn.x, btn.y, btn.x + btn.size, btn.y + btn.size, bg);
-        int ix = btn.x + (btn.size - 16) / 2;
-        int iy = btn.y + (btn.size - 16) / 2;
-        g.blit(ICON_TEXTURE, ix, iy, 16, 16, btn.u, btn.v, 16, 16, 256, 256);
-    }
-
-    @Override
-    protected void collectBlurRegions(List<int[]> out) {
-        out.add(new int[]{panelLeft, panelTop, panelRight - panelLeft, 18});
-        int tabScroll = Math.round(tabScrollDisplay);
-        for (TabButton tb : tabButtons) {
-            if (compactTabs) {
-                int x = tb.getX() - tabScroll;
-                int xRight = x + tb.getWidth();
-                int left = Math.max(x, tabAreaLeft);
-                int right = Math.min(xRight, tabAreaRight);
-                if (right > left) out.add(new int[]{left, tb.getY(), right - left, tb.getHeight()});
-            } else {
-                int y = tb.getY() - tabScroll;
-                int yBot = y + tb.getHeight();
-                int top = Math.max(y, tabAreaTop);
-                int bot = Math.min(yBot, tabAreaBottom);
-                if (bot > top) out.add(new int[]{tb.getX(), top, tb.getWidth(), bot - top});
-            }
-        }
-        if (activeGroup instanceof TextureGroup && !activeRows.isEmpty() && activeRows.get(0) instanceof TextureGrid grid) {
-            grid.collectBlurRegions(out, Math.round(rowScrollDisplay), rowAreaTop, rowAreaBottom);
-        } else {
-            int rowScroll = Math.round(rowScrollDisplay);
-            for (OptionRow<?> row : activeRows) {
-                int y = row.getY() - rowScroll;
-                int yBot = y + row.getHeight();
-                if (yBot <= rowAreaTop || y >= rowAreaBottom) continue;
-                int top = Math.max(y, rowAreaTop);
-                int bot = Math.min(yBot, rowAreaBottom);
-                out.add(new int[]{row.getX(), top, row.getWidth(), bot - top});
-            }
-        }
-        out.add(new int[]{previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop});
-        addFooterRect(out, applyBtn);
-        addFooterRect(out, undoBtn);
-        addFooterRect(out, saveBtn);
-        addFooterRect(out, cancelBtn);
-        for (IconButton btn : icons) {
-            out.add(new int[]{btn.x, btn.y, btn.size, btn.size});
-        }
-        if (searchBox != null && searchBox.visible) {
-            out.add(new int[]{searchBox.getX(), searchBox.getY(), searchBox.getWidth(), searchBox.getHeight()});
-        }
-        if (hoveredIcon != null || hoveredRow instanceof AnimationRow) {
-            int descY = panelBottom - 32;
-            out.add(new int[]{panelLeft, descY, panelRight - panelLeft, 28});
-        }
-    }
-
-    private static void addFooterRect(List<int[]> out, FooterButton btn) {
-        if (btn == null || !btn.visible) return;
-        out.add(new int[]{btn.getX(), btn.getY(), btn.getWidth(), btn.getHeight()});
+    public void removed() {
+        if (textureGrid != null) textureGrid.releasePreviews();
+        modelHolder.resetModel();
+        previewTexture = null;
+        super.removed();
     }
 
     @Override
     protected void renderExtras(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(previewLeft, previewTop, previewRight, previewBottom, 0x66000000);
+        if (searchBox.visible && searchBox.getValue().isEmpty() && !searchBox.isFocused()) {
+            WhiteRoundedUi.drawSearchHint(g, font, searchBox, previewText("search"), theme.muted());
+        }
+        if (activeRows.isEmpty()) {
+            int available = rowAreaRight - rowAreaLeft;
+            theme.drawPanelCard(g, rowAreaLeft, rowAreaTop, available, 24);
+            String empty = WhiteRoundedUi.fitText(font, previewText("empty").getString(), available - 16);
+            g.drawString(font, empty, rowAreaLeft + 8, rowAreaTop + 8, theme.muted(), !theme.isRounded());
+        }
+        theme.drawPreviewCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
-    }
-
-    @Override
-    protected void renderDescription(GuiGraphics g, int descY) {
-        if (hoveredIcon != null) {
-            g.fill(panelLeft, descY, panelRight, descY + 28, 0x80000000);
-            g.drawString(this.font, hoveredIcon.tooltip, panelLeft + 6, descY + 10, -1, false);
-            return;
-        }
-        if (hoveredRow instanceof AnimationRow row) {
-            g.fill(panelLeft, descY, panelRight, descY + 28, 0x80000000);
-            g.drawString(this.font, row.getMessage(), panelLeft + 6, descY + 4, -1, false);
-            g.drawString(this.font, Component.literal(row.animKey).withStyle(ChatFormatting.GRAY), panelLeft + 6, descY + 16, 0xFFAAAAAA, false);
-        }
     }
 
     private void renderPreview(GuiGraphics g, float partialTick) {
@@ -316,31 +246,25 @@ public class ModernPlayerTextureScreen extends OptionScreen {
         if (!modelHolder.getAnimationStateMachine().isCurrentAnimation(currentAnimation)) {
             modelHolder.getAnimationStateMachine().setCurrentAnimation(currentAnimation);
         }
-        double scale = this.minecraft.getWindow().getGuiScale();
-        int sx = (int) (previewLeft * scale);
-        int sy = (int) (this.minecraft.getWindow().getHeight() - previewBottom * scale);
-        int sw = (int) ((previewRight - previewLeft) * scale);
-        int sh = (int) ((previewBottom - previewTop) * scale);
-        RenderSystem.enableScissor(sx, sy, sw, sh);
+        g.enableScissor(previewLeft, previewTop, previewRight, previewBottom);
         PlayerCapability.get(this.minecraft.player).ifPresent(cap -> {
-            modelHolder.initModelWithTexture(modelId, cap.getCurrentTextureName());
+            String texture = cap.getSelectedTextureName();
+            if (!texture.equals(previewTexture) || !modelId.equals(modelHolder.getModelId())) {
+                modelHolder.initModelWithTexture(modelId, texture);
+                previewTexture = texture;
+            }
             float cx = (previewLeft + previewRight) / 2.0f + offsetX;
-            float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
-            ModelPreviewRenderer.renderEntityPreview(cx, cy, zoom, pitch, yaw, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true), modelHolder, RendererManager.getPlayerRenderer(), showGround);
+            int viewHeight = previewBottom - previewTop;
+            float cy = previewTop + viewHeight * .53f + offsetY;
+            float scale = Math.min(viewHeight * .37f, (previewRight - previewLeft) * .43f) * zoom / 80;
+            ModelPreviewRenderer.renderEntityPreview(g, cx, cy, scale, pitch, yaw, this.minecraft.getTimer().getGameTimeDeltaPartialTick(true), modelHolder, RendererManager.getPlayerRenderer(), showGround);
         });
-        RenderSystem.disableScissor();
+        g.disableScissor();
+        g.flush();
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0) {
-            for (IconButton btn : icons) {
-                if (btn.contains(mouseX, mouseY)) {
-                    btn.onPress.run();
-                    return true;
-                }
-            }
-        }
         if (isInPreview(mouseX, mouseY)) {
             draggingPreview = true;
             draggingButton = button;
@@ -362,10 +286,10 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (draggingPreview && button == draggingButton) {
-            if (button == 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -90.0f, 90.0f);
-            } else if (button == 1) {
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -90.0f, 90.0f);
+            } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
             }
@@ -377,7 +301,7 @@ public class ModernPlayerTextureScreen extends OptionScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         if (isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + delta * 0.1)), 18.0f, 360.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + delta * 0.1)), 18.0f, 360.0f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);

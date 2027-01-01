@@ -4,18 +4,8 @@ plugins {
     id 'com.github.johnrengelman.shadow' version '8.1.1' apply false
 }
 
-// Keep the installable artifacts in one place; Sync removes older releases.
-tasks.register('stageRelease', Sync) {
-    group = 'build'
-    description = 'Build both platform JARs and replace dist with the current release.'
-    dependsOn ':fabric:remapJar', ':neoforge:remapJar'
-    into layout.projectDirectory.dir('dist')
-    ['fabric', 'neoforge'].each { platform ->
-        from providers.provider {
-            project(":${platform}").tasks.named('remapJar').get().archiveFile.get()
-        }
-    }
-}
+apply from: 'gradle/release.gradle'
+
 architectury { minecraft = project.minecraft_version }
 allprojects {
     group = rootProject.maven_group

@@ -4,11 +4,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 public abstract class OptionRow<T> extends AbstractWidget {
     protected final Option<T> option;
+    protected final WhiteRoundedUi.SelectionBar selectionBar = new WhiteRoundedUi.SelectionBar();
+    protected DefaultUiTheme theme = DefaultUiTheme.DARK;
+    boolean startsSection;
 
     protected OptionRow(int x, int y, int width, int height, Option<T> option) {
         super(x, y, width, height, option == null ? Component.empty() : option.getLabel());
@@ -19,20 +22,36 @@ public abstract class OptionRow<T> extends AbstractWidget {
         return option;
     }
 
+    protected boolean usesSectionBackground() {
+        return option != null;
+    }
+
     public void refresh() {
     }
 
     @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         boolean dirty = option != null && option.isDirty();
-        int bg = isHovered() ? 0x90171717 : (dirty ? 0x90060606 : 0x90000000);
-        g.fill(getX(), getY(), getX() + width, getY() + height, bg);
+        if (theme.isRounded()) {
+            selectionBar.drawVertical(g, getX(), getY(), height, dirty, isHovered());
+        } else if (theme.isDefaultConfig()) {
+            g.fill(getX(), getY(), getRight(), getBottom(), isHovered() ? theme.control() : theme.cell());
+            if (dirty) g.fill(getX(), getY(), getX() + 2, getBottom(), theme.accent());
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(dirty, isHovered()));
+        }
 
         Component label = getMessage();
-        int textColor = dirty ? -1 : 0x90FFFFFF;
         int textY = getY() + (height - 8) / 2;
-        g.drawString(Minecraft.getInstance().font, label, getX() + 8, textY, textColor, false);
-
+        g.enableScissor(getX() + 8, getY(), controlX() - 3, getBottom());
+        var font = Minecraft.getInstance().font;
+        if (theme.isDefaultConfig()) {
+            String text = WhiteRoundedUi.fitText(font, label.getString(), controlX() - getX() - 11);
+            g.drawString(font, text, getX() + 8, textY, dirty ? theme.accent() : theme.ink(), true);
+        } else {
+            g.drawString(font, label, getX() + 8, textY, theme.ink(), false);
+        }
+        g.disableScissor();
         renderControl(g, mouseX, mouseY, partialTick);
     }
 
@@ -67,24 +86,21 @@ public abstract class OptionRow<T> extends AbstractWidget {
     public void closeOverlay() {
     }
 
-    public void renderOverlay(GuiGraphics g, int mouseX, int mouseY, float partialTick, float scrollDisplay) {
+    protected int overlayY(float scrollDisplay, int listHeight, ScreenRectangle frame) {
+        int controlTop = controlY() - Math.round(scrollDisplay);
+        int below = controlTop + controlHeight();
+        return below + listHeight <= frame.bottom() ? below : Math.max(frame.top(), controlTop - listHeight);
     }
 
-    public boolean overlayMouseClicked(double mouseX, double mouseY, int button, float scrollDisplay) {
+    public void renderOverlay(GuiGraphics g, int mouseX, int mouseY, float partialTick, float scrollDisplay, ScreenRectangle frame) {
+    }
+
+    public boolean overlayMouseClicked(double mouseX, double mouseY, int button, float scrollDisplay, ScreenRectangle frame) {
         return false;
     }
 
-    public boolean overlayMouseScrolled(double mouseX, double mouseY, double delta, float scrollDisplay) {
+    public boolean overlayMouseScrolled(double mouseX, double mouseY, double delta, float scrollDisplay, ScreenRectangle frame) {
         return false;
-    }
-
-    protected static int blendBg(boolean hover, int base) {
-        if (!hover) return base;
-        int a = (base >>> 24) & 0xFF;
-        int r = Mth.clamp(((base >> 16) & 0xFF) + 40, 0, 255);
-        int gn = Mth.clamp(((base >> 8) & 0xFF) + 40, 0, 255);
-        int b = Mth.clamp((base & 0xFF) + 40, 0, 255);
-        return (a << 24) | (r << 16) | (gn << 8) | b;
     }
 
     @Override

@@ -7,6 +7,7 @@ import com.elfmcys.yesstevemodel.client.input.DebugAnimationKey;
 import com.elfmcys.yesstevemodel.client.input.ExtraAnimationKey;
 import com.elfmcys.yesstevemodel.client.input.ExtraPlayerRenderKey;
 import com.elfmcys.yesstevemodel.client.input.PlayerModelToggleKey;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import dev.architectury.event.events.client.ClientLifecycleEvent;
 import dev.architectury.registry.client.keymappings.KeyMappingRegistry;
 import net.minecraft.network.chat.Component;
@@ -23,6 +24,10 @@ public final class ClientSetupEvent {
         registerKeyMappings();
         ClientLifecycleEvent.CLIENT_STOPPING.register(client -> ClientModelManager.clearRetainedModels());
         AnimationRegister.registerAnimationState();
+        ClientLifecycleEvent.CLIENT_SETUP.register(client -> {
+            ModelFolders.copyInstanceModelsToGlobal();
+            ClientModelManager.prewarmDefaultModel();
+        });
         ClientLifecycleEvent.CLIENT_STARTED.register(client -> {
             checkRenderInitialization();
             com.elfmcys.yesstevemodel.compat.bettercombat.BetterCombatClientBridge.initialize();

@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.predicate;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.client.animation.IAnimationPredicate;
 import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionHold;
@@ -23,11 +25,12 @@ public class OffHandHoldPredicate implements IAnimationPredicate<LivingAnimatabl
         if (entity == null || (event.getAnimatable() instanceof IPreviewAnimatable)) {
             return PlayState.STOP;
         }
-        if (!checkSwingAndUse(entity, InteractionHand.OFF_HAND)) {
+        if (!checkSwingAndUse(entity, InteractionHand.OFF_HAND)
+                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.OFF_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();
-        ItemStack itemInHand = entity.getItemInHand(InteractionHand.OFF_HAND);
+        ItemStack itemInHand = PreviewContext.itemInHand(entity, InteractionHand.OFF_HAND);
         if (itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {
             return IAnimationPredicate.playAnimationWithValid(event, "hold_offhand:charged_crossbow", ILoopType.EDefaultLoopTypes.LOOP, i);
         }

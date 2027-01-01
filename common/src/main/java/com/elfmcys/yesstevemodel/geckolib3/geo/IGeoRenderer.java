@@ -38,6 +38,11 @@ public interface IGeoRenderer<T extends AnimatableEntity<?>> {
         } else if (vertexConsumer == null && renderType instanceof CustomEntityTranslucentRenderType translucent) {
             JavaModelRenderer.renderMeshWithAlphaPasses(bufferSource, poseStack.last(), model.getGeoModel(),
                     model.getMatrixData(), model.getAbsPivotData(), i, 0, i2, i3, f2, f3, f4, f5, translucent.texture());
+        } else if (vertexConsumer == null && bufferSource instanceof MultiBufferSource.BufferSource immediate
+                && GpuSkinRenderer.enabled() && animatable.getTextureLocation() != null
+                && renderType == RenderType.entityCutoutNoCull(animatable.getTextureLocation())) {
+            JavaModelRenderer.renderCutout(immediate, renderType, poseStack.last(), model.getGeoModel(),
+                    model.getMatrixData(), model.getAbsPivotData(), i2, i3, f2, f3, f4, f5);
         } else {
             if (vertexConsumer == null) vertexConsumer = bufferSource.getBuffer(renderType);
             JavaModelRenderer.renderMesh(vertexConsumer, poseStack.last(), model.getGeoModel(), model.getMatrixData(),

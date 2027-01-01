@@ -3,8 +3,13 @@ package com.elfmcys.yesstevemodel.client;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.texture.OuterFileTexture;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
+import com.elfmcys.yesstevemodel.YesSteveModel;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
-import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
+import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
+import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
+import com.elfmcys.yesstevemodel.resource.ModelAnimationConverter;
 import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceMaps;
 import it.unimi.dsi.fastutil.objects.Object2ReferenceOpenHashMap;
@@ -18,31 +23,44 @@ import org.jetbrains.annotations.Nullable;
 import java.util.*;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 
 /** Owns installed and retained resources; the manager decides which session may install them. */
 @Environment(EnvType.CLIENT)
 final class ClientModelResidency {
-    record Revision(String value, boolean alwaysLazy) {}
-
     private volatile Map<String, ModelAssembly> models = Object2ReferenceMaps.emptyMap();
     private volatile Map<String, ModelPackData> packs = new Object2ReferenceOpenHashMap<>();
-    private final LinkedHashMap<String, Revision> access = new LinkedHashMap<>(64, 0.75f, true);
+    private final LinkedHashMap<String, String> access = new LinkedHashMap<>(64, 0.75f, true);
     private final RetainedModelCache retained;
     private final int maxLoaded;
     private final Consumer<ModelAssembly> release;
     private final Executor clientExecutor;
 
     ClientModelResidency() {
-        this(64, 3, Math.min(256L * 1024 * 1024, Runtime.getRuntime().maxMemory() / 16),
+        this(64, ClientModelResidency::retainedBudgetBytes, ClientModelResidency::minimumRebuildNanos,
                 ClientModelResidency::releaseTextures, task -> Minecraft.getInstance().execute(task));
     }
 
-    ClientModelResidency(int maxLoaded, int maxRetained, long retainedBytes,
+    ClientModelResidency(int maxLoaded, long retainedBytes, long minimumRebuildNanos,
+                         Consumer<ModelAssembly> release, Executor clientExecutor) {
+        this(maxLoaded, () -> retainedBytes, () -> minimumRebuildNanos, release, clientExecutor);
+    }
+
+    private ClientModelResidency(int maxLoaded, LongSupplier retainedBytes, LongSupplier minimumRebuildNanos,
                          Consumer<ModelAssembly> release, Executor clientExecutor) {
         this.maxLoaded = maxLoaded;
         this.release = release;
         this.clientExecutor = clientExecutor;
-        this.retained = new RetainedModelCache(maxRetained, retainedBytes, release);
+        this.retained = new RetainedModelCache(retainedBytes, minimumRebuildNanos, release);
+    }
+
+    static long retainedBudgetBytes() {
+        long requested = (GeneralConfig.RETAINED_MODEL_BUDGET_MIB == null ? 512L : GeneralConfig.RETAINED_MODEL_BUDGET_MIB.get()) * 1024 * 1024;
+        return Math.min(requested, Runtime.getRuntime().maxMemory() / 4);
+    }
+
+    private static long minimumRebuildNanos() {
+        return (GeneralConfig.RETAINED_MODEL_MIN_LOAD_MILLIS == null ? 100L : GeneralConfig.RETAINED_MODEL_MIN_LOAD_MILLIS.get()) * 1_000_000;
     }
 
     Map<String, ModelAssembly> models() { return models; }
@@ -54,7 +72,7 @@ final class ClientModelResidency {
     final class Installation {
         private final Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(models);
 
-        void install(String id, ModelAssembly assembly, @Nullable Revision revision) {
+        void install(String id, ModelAssembly assembly, @Nullable String revision) {
             ModelAssembly replaced = next.put(id, assembly);
             if (replaced != null && replaced != assembly) release.accept(replaced);
             synchronized (access) {
@@ -63,8 +81,8 @@ final class ClientModelResidency {
             }
         }
 
-        Set<String> finish(boolean localLazyLoading, Set<String> inUse, Set<String> requested) {
-            return trim(next, localLazyLoading, inUse, requested);
+        void finish(Set<String> inUse, Set<String> requested) {
+            trim(next, inUse, requested);
         }
     }
 
@@ -76,6 +94,7 @@ final class ClientModelResidency {
     void clearRetained() { retained.clear(); }
     void retainIds(Set<String> ids) { retained.retainIds(ids); }
     void release(ModelAssembly assembly) { release.accept(assembly); }
+    void releaseOnClient(ModelAssembly assembly) { clientExecutor.execute(() -> release.accept(assembly)); }
 
     void remove(String id) {
         Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(models);
@@ -85,52 +104,60 @@ final class ClientModelResidency {
         if (removed != null) release.accept(removed);
     }
 
-    Set<String> trim(boolean localLazyLoading, Set<String> inUse, Set<String> requested) {
-        return trim(new Object2ReferenceOpenHashMap<>(models), localLazyLoading, inUse, requested);
+    void removeDisabled(Set<String> ids) {
+        ids.forEach(retained::discard);
+        Map<String, ModelAssembly> previous = models;
+        if (previous.keySet().stream().noneMatch(ids::contains)) return;
+        Map<String, ModelAssembly> next = new Object2ReferenceOpenHashMap<>(previous);
+        next.keySet().removeIf(ids::contains);
+        synchronized (access) { access.keySet().removeIf(ids::contains); }
+        models = next;
+        previous.forEach((id, assembly) -> {
+            if (ids.contains(id)) release.accept(assembly);
+        });
     }
 
-    private Set<String> trim(Map<String, ModelAssembly> next, boolean localLazyLoading,
-                             Set<String> inUse, Set<String> requested) {
-        Set<String> removedIds = new LinkedHashSet<>();
+    private void trim(Map<String, ModelAssembly> next, Set<String> inUse, Set<String> requested) {
         List<ModelAssembly> removed = new ArrayList<>();
         synchronized (access) {
-            Iterator<Map.Entry<String, Revision>> iterator = access.entrySet().iterator();
+            Iterator<String> iterator = access.keySet().iterator();
             while (access.size() > maxLoaded && iterator.hasNext()) {
-                Map.Entry<String, Revision> entry = iterator.next();
-                String id = entry.getKey();
+                String id = iterator.next();
                 ModelAssembly assembly = next.get(id);
-                if (assembly == null || requested.contains(id)) {
+                if (assembly == null) {
                     iterator.remove();
                     continue;
                 }
-                if (!entry.getValue().alwaysLazy() && !localLazyLoading) continue;
-                if (inUse.contains(id)) continue;
+                if (inUse.contains(id) || requested.contains(id)) continue;
                 next.remove(id);
-                removedIds.add(id);
                 iterator.remove();
                 removed.add(assembly);
             }
         }
         models = next;
         removed.forEach(release);
-        return removedIds;
     }
 
     void reset(boolean retainResources, @Nullable String preferred, @Nullable ModelAssembly fallback) {
         if (!retainResources) retained.clear();
+        retained.prefer(preferred);
         Map<String, ModelAssembly> oldModels = models;
         Set<ModelAssembly> transferred = Collections.newSetFromMap(new IdentityHashMap<>());
         synchronized (access) {
             if (retainResources) {
                 List<String> order = new ArrayList<>(access.keySet());
-                // Admit the equipped model last so newer previews cannot evict it on disconnect.
+                // Offer the equipped model last, after preview admission has completed.
                 if (order.remove(preferred)) order.add(preferred);
                 for (String id : order) {
+                    if (ClientModelBlacklist.isDisabled(id)) continue;
                     ModelAssembly assembly = oldModels.get(id);
-                    Revision revision = access.get(id);
+                    String revision = access.get(id);
                     if (assembly != null) {
                         transferred.add(assembly);
-                        retained.put(id, revision.value(), assembly, assembly.getEstimatedRetainedBytes());
+                        var admission = retained.put(id, revision, assembly, assembly.getEstimatedRetainedBytes());
+                        YesSteveModel.LOGGER.info("[YSM Retention] {}: decision={}, rebuild={}ms, estimated={}MiB, budget={}MiB",
+                                id, admission, assembly.getRebuildNanos() / 1_000_000,
+                                assembly.getEstimatedRetainedBytes() / (1024 * 1024), retained.budgetBytes() / (1024 * 1024));
                     }
                 }
             }
@@ -207,54 +234,56 @@ final class ClientModelResidency {
 
     private static void releaseTextures(ModelAssembly assembly) {
         for (AbstractTexture texture : assembly.getTextures()) {
-            if (texture instanceof OuterFileTexture outer) outer.discardPreparedImage();
             UploadManager.removeTexture(texture);
         }
     }
 
-    static long estimateRetainedBytes(RawYsmModel raw, int payloadBytes) {
-        long bytes = Math.max(8L * 1024 * 1024, (long) payloadBytes * 8);
-        if (payloadBytes == 0) {
-            bytes += estimateGeometryBytes(raw.mainEntity.mainModel) + estimateGeometryBytes(raw.mainEntity.armModel);
-            bytes += estimateAnimationBytes(raw.mainEntity.animationFiles.values());
-            for (var sub : raw.projectiles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sub : raw.vehicles) bytes += estimateGeometryBytes(sub.model) + estimateAnimationBytes(sub.animationFiles.values());
-            for (var sound : raw.soundFiles.values()) bytes += sound.data.length * 2L;
+    /** Use the assembled resources and authored clips, before the default model supplies fallback animations. */
+    static long estimateRetainedBytes(ModelAssembly assembly, ClientModelInfo parsed) {
+        var player = assembly.getAnimationBundle();
+        long bytes = 8L * 1024 * 1024 + geometryBytes(player.getMainModel());
+        if (player.getArmModel() != player.getMainModel()) bytes += geometryBytes(player.getArmModel());
+        for (var file : parsed.getMainModelData().getAnimations().values()) {
+            bytes += animationBytes(file.getAnimations().values());
         }
-        bytes += estimateTextureBytes(raw.mainEntity.textures.values());
-        for (var sub : raw.projectiles) bytes += estimateTextureBytes(sub.textures.values());
-        for (var sub : raw.vehicles) bytes += estimateTextureBytes(sub.textures.values());
+        bytes += controllerBytes(player.getAnimationEntries().values());
+        // Several entity type IDs can refer to the same bundle.
+        for (var projectile : new HashSet<>(assembly.getProjectileModels().values())) {
+            bytes += geometryBytes(projectile.getModel()) + animationBytes(projectile.getAnimations().values())
+                    + controllerBytes(projectile.getAnimationControllers().values());
+        }
+        for (var vehicle : new HashSet<>(assembly.getVehicleModels().values())) {
+            bytes += geometryBytes(vehicle.getModel()) + animationBytes(vehicle.getAnimations().values())
+                    + controllerBytes(vehicle.getAnimationControllers().values());
+        }
+        for (var track : assembly.getExpressionCache().getSoundEffects().values()) bytes += track.encodedBytes();
+        // The factory already deduplicates skins, attachments, PBR maps, avatars and GUI images by identity.
+        for (AbstractTexture texture : assembly.getTextures()) {
+            if (texture instanceof OuterFileTexture outer) bytes += outer.estimatedRetainedBytes();
+        }
         return bytes;
     }
 
-    private static long estimateGeometryBytes(@Nullable RawYsmModel.RawGeometry geometry) {
-        if (geometry == null) return 0;
-        long bytes = geometry.bones.size() * 256L;
-        for (var bone : geometry.bones) {
-            bytes += bone.cubes.size() * 64L;
-            for (var cube : bone.cubes) bytes += cube.faces.size() * 256L;
-        }
-        return bytes;
+    private static long geometryBytes(GeoModel model) {
+        return model.bones.size() * 256L + model.bakedGeometryBytes();
     }
 
-    private static long estimateAnimationBytes(Collection<RawYsmModel.RawAnimationFile> files) {
+    private static long animationBytes(Collection<Animation> animations) {
         long bytes = 0;
-        for (var file : files) {
-            for (var animation : file.animations.values()) {
-                bytes += animation.boneAnimations.size() * 128L;
-                for (var bone : animation.boneAnimations) {
-                    bytes += 256L * ((long) bone.rotation.size() + bone.position.size() + bone.scale.size());
-                }
+        for (var clip : animations) {
+            bytes += 128L * (1L + clip.boneAnimations.size()) + 256L * ModelAnimationConverter.keyframeCount(clip);
+            bytes += 64L * ((long) clip.soundKeyFrames.size() + clip.customInstructionKeyframes.size());
+        }
+        return bytes;
+    }
+
+    private static long controllerBytes(Collection<AnimationController> controllers) {
+        long bytes = 0;
+        for (var controller : controllers) {
+            for (var state : controller.getStates().values()) {
+                bytes += 256L + 64L * ((long) state.getAnimations().size() + state.getTransitions().size()
+                        + state.getPreExpressions().size() + state.getPostExpressions().size() + state.getSoundEffects().size());
             }
-        }
-        return bytes;
-    }
-
-    private static long estimateTextureBytes(Collection<RawYsmModel.RawTexture> textures) {
-        long bytes = 0;
-        for (var texture : textures) {
-            bytes += 8L * Math.max(0, texture.width) * Math.max(0, texture.height);
-            for (var sub : texture.subTextures) bytes += 8L * Math.max(0, sub.width) * Math.max(0, sub.height);
         }
         return bytes;
     }

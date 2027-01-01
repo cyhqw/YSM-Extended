@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ctrl;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.util.MolangUtils;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
@@ -16,8 +18,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import org.apache.commons.lang3.StringUtils;
-
-import java.util.Locale;
 
 public class HandRenderFunction extends LivingEntityFunction {
 
@@ -49,12 +49,12 @@ public class HandRenderFunction extends LivingEntityFunction {
 
     public static HandRenderFunction createWhenSwinging() {
         return new HandRenderFunction((entity, interactionHand) -> entity.swinging
-                && entity.swingingArm == interactionHand && !entity.isSleeping());
+                && entity.swingingArm == interactionHand && !PreviewContext.isSleeping(entity));
     }
 
     public static HandRenderFunction createWhenUsing() {
         return new HandRenderFunction((entity, interactionHand) -> entity.isUsingItem()
-                && entity.getUsedItemHand() == interactionHand && !entity.isSleeping());
+                && entity.getUsedItemHand() == interactionHand && !PreviewContext.isSleeping(entity));
     }
 
     @Override
@@ -68,7 +68,7 @@ public class HandRenderFunction extends LivingEntityFunction {
         if (StringUtils.isBlank(id)) {
             return 0;
         }
-        ItemStack itemBySlot = entity.getItemBySlot(slotType);
+        ItemStack itemBySlot = PreviewContext.itemBySlot(entity, slotType);
         if (!this.handItemPredicate.test(entity, slotType == EquipmentSlot.OFFHAND ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND)) {
             return 0;
         }
@@ -89,10 +89,9 @@ public class HandRenderFunction extends LivingEntityFunction {
         }
         if (id.startsWith(TYPE_PREFIX)) {
             String itemType = InnerClassify.getItemType(itemBySlot);
-            if ((!StringUtils.isNotBlank(itemType) || !itemType.equals(strSubstring)) && !itemBySlot.getUseAnimation().name().toLowerCase(Locale.ENGLISH).equals(strSubstring)) {
-                return 0;
-            }
-            return 1;
+            boolean matches = (!itemType.isEmpty() && itemType.equals(strSubstring))
+                    || InnerClassify.getUseAnimationName(itemBySlot).equals(strSubstring);
+            return matches ? 1 : 0;
         }
         return 0;
     }

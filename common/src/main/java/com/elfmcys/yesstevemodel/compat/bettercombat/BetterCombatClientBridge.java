@@ -12,20 +12,21 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 
 public final class BetterCombatClientBridge {
+    private static final String CLIENT_EVENTS = "net.bettercombat.api.client.BetterCombatClientEvents";
     private static boolean initializationAttempted;
     private static volatile boolean initialized;
     private BetterCombatClientBridge() { }
     public static boolean isLoaded() {
-        return OptionalMotionApi.loaded("bettercombat", "net.bettercombat.client.animation.AttackAnimationSubStack");
+        return OptionalMotionApi.loaded("bettercombat", CLIENT_EVENTS);
     }
     public static synchronized void initialize() {
         if (initializationAttempted) return;
         try {
             if (!isLoaded()) return;
             initializationAttempted = true;
-            Class<?> listenerType = OptionalMotionApi.type("net.bettercombat.api.client.BetterCombatClientEvents$PlayerAttackStart");
+            Class<?> listenerType = OptionalMotionApi.type(CLIENT_EVENTS + "$PlayerAttackStart");
             Class<?> attackHandType = OptionalMotionApi.type("net.bettercombat.api.AttackHand");
-            Object publisher = OptionalMotionApi.staticField("net.bettercombat.api.client.BetterCombatClientEvents", "ATTACK_START");
+            Object publisher = OptionalMotionApi.staticField(CLIENT_EVENTS, "ATTACK_START");
             if (listenerType == null || attackHandType == null || publisher == null) {
                 throw new NoSuchMethodException("Better Combat attack-start API is unavailable");
             }
@@ -63,9 +64,7 @@ public final class BetterCombatClientBridge {
                 if (!initialized || !(args[0] instanceof LocalPlayer player) || args[1] == null) return null;
                 try {
                     boolean isOffHand = (boolean) offHand.invoke(args[1]);
-                    player.swingingArm = isOffHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND;
-                    player.swingTime = -1;
-                    player.swinging = true;
+                    player.swing(isOffHand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND, false);
                 } catch (ReflectiveOperationException | LinkageError | RuntimeException exception) {
                     OptionalMotionApi.warn("Better Combat attack hand",
                             exception instanceof InvocationTargetException target ? target.getCause() : exception);
@@ -83,7 +82,7 @@ public final class BetterCombatClientBridge {
     }
     public static void registerBindings(CtrlBinding binding) {
         binding.clientPlayerEntityVar("bcombat_attack_animation", ctx -> {
-            if (!isLoaded()) return "";
+            if (!OptionalMotionApi.loaded("bettercombat", "net.bettercombat.client.animation.AttackAnimationSubStack")) return "";
             Object stack = OptionalMotionApi.field(ctx.entity(), "attackAnimation");
             return OptionalMotionApi.keyframeName(OptionalMotionApi.field(stack, "base"));
         });

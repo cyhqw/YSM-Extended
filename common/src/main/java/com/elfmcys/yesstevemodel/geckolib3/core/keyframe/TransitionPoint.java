@@ -10,14 +10,21 @@ import org.joml.Vector3f;
 public class TransitionPoint extends AnimationPoint {
     private static final ThreadLocal<Vector3f> RAW_VALUE = ThreadLocal.withInitial(Vector3f::new);
 
-    public final float lerpFactor;
+    public float lerpFactor;
 
     public final Vector3f offsetPoint;
 
     public final TransitionKeyFrame dstKeyframe;
 
+    public final boolean shortestRotation;
+
     public TransitionPoint(float currentTick, float lerpFactor, float totalTick, Vector3f offsetPoint, TransitionKeyFrame dstKeyframe, AnimationControllerContext context) {
+        this(currentTick, lerpFactor, totalTick, offsetPoint, dstKeyframe, context, true);
+    }
+
+    public TransitionPoint(float currentTick, float lerpFactor, float totalTick, Vector3f offsetPoint, TransitionKeyFrame dstKeyframe, AnimationControllerContext context, boolean shortestRotation) {
         super(currentTick, totalTick, context);
+        this.shortestRotation = shortestRotation;
         this.lerpFactor = lerpFactor;
         this.offsetPoint = offsetPoint;
         this.dstKeyframe = dstKeyframe;
@@ -45,5 +52,11 @@ public class TransitionPoint extends AnimationPoint {
 
     public float getLerpFactor() {
         return this.lerpFactor;
+    }
+
+    public void advance(float tick, float duration, float factor) {
+        this.currentTick = tick;
+        this.totalTick = duration;
+        this.lerpFactor = factor;
     }
 }

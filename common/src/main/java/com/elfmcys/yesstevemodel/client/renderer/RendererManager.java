@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
+import com.elfmcys.yesstevemodel.geckolib3.geo.GpuSkinRenderer;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import dev.architectury.registry.ReloadListenerRegistry;
 import net.minecraft.client.Minecraft;
@@ -48,6 +49,7 @@ public class RendererManager {
         projectileRenderer = null;
         handRenderer = null;
         vehicleRenderer = null;
+        GpuSkinRenderer.reload();
         com.elfmcys.yesstevemodel.compat.touhoulittlemaid.MaidRendering.resetRenderer();
     }
 

@@ -23,15 +23,26 @@ public final class ModelLoadProfiler {
     private static final Step NO_STEP = new Step(null, "", 0, 0);
     private final Consumer<String> output;
     private final LongSupplier clock;
+    private final boolean keepFastSteps;
 
     /** The sink receives one complete record per trace; sink exceptions propagate to the caller. */
     public ModelLoadProfiler(Consumer<String> output) {
-        this(output, System::nanoTime);
+        this(output, System::nanoTime, false);
+    }
+
+    /** Benchmarks can retain stages even when a small model completes below one second. */
+    public ModelLoadProfiler(Consumer<String> output, boolean keepFastSteps) {
+        this(output, System::nanoTime, keepFastSteps);
     }
 
     ModelLoadProfiler(Consumer<String> output, LongSupplier clock) {
+        this(output, clock, false);
+    }
+
+    private ModelLoadProfiler(Consumer<String> output, LongSupplier clock, boolean keepFastSteps) {
         this.output = Objects.requireNonNull(output);
         this.clock = Objects.requireNonNull(clock);
+        this.keepFastSteps = keepFastSteps;
     }
 
     /** Use attach() around timed work, mark success or failure, and close the trace to emit and clear it. */
@@ -118,7 +129,7 @@ public final class ModelLoadProfiler {
                 String status = failure != null ? "FAILED" : successful ? "completed successfully" : "CANCELLED";
                 String summary = String.format(Locale.ROOT, "[%s] [%s] %s: %s (%.3f ms)%n",
                         LocalDateTime.now(), phase, modelId, status, elapsed / 1_000_000.0);
-                if (successful && failure == null && elapsed < SLOW_NANOS) {
+                if (!owner.keepFastSteps && successful && failure == null && elapsed < SLOW_NANOS) {
                     owner.append(summary);
                     return;
                 }

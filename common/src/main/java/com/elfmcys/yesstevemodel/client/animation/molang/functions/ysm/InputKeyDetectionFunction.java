@@ -18,7 +18,7 @@ public class InputKeyDetectionFunction {
             }
             for (int i = 0; i < arguments.size(); i++) {
                 int keycode = arguments.getAsInt(context, i);
-                if (32 <= keycode && keycode <= 348 && InputStateKey.keyStates[keycode]) {
+                if (InputStateKey.isModelKeyDown(keycode)) {
                     return true;
                 }
             }
@@ -38,11 +38,7 @@ public class InputKeyDetectionFunction {
             if (!InputUtil.isPlayerReady()) {
                 return false;
             }
-            int keycode = arguments.getAsInt(context, 0);
-            if (0 <= keycode && keycode <= 7) {
-                return InputStateKey.mouseStates[keycode];
-            }
-            return false;
+            return InputStateKey.isModelMouseButtonDown(arguments.getAsInt(context, 0));
         }
 
         @Override

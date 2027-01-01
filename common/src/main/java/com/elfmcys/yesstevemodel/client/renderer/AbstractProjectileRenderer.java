@@ -17,6 +17,7 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.entity.projectile.Projectile;
 import org.jetbrains.annotations.NotNull;
 import org.joml.Matrix4f;
@@ -47,16 +48,22 @@ public abstract class AbstractProjectileRenderer<TEntity extends Projectile, T e
             Projectile projectile = animatable.getEntity();
             boolean isVisible = !projectile.isInvisibleTo(minecraft.player);
             boolean zShouldEntityAppearGlowing = minecraft.shouldEntityAppearGlowing(projectile);
-            RenderType renderType = getRenderType(animatable.getTextureLocation(), isVisible, zShouldEntityAppearGlowing, animatable.getCurrentModel().getGeoModel().isTranslucentTexture(0));
+            int textureIndex = animatable.getTextureIndex();
+            boolean translucent = animatable.getCurrentModel().getGeoModel().isTranslucentTexture(textureIndex);
+            RenderType renderType = getRenderType(animatable.getTextureLocation(), isVisible, zShouldEntityAppearGlowing, translucent);
+            int passTexture = translucent && animatable.isModelReady() ? textureIndex : -1;
             if (renderType != null && (isVisible || zShouldEntityAppearGlowing)) {
                 Color color = getRenderColor(animatable, partialTick, poseStack, bufferSource, null, packedLight);
                 AnimatedGeoModel model = animatable.getCurrentModel();
                 this.modelViewMatrix = new Matrix4f(poseStack.last().pose());
                 setCurrentModelRenderCycle(EModelRenderCycle.INITIAL);
                 poseStack.pushPose();
-                poseStack.mulPose(Axis.YP.rotationDegrees(Mth.lerp(partialTick, projectile.yRotO, projectile.getYRot()) - 90.0f));
-                poseStack.mulPose(Axis.ZP.rotationDegrees(Mth.lerp(partialTick, projectile.xRotO, projectile.getXRot())));
-                renderWithBoneAndRenderType(model, animatable, partialTick, renderType, poseStack, bufferSource, 0, null, packedLight, getPackedLight(projectile, 0.0f), color.getRed() / 255.0f, color.getGreen() / 255.0f, color.getBlue() / 255.0f, color.getAlpha() / 255.0f);
+                float yaw = Mth.rotLerp(partialTick, projectile.yRotO, projectile.getYRot());
+                float pitch = projectile instanceof FishingHook ? 0.0f
+                        : Mth.lerp(partialTick, projectile.xRotO, projectile.getXRot());
+                poseStack.mulPose(Axis.YP.rotationDegrees(yaw - 90.0f));
+                poseStack.mulPose(Axis.ZP.rotationDegrees(pitch));
+                renderWithBoneAndRenderType(model, animatable, partialTick, renderType, poseStack, bufferSource, passTexture, null, packedLight, getPackedLight(projectile, 0.0f), color.getRed() / 255.0f, color.getGreen() / 255.0f, color.getBlue() / 255.0f, color.getAlpha() / 255.0f);
                 poseStack.popPose();
             }
         }

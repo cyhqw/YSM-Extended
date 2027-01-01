@@ -9,6 +9,9 @@ import java.util.Optional;
 
 public final class VehicleModelCapabilityImpl {
     private VehicleModelCapabilityImpl() {}
+    public static Optional<VehicleModelCapability> find(Entity entity) {
+        return EntityModelState.find(entity, VehicleModelCapability.class);
+    }
     public static Optional<VehicleModelCapability> get(Entity entity) {
         return EntityModelState.get(entity, VehicleModelCapability.class, VehicleModelCapability::new);
     }

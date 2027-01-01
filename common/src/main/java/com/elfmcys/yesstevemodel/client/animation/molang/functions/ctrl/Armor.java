@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ctrl;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.client.animation.condition.ModelItemTags;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
@@ -38,7 +40,7 @@ public class Armor extends LivingEntityFunction {
         if (StringUtils.isBlank(id)) {
             return 0;
         }
-        ItemStack itemBySlot = entity.getItemBySlot(slotType);
+        ItemStack itemBySlot = PreviewContext.itemBySlot(entity, slotType);
         if (itemBySlot.isEmpty() && id.equals(EMPTY_ITEM)) {
             return 1;
         }

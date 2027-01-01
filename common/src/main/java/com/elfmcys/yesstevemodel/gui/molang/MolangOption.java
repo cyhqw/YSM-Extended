@@ -2,12 +2,9 @@ package com.elfmcys.yesstevemodel.gui.molang;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.client.ClientModelSettings;
-import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.resource.GeckoLibCache;
 import com.elfmcys.yesstevemodel.molang.parser.ParseException;
-import com.elfmcys.yesstevemodel.network.NetworkHandler;
-import com.elfmcys.yesstevemodel.network.message.C2SRequestExecuteMolangPacket;
 import org.apache.commons.lang3.BooleanUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 import com.elfmcys.yesstevemodel.gui.Option;
@@ -64,10 +61,7 @@ public final class MolangOption {
 
     private static void execute(AnimatableEntity<?> animatable, String expr) {
         try {
-            ClientModelSettings.execute(animatable, expr);
-            if (!GeckoLibCache.isRoamingVariableAssignment(expr) && NetworkHandler.isClientConnected() && !ServerConfig.LOW_BANDWIDTH_USAGE.get()) {
-                NetworkHandler.sendToServer(new C2SRequestExecuteMolangPacket(expr, animatable.getEntity().getId()));
-            }
+            ClientModelSettings.applyControl(animatable, expr);
         } catch (ParseException e) {
             YesSteveModel.LOGGER.error(e);
         }

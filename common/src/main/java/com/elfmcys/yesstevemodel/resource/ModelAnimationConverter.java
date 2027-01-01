@@ -7,9 +7,10 @@ import com.elfmcys.yesstevemodel.geckolib3.core.builder.ILoopType;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.ParticleEventKeyFrame;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.BoneKeyFrame;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.BoneKeyFrameProcessor;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.EasingType;
-import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.RawBoneKeyFrame;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.Vector3v;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.TransitionKeyFrame;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.LinearKeyFrame;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.CatmullRomKeyFrame;
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.event.EventKeyFrame;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.FloatValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
@@ -19,6 +20,7 @@ import com.elfmcys.yesstevemodel.geckolib3.util.TicksInterpolator;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import org.apache.commons.lang3.tuple.Pair;
 
+import java.util.AbstractList;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,18 +31,28 @@ public final class ModelAnimationConverter {
     private ModelAnimationConverter() {}
 
     public static Map<String, Animation> buildAnimations(RawYsmModel.RawAnimationFile animFile, boolean mergeMultilineExpr) {
-        Map<String, Animation> result = new LinkedHashMap<>();
+        // Optional integrations request their clips on first use. Catalog scans can run on either side.
+        boolean deferBones = switch (animFile.animType) {
+            case 4, 7, 8, 9, 10, 13 -> true;
+            default -> false;
+        };
+        var preview = ModelExpressionParser.preview();
+        Map<String, Animation> result = LinkedHashMap.newLinkedHashMap(animFile.animations.size());
         for (RawYsmModel.RawAnimation ra : animFile.animations.values()) {
             ILoopType loopMode = ILoopType.EDefaultLoopTypes.PLAY_ONCE;
             if (ra.loopMode == 1) loopMode = ILoopType.EDefaultLoopTypes.LOOP;
             else if (ra.loopMode == 3) loopMode = ILoopType.EDefaultLoopTypes.HOLD_ON_LAST_FRAME;
 
-            List<BoneAnimation> boneAnims = new ArrayList<>(ra.boneAnimations.size());
-            for (RawYsmModel.RawBoneAnimation rba : ra.boneAnimations) {
-                List<BoneKeyFrame> rotFrames = parseKeyframes(rba.rotation, true);
-                List<BoneKeyFrame> posFrames = parseKeyframes(rba.position, false);
-                List<BoneKeyFrame> scaleFrames = parseKeyframes(rba.scale, false);
-                boneAnims.add(new BoneAnimation(rba.boneName, rotFrames, posFrames, scaleFrames));
+            List<BoneAnimation> boneAnims;
+            if (ra.boneAnimations.isEmpty()) {
+                boneAnims = List.of();
+            } else if (deferBones || preview != null && !preview.usesClip(ra.name)) {
+                var lazy = new DeferredBones(ra.boneAnimations);
+                // Inactive compatibility clips remain on-demand even after the player upgrade.
+                if (!deferBones) preview.defer(lazy);
+                boneAnims = lazy;
+            } else {
+                boneAnims = buildBones(ra.boneAnimations);
             }
 
             List<EventKeyFrame<String>> soundEffects = new ArrayList<>();
@@ -66,69 +78,103 @@ public final class ModelAnimationConverter {
             else blendWeight = null;
 
             Animation anim = new Animation(ra.name, ra.length * 20.0f, loopMode, null, null, blendWeight, null,
-                    boneAnims.toArray(new BoneAnimation[0]), soundEffects.toArray(new EventKeyFrame[0]),
+                    boneAnims, soundEffects.toArray(new EventKeyFrame[0]),
                     new ParticleEventKeyFrame[0], timelineEvents.toArray(new EventKeyFrame[0]));
             result.put(ra.name, anim);
         }
         return result;
     }
 
-    private static List<BoneKeyFrame> parseKeyframes(List<RawYsmModel.RawKeyframe> frames, boolean isRotation) {
-        if (frames.isEmpty()) return List.of();
-        List<RawBoneKeyFrame> builders = new ArrayList<>(frames.size());
-        for (RawYsmModel.RawKeyframe rk : frames) {
-            RawBoneKeyFrame builder = new RawBoneKeyFrame();
-            builder.startTick = rk.timestamp * 20.0f;
-            builder.easingType = rk.interpolationMode == 2 ? EasingType.CATMULLROM : EasingType.LINEAR;
-            builder.contiguous = !rk.hasPreData;
-
-            if (rk.hasPreData) {
-                assignToBuilder(builder, rk.preData, true);
-                assignToBuilder(builder, rk.postData, false);
-            } else {
-                assignToBuilder(builder, rk.postData, true);
-            }
-            builders.add(builder);
+    private static List<BoneAnimation> buildBones(List<RawYsmModel.RawBoneAnimation> source) {
+        var bones = new ArrayList<BoneAnimation>(source.size());
+        for (var bone : source) {
+            bones.add(new BoneAnimation(bone.boneName, parseKeyframes(bone.rotation, true),
+                    parseKeyframes(bone.position, false), parseKeyframes(bone.scale, false)));
         }
-        return BoneKeyFrameProcessor.process(builders, isRotation);
+        return bones;
     }
 
-    private static void assignToBuilder(RawBoneKeyFrame builder, Object[] data, boolean isPre) {
-        for (int axis = 0; axis < 3; axis++) {
-            double dVal = 0.0;
-            IValue iVal = null;
-            Object val = data[axis];
-            if (val instanceof Float) dVal = (Float) val;
-            else if (val instanceof String) {
-                try {
-                    iVal = parse((String) val);
-                } catch (Exception ignore) {
-                }
-            }
-            if (isPre) {
-                if (axis == 0) {
-                    builder.preX = dVal;
-                    builder.preXValue = iVal;
-                } else if (axis == 1) {
-                    builder.preY = dVal;
-                    builder.preYValue = iVal;
-                } else if (axis == 2) {
-                    builder.preZ = dVal;
-                    builder.preZValue = iVal;
-                }
-            } else {
-                if (axis == 0) {
-                    builder.postX = dVal;
-                    builder.postXValue = iVal;
-                } else if (axis == 1) {
-                    builder.postY = dVal;
-                    builder.postYValue = iVal;
-                } else if (axis == 2) {
-                    builder.postZ = dVal;
-                    builder.postZValue = iVal;
-                }
+    /** Count the same authored keys before and after promotion without preparing a preview. */
+    public static long keyframeCount(Animation clip) {
+        if (clip.boneAnimations instanceof DeferredBones deferred) return deferred.keyframes;
+        long count = 0;
+        for (var bone : clip.boneAnimations) {
+            count += (long) bone.rotationKeyFrames.size() + bone.positionKeyFrames.size() + bone.scaleKeyFrames.size();
+        }
+        return count;
+    }
+
+    /** Names, events and list sizes stay available for browsing. Each clip builds once on first use. */
+    static final class DeferredBones extends AbstractList<BoneAnimation> {
+        private final int size;
+        private final long keyframes;
+        private List<RawYsmModel.RawBoneAnimation> source;
+        private volatile List<BoneAnimation> prepared;
+
+        DeferredBones(List<RawYsmModel.RawBoneAnimation> source) {
+            this.source = source;
+            this.size = source.size();
+            long count = 0;
+            for (var bone : source) count += (long) bone.rotation.size() + bone.position.size() + bone.scale.size();
+            this.keyframes = count;
+        }
+
+        @Override public int size() { return size; }
+
+        @Override public BoneAnimation get(int index) {
+            var bones = prepared;
+            if (bones != null) return bones.get(index);
+            try (var ignored = ModelExpressionParser.begin()) {
+                return prepareInScope().get(index);
             }
         }
+
+        synchronized List<BoneAnimation> prepareInScope() {
+            if (prepared == null) {
+                prepared = buildBones(source);
+                source = null;
+            }
+            return prepared;
+        }
+    }
+
+    private static List<BoneKeyFrame> parseKeyframes(List<RawYsmModel.RawKeyframe> frames, boolean isRotation) {
+        if (frames.isEmpty()) return List.of();
+        var source = frames.iterator();
+        FrameValues begin = FrameValues.read(source.next(), isRotation);
+        var first = new TransitionKeyFrame(begin.tick, begin.pre, begin.post);
+        if (!source.hasNext()) return List.of(first);
+        List<BoneKeyFrame> result = new ArrayList<>(frames.size());
+        result.add(first);
+        FrameValues left = begin, end = FrameValues.read(source.next(), isRotation);
+        while (true) {
+            FrameValues right = source.hasNext() ? FrameValues.read(source.next(), isRotation) : null;
+            float duration = end.tick - begin.tick;
+            result.add(begin.curved || end.curved
+                    ? new CatmullRomKeyFrame(begin.tick, duration, left.post, begin.post, end.pre,
+                            right == null ? end.pre : right.pre, end.post)
+                    : new LinearKeyFrame(begin.tick, duration, begin.post, end.pre, end.post));
+            if (right == null) return result;
+            left = begin; begin = end; end = right;
+        }
+    }
+
+    private record FrameValues(float tick, boolean curved, Vector3v pre, Vector3v post) {
+        static FrameValues read(RawYsmModel.RawKeyframe frame, boolean rotation) {
+            Vector3v pre = frame.hasPreData ? vector(frame.preData, frame.preVector, rotation) : null;
+            Vector3v post = vector(frame.postData, frame.postVector, rotation);
+            return new FrameValues(frame.timestamp * 20f, frame.interpolationMode == 2, pre == null ? post : pre, post);
+        }
+
+        private static Vector3v vector(Object[] values, RawYsmModel.RawMolangVector typed, boolean rotation) {
+            if (typed != null) return Vector3v.fromModelAxes(typed.x(), typed.y(), typed.z(),
+                    expression(typed.xExpression()), expression(typed.yExpression()), expression(typed.zExpression()), rotation);
+            return Vector3v.fromModelAxes(number(values[0]), number(values[1]), number(values[2]),
+                    expression(values[0]), expression(values[1]), expression(values[2]), rotation);
+        }
+
+        private static float number(Object value) { return value instanceof Float number ? number : 0; }
+        private static IValue expression(Object value) { return value instanceof String text ? parse(text) : null; }
     }
 
     public static Map<String, AnimationController> buildControllers(Map<String, RawYsmModel.RawAnimationController> rawControllers, boolean mergeMultilineExpr) {
@@ -194,16 +240,7 @@ public final class ModelAnimationConverter {
         }
 
         try {
-            StringBuilder parserText = new StringBuilder();
-
-            for (int i = 0; i < array.size(); i++) {
-                parserText.append(array.get(i));
-                if (i < array.size() - 1) {
-                    parserText.append("\n");
-                }
-            }
-
-            values.add(parse(parserText.toString()));
+            values.add(parse(array.size() == 1 ? array.getFirst() : String.join("\n", array)));
         } catch (Throwable ex) {
             values.add(FloatValue.ZERO);
         }

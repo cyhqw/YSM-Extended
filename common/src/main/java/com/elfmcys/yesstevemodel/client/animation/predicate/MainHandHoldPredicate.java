@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.predicate;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.client.animation.IAnimationPredicate;
 import com.elfmcys.yesstevemodel.compat.gun.common.GunAnimationState;
 import com.elfmcys.yesstevemodel.compat.gun.swarfare.SWarfareCompat;
@@ -30,9 +32,10 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
         if (entity == null || (event.getAnimatable() instanceof IPreviewAnimatable)) {
             return PlayState.STOP;
         }
-        ItemStack mainHandItem = entity.getItemInHand(InteractionHand.MAIN_HAND);
+        ItemStack mainHandItem = PreviewContext.itemInHand(entity, InteractionHand.MAIN_HAND);
         this.gunAnimationState.resetOnGunChange(mainHandItem, event);
-        if (!checkSwingAndUse(entity, InteractionHand.MAIN_HAND)) {
+        if (!checkSwingAndUse(entity, InteractionHand.MAIN_HAND)
+                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.MAIN_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();

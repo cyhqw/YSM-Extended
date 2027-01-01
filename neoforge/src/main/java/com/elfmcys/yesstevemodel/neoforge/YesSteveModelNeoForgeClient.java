@@ -3,13 +3,13 @@ package com.elfmcys.yesstevemodel.neoforge;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.neoforge.ClientStateStore;
 import com.elfmcys.yesstevemodel.client.command.ClientCommands;
-import com.elfmcys.yesstevemodel.client.event.RenderFirstPlayerBackground;
 import com.elfmcys.yesstevemodel.client.event.ReplacePlayerHandRenderEvent;
 import com.elfmcys.yesstevemodel.client.event.ReplacePlayerRenderEvent;
 import com.elfmcys.yesstevemodel.client.renderer.AnimationDebugOverlay;
 import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
 import com.elfmcys.yesstevemodel.client.renderer.ExtraPlayerOverlay;
 import com.elfmcys.yesstevemodel.client.renderer.ModelSyncStateOverlay;
+import com.elfmcys.yesstevemodel.geckolib3.geo.GpuSkinRenderer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.ShaderInstance;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
@@ -20,8 +20,6 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.event.RegisterShadersEvent;
 import net.neoforged.neoforge.client.event.RenderArmEvent;
-import net.neoforged.neoforge.client.event.RenderHandEvent;
-import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.client.event.RenderPlayerEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 import net.neoforged.neoforge.common.NeoForge;
@@ -41,8 +39,6 @@ public final class YesSteveModelNeoForgeClient {
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::clientTick);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::renderPlayer);
         NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::renderArm);
-        NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::renderHand);
-        NeoForge.EVENT_BUS.addListener(YesSteveModelNeoForgeClient::renderLevel);
         com.elfmcys.yesstevemodel.compat.gun.tacz.neoforge.TacCompatImpl.init();
         com.elfmcys.yesstevemodel.compat.gun.swarfare.neoforge.SWarfareClientEvents.register();
     }
@@ -55,6 +51,12 @@ public final class YesSteveModelNeoForgeClient {
                     DefaultVertexFormat.NEW_ENTITY), CustomEntityTranslucentRenderType::setTransparentShader);
         } catch (IOException error) {
             throw new UncheckedIOException("Could not load YSM model alpha shaders", error);
+        }
+        try {
+            event.registerShader(new ShaderInstance(event.getResourceProvider(), GpuSkinRenderer.SHADER_LOCATION,
+                    DefaultVertexFormat.NEW_ENTITY), GpuSkinRenderer::setShader);
+        } catch (IOException | RuntimeException error) {
+            GpuSkinRenderer.shaderFailed(error);
         }
     }
 
@@ -78,24 +80,18 @@ public final class YesSteveModelNeoForgeClient {
         if (ReplacePlayerHandRenderEvent.onRenderArm(event.getPlayer(), event.getArm(), event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight())) event.setCanceled(true);
     }
 
-    private static void renderHand(RenderHandEvent event) {
-        RenderFirstPlayerBackground.onRenderHand(event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight(), event.getPartialTick());
-    }
-
-    private static void renderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) RenderFirstPlayerBackground.resetFrame();
-    }
-
     private static void registerGuiLayers(RegisterGuiLayersEvent event) {
-        registerOverlay(event, "ysm_debug_info", AnimationDebugOverlay.createOverlay());
-        registerOverlay(event, "ysm_extra_player", new ExtraPlayerOverlay());
-        registerOverlay(event, "ysm_loading_state", new ModelSyncStateOverlay());
+        ResourceLocation debugLayer = registerOverlay(event, VanillaGuiLayers.DEMO_OVERLAY, "ysm_debug_info", AnimationDebugOverlay.createOverlay());
+        ResourceLocation extraLayer = registerOverlay(event, debugLayer, "ysm_extra_player", new ExtraPlayerOverlay());
+        registerOverlay(event, extraLayer, "ysm_loading_state", new ModelSyncStateOverlay());
     }
 
-    private static void registerOverlay(RegisterGuiLayersEvent event, String name, HudOverlay overlay) {
-        event.registerAbove(VanillaGuiLayers.DEBUG_OVERLAY, ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, name), (graphics, deltaTracker) -> {
+    private static ResourceLocation registerOverlay(RegisterGuiLayersEvent event, ResourceLocation after, String name, HudOverlay overlay) {
+        ResourceLocation id = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, name);
+        event.registerAbove(after, id, (graphics, deltaTracker) -> {
             Minecraft mc = Minecraft.getInstance();
             overlay.render(graphics, mc.font, deltaTracker.getGameTimeDeltaPartialTick(false), mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
         });
+        return id;
     }
 }

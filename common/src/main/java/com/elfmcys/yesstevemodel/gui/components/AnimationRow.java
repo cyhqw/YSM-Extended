@@ -1,11 +1,13 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
+import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.resources.language.I18n;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
-import com.elfmcys.yesstevemodel.gui.ModernPlayerTextureScreen;
-import com.elfmcys.yesstevemodel.gui.OptionRow;
 
 public final class AnimationRow extends OptionRow<Object> {
     public final String animKey;
@@ -16,7 +18,7 @@ public final class AnimationRow extends OptionRow<Object> {
         this.animKey = animKey;
         this.owner = owner;
         String i18nKey = "gui.yes_steve_model.texture.button." + animKey.replace(':', '.');
-        Component label = I18n.exists(i18nKey) ? Component.translatable(i18nKey) : Component.literal(animKey);
+        Component label = Language.getInstance().has(i18nKey) ? Component.translatable(i18nKey) : Component.literal(animKey);
         setMessage(label);
     }
 
@@ -25,13 +27,27 @@ public final class AnimationRow extends OptionRow<Object> {
     }
 
     @Override
+    protected boolean usesSectionBackground() {
+        return true;
+    }
+
+    @Override
     protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         boolean selected = animKey.equals(owner.currentAnimation());
-        int bg = selected ? 0x90333333 : (isHovered() ? 0x90171717 : 0x90000000);
-        g.fill(getX(), getY(), getX() + width, getY() + height, bg);
-        if (selected) g.fill(getX(), getY(), getX() + 2, getY() + height, -1);
+        var font = Minecraft.getInstance().font;
         int textY = getY() + (height - 8) / 2;
-        g.drawString(Minecraft.getInstance().font, getMessage(), getX() + 8, textY, -1, false);
+        String label = WhiteRoundedUi.fitText(font, getMessage().getString(), width - 16);
+        if (theme.isRounded()) {
+            if (selected) {
+                RoundedRect.fill(g, getX() + 3, getY(), width - 6, height, 5, theme.selected());
+            }
+            selectionBar.drawVertical(g, getX(), getY(), height, selected, isHoveredOrFocused());
+            g.drawString(font, label, getX() + 8, textY, selected ? WhiteRoundedUi.MODERN_ACCENT_BLUE : theme.ink(), false);
+        } else {
+            g.fill(getX(), getY(), getX() + width, getY() + height, theme.cell(selected, isHovered()));
+            if (selected) g.fill(getX(), getY(), getX() + 2, getBottom(), theme.accent());
+            g.drawString(font, label, getX() + 8, textY, theme.ink(), true);
+        }
     }
 
     @Override

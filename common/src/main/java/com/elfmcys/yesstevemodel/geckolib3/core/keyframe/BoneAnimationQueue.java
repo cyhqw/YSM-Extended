@@ -55,21 +55,9 @@ public class BoneAnimationQueue {
     }
 
     public void applyAnimation(BoneAnimation animation, boolean z) {
-        if (!animation.rotationKeyFrames.isEmpty()) {
-            this.rotationTimeline = new InterpolationLookup<>(animation.rotationKeyFrames, 0.0f, BoneKeyFrame::getEndTick);
-        } else {
-            this.rotationTimeline = null;
-        }
-        if (!animation.positionKeyFrames.isEmpty()) {
-            this.positionTimeline = new InterpolationLookup<>(animation.positionKeyFrames, 0.0f, BoneKeyFrame::getEndTick);
-        } else {
-            this.positionTimeline = null;
-        }
-        if (!animation.scaleKeyFrames.isEmpty()) {
-            this.scaleTimeline = new InterpolationLookup<>(animation.scaleKeyFrames, 0.0f, BoneKeyFrame::getEndTick);
-        } else {
-            this.scaleTimeline = null;
-        }
+        this.rotationTimeline = animation.rotationCursor();
+        this.positionTimeline = animation.positionCursor();
+        this.scaleTimeline = animation.scaleCursor();
         this.controllerSnapshot.applyTransform(this.topLevelSnapshot.bone);
         this.animationActive = true;
         this.overrideMode = z;

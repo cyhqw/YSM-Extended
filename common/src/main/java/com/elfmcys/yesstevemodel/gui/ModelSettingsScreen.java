@@ -1,7 +1,6 @@
 package com.elfmcys.yesstevemodel.gui;
 
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
-import com.elfmcys.yesstevemodel.client.entity.LivingAnimatable;
 import com.elfmcys.yesstevemodel.client.gui.ModelMetadataPresenter;
 import com.elfmcys.yesstevemodel.client.gui.custom.AbstractConfig;
 import com.elfmcys.yesstevemodel.client.gui.custom.ExtraAnimationButtons;
@@ -12,55 +11,33 @@ import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
-import com.elfmcys.yesstevemodel.geckolib3.geo.GeoReplacedEntityRenderer;
-import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
-import com.mojang.blaze3d.platform.Lighting;
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.math.Axis;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.LivingEntity;
-import org.jetbrains.annotations.Nullable;
-import org.joml.Quaternionf;
-
 import com.elfmcys.yesstevemodel.gui.components.BooleanOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.RadioOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.SliderOptionRow;
 import com.elfmcys.yesstevemodel.gui.components.groups.IdentifiedGroup;
 import com.elfmcys.yesstevemodel.gui.molang.MolangOption;
+import com.elfmcys.yesstevemodel.util.data.OrderedStringMap;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 
 public class ModelSettingsScreen extends OptionScreen {
-
     private final ModelAssembly modelAssembly;
-
     private final AnimatableEntity<?> animatable;
-
     @Nullable
     private final String initialGroupId;
-
     private int previewLeft, previewTop, previewRight, previewBottom;
-
     private float yaw = 200.0f;
-
     private float pitch = 0.0f;
-
     private float zoom = 90.0f;
-
     private float offsetX = 0.0f;
-
     private float offsetY = 0.0f;
-
     private boolean draggingPreview;
-
     private int draggingButton = -1;
 
     public ModelSettingsScreen(ModelAssembly modelAssembly, AnimatableEntity<?> animatable, @Nullable Screen parent, @Nullable String initialGroupId) {
@@ -71,50 +48,24 @@ public class ModelSettingsScreen extends OptionScreen {
     }
 
     @Override
-    protected int computePanelWidth() {
-        return Math.min(this.width - 40, 640);
-    }
-
-    @Override
-    protected int computePanelHeight() {
-        return Math.min(this.height - 40, 360);
-    }
-
-    @Override
-    protected boolean shouldUseCompactTabs() {
-        return this.width < 620;
+    protected boolean shouldUseCompactTabs(int frameWidth) {
+        return frameWidth < 760;
     }
 
     @Override
     protected int computeRowAreaRight() {
-        return panelRight - previewWidth() - 4;
-    }
-
-    private int previewWidth() {
-        if (compactTabs) {
-            int panelW = panelRight - panelLeft;
-            return Mth.clamp(panelW / 3, 110, 180);
-        }
-        return 200;
+        int available = panelRight - rowAreaLeft - panelGap();
+        return rowAreaLeft + Math.clamp((int) (available * (compactTabs ? 0.64f : 0.62f)), 1, 900);
     }
 
     @Override
     protected void init() {
         super.init();
-        removeWidget(applyBtn);
-        removeWidget(undoBtn);
-        removeWidget(cancelBtn);
-        applyBtn.visible = false;
-        undoBtn.visible = false;
-        cancelBtn.visible = false;
-        applyBtn.active = false;
-        undoBtn.active = false;
-        saveBtn.setMessage(Component.translatable("gui.yes_steve_model.config.done"));
-        saveBtn.setX(panelRight - saveBtn.getWidth());
-        previewLeft = panelRight - previewWidth();
+        useDoneButton();
+        previewLeft = rowAreaRight + panelGap();
         previewTop = rowAreaTop;
         previewRight = panelRight;
-        previewBottom = panelBottom - 60;
+        previewBottom = rowAreaBottom;
         if (initialGroupId != null) {
             for (OptionGroup g : groups) {
                 if (g instanceof IdentifiedGroup ig && initialGroupId.equals(ig.id)) {
@@ -128,12 +79,6 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public void onClose() {
         if (this.minecraft != null) this.minecraft.setScreen(parentScreen);
-    }
-
-    @Override
-    protected void collectBlurRegions(List<int[]> out) {
-        super.collectBlurRegions(out);
-        out.add(new int[]{previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop});
     }
 
     @Override
@@ -182,90 +127,25 @@ public class ModelSettingsScreen extends OptionScreen {
 
     @Override
     protected void renderExtras(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        g.fill(previewLeft, previewTop, previewRight, previewBottom, 0x66000000);
+        theme.drawPreviewCard(g, previewLeft, previewTop, previewRight - previewLeft, previewBottom - previewTop);
         renderPreview(g, partialTick);
     }
 
     private void renderPreview(GuiGraphics g, float partialTick) {
         if (this.minecraft == null || this.minecraft.player == null) return;
-        if (!(animatable instanceof LivingAnimatable<?> la)) return;
-        GeoReplacedEntityRenderer<?, ?> renderer = la instanceof CustomPlayerEntity ? RendererManager.getPlayerRenderer() : null;
+        if (!(animatable instanceof CustomPlayerEntity player)) return;
+        var renderer = RendererManager.getPlayerRenderer();
         if (renderer == null) return;
-        double scale = this.minecraft.getWindow().getGuiScale();
-        int sx = (int) (previewLeft * scale);
-        int sy = (int) (this.minecraft.getWindow().getHeight() - previewBottom * scale);
-        int sw = (int) ((previewRight - previewLeft) * scale);
-        int sh = (int) ((previewBottom - previewTop) * scale);
-        RenderSystem.enableScissor(sx, sy, sw, sh);
-        float cx = (previewLeft + previewRight) / 2.0f + offsetX;
-        float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
-        renderPlayerForSettings(cx, cy, zoom, pitch, yaw, partialTick, la, renderer);
-        RenderSystem.disableScissor();
-    }
-
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static void renderPlayerForSettings(float x, float y, float scale, float pitch, float yaw, float partialTick, LivingAnimatable animatable, GeoReplacedEntityRenderer renderer) {
-        ModelPreviewRenderer.setPreviewMode(true);
-        LivingEntity livingEntity = (LivingEntity) animatable.getEntity();
-        org.joml.Matrix4fStack modelViewStack = RenderSystem.getModelViewStack();
-        modelViewStack.pushMatrix();
-        modelViewStack.translate((float) (x), (float) (y), (float) (1250.0f));
-        modelViewStack.scale(1.0f, 1.0f, -1.0f);
-        RenderSystem.applyModelViewMatrix();
-
-        PoseStack poseStack = new PoseStack();
-        poseStack.translate(0.0d, 0.0d, 1000.0d);
-        poseStack.scale(scale, scale, scale);
-        poseStack.translate(0.0d, 0.8d, 0.0d);
-
-        Quaternionf rotationZ = Axis.ZP.rotationDegrees(180.0f);
-        Quaternionf rotationX = Axis.XP.rotationDegrees(-10.0f + pitch);
-        rotationZ.mul(rotationX);
-        poseStack.mulPose(rotationZ);
-
-        float oldBodyRot = livingEntity.yBodyRot;
-        float oldBodyRotO = livingEntity.yBodyRotO;
-        float oldYRot = livingEntity.getYRot();
-        float oldYRotO = livingEntity.yRotO;
-        float oldXRot = livingEntity.getXRot();
-        float oldXRotO = livingEntity.xRotO;
-        float oldHeadRot = livingEntity.yHeadRot;
-        float oldHeadRotO = livingEntity.yHeadRotO;
-
-        livingEntity.yBodyRot = -yaw;
-        livingEntity.yBodyRotO = -yaw;
-        livingEntity.setYRot(180.0f);
-        livingEntity.yRotO = 180.0f;
-        livingEntity.setXRot(0.0f);
-        livingEntity.xRotO = 0.0f;
-        livingEntity.yHeadRot = -yaw;
-        livingEntity.yHeadRotO = -yaw;
-
-        Lighting.setupForEntityInInventory();
-        EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
-        rotationX.conjugate();
-        dispatcher.overrideCameraOrientation(rotationX);
-        dispatcher.setRenderShadow(false);
-        MultiBufferSource.BufferSource bufferSource = Minecraft.getInstance().renderBuffers().bufferSource();
-
+        g.enableScissor(previewLeft, previewTop, previewRight, previewBottom);
         try {
-            RenderSystem.runAsFancy(() -> renderer.renderEntity(animatable, 0.0f, partialTick, poseStack, bufferSource, 15728880));
-            bufferSource.endBatch();
+            float cx = (previewLeft + previewRight) / 2.0f + offsetX;
+            float cy = previewTop + (previewBottom - previewTop) * 0.65f + offsetY;
+            float scale = zoom * Math.min(90.0f, Math.min((previewBottom - previewTop) * 0.37f, (previewRight - previewLeft) * 0.43f)) / 90.0f;
+            ModelPreviewRenderer.renderPlayerPreview(g, cx, cy, scale, pitch, yaw, partialTick, player, renderer);
         } finally {
-            dispatcher.setRenderShadow(true);
-            livingEntity.yBodyRot = oldBodyRot;
-            livingEntity.yBodyRotO = oldBodyRotO;
-            livingEntity.setYRot(oldYRot);
-            livingEntity.yRotO = oldYRotO;
-            livingEntity.setXRot(oldXRot);
-            livingEntity.xRotO = oldXRotO;
-            livingEntity.yHeadRot = oldHeadRot;
-            livingEntity.yHeadRotO = oldHeadRotO;
-            modelViewStack.popMatrix();
-            RenderSystem.applyModelViewMatrix();
-            Lighting.setupFor3DItems();
-            ModelPreviewRenderer.setPreviewMode(false);
+            g.disableScissor();
         }
+        g.flush();
     }
 
     @Override
@@ -291,10 +171,10 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
         if (draggingPreview && button == draggingButton) {
-            if (button == 0) {
+            if (button == InputConstants.MOUSE_BUTTON_LEFT) {
                 yaw = (float) (yaw + dragX * 1.2);
-                pitch = Mth.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
-            } else if (button == 1) {
+                pitch = Math.clamp((float) (pitch - dragY * 0.8), -85.0f, 85.0f);
+            } else if (button == InputConstants.MOUSE_BUTTON_RIGHT) {
                 offsetX = (float) (offsetX + dragX);
                 offsetY = (float) (offsetY + dragY);
             }
@@ -306,7 +186,7 @@ public class ModelSettingsScreen extends OptionScreen {
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double horizontalDelta, double delta) {
         if (isInPreview(mouseX, mouseY)) {
-            zoom = Mth.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
+            zoom = Math.clamp((float) (zoom * (1.0 + delta * 0.1)), 30.0f, 400.0f);
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, horizontalDelta, delta);
@@ -315,5 +195,4 @@ public class ModelSettingsScreen extends OptionScreen {
     private boolean isInPreview(double mouseX, double mouseY) {
         return mouseX >= previewLeft && mouseX < previewRight && mouseY >= previewTop && mouseY < previewBottom;
     }
-
 }

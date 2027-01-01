@@ -10,7 +10,9 @@ import net.minecraft.world.entity.projectile.Projectile;
 
 public class ProjectileAnimationPredicate implements IAnimationPredicate<GeckoProjectileEntity> {
 
-    public static final String[] ENVIRONMENT_STATES = {"water", "ground", "fly", "fire"};
+    private static final String AIR = "air";
+    private static final String FLY = "fly";
+    public static final String[] ENVIRONMENT_STATES = {"water", "ground", AIR, FLY, "fire"};
 
     @Override
     public PlayState predicate(AnimationEvent<GeckoProjectileEntity> event, ExpressionEvaluator<?> evaluator) {
@@ -27,6 +29,7 @@ public class ProjectileAnimationPredicate implements IAnimationPredicate<GeckoPr
         if ((projectile instanceof ProjectileStateAccessor) && ((ProjectileStateAccessor) projectile).ysm$isInGround()) {
             return IAnimationPredicate.predicate(event, "ground");
         }
-        return IAnimationPredicate.predicate(event, "air");
+        var model = event.getAnimatable();
+        return IAnimationPredicate.predicate(event, model.getAnimation(AIR) == null && model.getAnimation(FLY) != null ? FLY : AIR);
     }
 }

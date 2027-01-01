@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.molang;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouLittleMaidCompat;
 import com.elfmcys.yesstevemodel.util.accessors.ProjectileStateAccessor;
@@ -96,8 +98,8 @@ public class YSMBinding extends ContextBinding {
         entityVar("block_light", ctx -> ctx.level().getBrightness(LightLayer.BLOCK, ctx.entity().blockPosition()));
         entityVar("sky_light", ctx -> ctx.level().getBrightness(LightLayer.SKY, ctx.entity().blockPosition()));
         entityVar("is_passenger", ctx -> ctx.entity().isPassenger());
-        entityVar("is_sleep", ctx -> ctx.entity().getPose() == Pose.SLEEPING);
-        entityVar("is_sneak", ctx -> ctx.entity().onGround() && ctx.entity().getPose() == Pose.CROUCHING);
+        entityVar("is_sleep", ctx -> PreviewContext.pose(ctx.entity()) == Pose.SLEEPING);
+        entityVar("is_sneak", ctx -> ctx.entity().onGround() && PreviewContext.pose(ctx.entity()) == Pose.CROUCHING);
         entityVar("biome_category", ctx -> getBiomeCategory(ctx.entity()));
         entityVar("is_open_air", ctx -> isOpenAir(ctx.entity()));
         entityVar("eye_in_water", ctx -> ctx.entity().isUnderWater());
@@ -305,7 +307,7 @@ public class YSMBinding extends ContextBinding {
     }
 
     private static boolean isChargedCrossbow(IContext<LivingEntity> context, InteractionHand interactionHand) {
-        ItemStack itemInHand = context.entity().getItemInHand(interactionHand);
+        ItemStack itemInHand = PreviewContext.itemInHand(context.entity(), interactionHand);
         return itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand);
     }
 
@@ -340,7 +342,7 @@ public class YSMBinding extends ContextBinding {
 
     private static boolean isCloseEyes(AnimationEvent<?> event, LivingEntity livingEntity) {
         float blinkPhase = (event.getCurrentTick() + (Math.abs(livingEntity.getUUID().getLeastSignificantBits()) % 10)) % 90.0f;
-        return livingEntity.isSleeping() || ((85.0f > blinkPhase ? 1 : (85.0f == blinkPhase ? 0 : -1)) < 0 && (blinkPhase > 90.0f ? 1 : (blinkPhase == 90.0f ? 0 : -1)) < 0);
+        return PreviewContext.isSleeping(livingEntity) || ((85.0f > blinkPhase ? 1 : (85.0f == blinkPhase ? 0 : -1)) < 0 && (blinkPhase > 90.0f ? 1 : (blinkPhase == 90.0f ? 0 : -1)) < 0);
     }
 
     private static boolean hasEquipment(LivingEntity livingEntity, EquipmentSlot equipmentSlot) {

@@ -15,6 +15,12 @@ import java.util.function.Supplier;
 public final class EntityModelState {
     private final Map<Class<?>, Object> values = new HashMap<>();
 
+    public static <T> Optional<T> find(Entity entity, Class<T> type) {
+        if (!(entity instanceof EntityModelStateAccess access) || entity.level().isClientSide()) return Optional.empty();
+        EntityModelState state = access.ysm$findModelState();
+        return state == null ? Optional.empty() : Optional.ofNullable(type.cast(state.values.get(type)));
+    }
+
     public static <T> Optional<T> get(Entity entity, Class<T> type, Supplier<T> factory) {
         if (entity == null || entity.level().isClientSide || !(entity instanceof EntityModelStateAccess access)) {
             return Optional.empty();

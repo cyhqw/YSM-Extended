@@ -30,12 +30,12 @@ public final class MaidRendering {
         if (id.isBlank()) return Optional.empty();
         // Rendering explicitly requests the model; catalog queries remain side-effect free.
         ClientModelManager.requestUsedModel(id, false, null);
-        Optional<ModelAssembly> assembly = ClientModelManager.getModelContext(id);
+        Optional<ModelAssembly> assembly = ClientModelManager.getFullModelContext(id);
         if (assembly.isEmpty()) return Optional.empty();
         if (texture.isBlank()) texture = assembly.get().getAnimationBundle().getDefaultTextureName();
         if (!assembly.get().getAnimationBundle().getTextures().containsKey(texture)) return Optional.empty();
         try {
-            Optional<MaidClientModel> model = MaidCapabilityBridge.get(living).filter(MaidClientModel.class::isInstance).map(MaidClientModel.class::cast);
+            Optional<MaidClientModel> model = MaidCapabilityBridge.get(living);
             if (model.isEmpty()) return Optional.empty();
             MaidClientModel state = model.get();
             if (!id.equals(state.getModelId()) || !texture.equals(state.currentTextureName)

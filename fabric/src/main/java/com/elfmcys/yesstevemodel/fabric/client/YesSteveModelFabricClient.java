@@ -6,6 +6,7 @@ import com.elfmcys.yesstevemodel.client.renderer.AnimationDebugOverlay;
 import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
 import com.elfmcys.yesstevemodel.client.renderer.ExtraPlayerOverlay;
 import com.elfmcys.yesstevemodel.client.renderer.ModelSyncStateOverlay;
+import com.elfmcys.yesstevemodel.geckolib3.geo.GpuSkinRenderer;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -15,6 +16,8 @@ import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import net.minecraft.client.Minecraft;
 import com.elfmcys.yesstevemodel.api.client.HudOverlay;
 
+import java.io.IOException;
+
 public final class YesSteveModelFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
@@ -23,6 +26,11 @@ public final class YesSteveModelFabricClient implements ClientModInitializer {
                     CustomEntityTranslucentRenderType::setOpaqueShader);
             context.register(CustomEntityTranslucentRenderType.TRANSPARENT_SHADER, DefaultVertexFormat.NEW_ENTITY,
                     CustomEntityTranslucentRenderType::setTransparentShader);
+            try {
+                context.register(GpuSkinRenderer.SHADER_LOCATION, DefaultVertexFormat.NEW_ENTITY, GpuSkinRenderer::setShader);
+            } catch (IOException | RuntimeException error) {
+                GpuSkinRenderer.shaderFailed(error);
+            }
         });
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> ClientCommands.register(
                 dispatcher,

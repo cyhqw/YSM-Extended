@@ -1,20 +1,32 @@
 package com.elfmcys.yesstevemodel.resource;
 
+import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonIOException;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonSyntaxException;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.google.gson.stream.MalformedJsonException;
+import org.jetbrains.annotations.Nullable;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.*;
 import java.util.stream.Stream;
@@ -22,16 +34,24 @@ import java.util.stream.Stream;
 import static com.elfmcys.yesstevemodel.util.DigestUtil.md5Hex;
 import static com.elfmcys.yesstevemodel.util.DigestUtil.md5Digest;
 import static com.elfmcys.yesstevemodel.util.DigestUtil.sha256Hex;
+import static com.elfmcys.yesstevemodel.util.DigestUtil.sha256Digest;
 
 public class YSMFolderDeserializer implements AutoCloseable {
     private final Map<String, String> readFilesMd5Map = new TreeMap<>();
     private String finalFolderHash;
     private final Path rootPath;
     private final RawYsmModel model;
+    private final FolderAnimationParser animations = new FolderAnimationParser();
 
     private final Map<String, byte[]> inMemoryFiles;
+    private final @Nullable Map<String, String> scannedResources;
 
     public YSMFolderDeserializer(Path sourcePath) throws IOException {
+        this(sourcePath, null);
+    }
+
+    /** Ordered names and optional content digests borrowed from this source scan. */
+    public YSMFolderDeserializer(Path sourcePath, @Nullable Map<String, String> resources) throws IOException {
         if (!Files.exists(sourcePath)) {
             throw new FileNotFoundException("Model source not found: " + sourcePath);
         }
@@ -41,6 +61,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         }
 
         this.inMemoryFiles = null;
+        this.scannedResources = resources;
         this.rootPath = sourcePath;
         this.model = new RawYsmModel();
         this.model.formatVersion = 65535;
@@ -48,6 +69,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     public YSMFolderDeserializer(Map<String, byte[]> memoryFiles) {
         this.inMemoryFiles = memoryFiles;
+        this.scannedResources = null;
         this.rootPath = null;
         this.model = new RawYsmModel();
         this.model.formatVersion = 65535;
@@ -55,6 +77,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
     private byte[] readResource(String relativePath) {
         if (relativePath == null || relativePath.isEmpty()) return null;
+        ModelLoadCheckpoint.check();
         try {
             if (relativePath.startsWith("/")) {
                 relativePath = relativePath.substring(1);
@@ -261,12 +284,10 @@ public class YSMFolderDeserializer implements AutoCloseable {
         if (playerObj.has("model") && playerObj.get("model").isJsonObject()) {
             JsonObject modelObj = playerObj.getAsJsonObject("model");
             if (modelObj.has("main")) {
-                byte[] geoData = readResource(modelObj.get("main").getAsString());
-                if (geoData != null) model.mainEntity.mainModel = parseGeometry(geoData, 1);
+                model.mainEntity.mainModel = parseGeometry(modelObj.get("main").getAsString(), 1);
             }
             if (modelObj.has("arm")) {
-                byte[] geoData = readResource(modelObj.get("arm").getAsString());
-                if (geoData != null) model.mainEntity.armModel = parseGeometry(geoData, 2);
+                model.mainEntity.armModel = parseGeometry(modelObj.get("arm").getAsString(), 2);
             }
         }
 
@@ -335,13 +356,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
         if (playerObj.has("animation") && playerObj.get("animation").isJsonObject()) {
             JsonObject animObj = playerObj.getAsJsonObject("animation");
             for (Map.Entry<String, JsonElement> entry : animObj.entrySet()) {
-                byte[] animData = readResource(entry.getValue().getAsString());
-                if (animData != null) {
-                    RawYsmModel.RawAnimationFile raf = FolderAnimationParser.parseAnimations(parseJson(animData));
-                    raf.fileHash = sha256Hex(animData);
-                    raf.animType = getAnimTypeFromKey(entry.getKey());
-                    model.mainEntity.animationFiles.put(entry.getKey(), raf);
-                }
+                var file = parseAnimations(entry.getValue().getAsString(), getAnimTypeFromKey(entry.getKey()));
+                if (file != null) model.mainEntity.animationFiles.put(entry.getKey(), file);
             }
         }
         if (playerObj.has("animation_controllers") && playerObj.get("animation_controllers").isJsonArray()) {
@@ -402,8 +418,7 @@ public class YSMFolderDeserializer implements AutoCloseable {
         RawYsmModel.RawSubEntity sub = new RawYsmModel.RawSubEntity();
 
         if (item.has("model")) {
-            byte[] geoData = readResource(item.get("model").getAsString());
-            if (geoData != null) sub.model = parseGeometry(geoData, 3);
+            sub.model = parseGeometry(item.get("model").getAsString(), 3);
         }
 
         if (item.has("texture")) {
@@ -469,13 +484,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
         }
 
         if (item.has("animation")) {
-            byte[] animData = readResource(item.get("animation").getAsString());
-            if (animData != null) {
-                RawYsmModel.RawAnimationFile raf = FolderAnimationParser.parseAnimations(parseJson(animData));
-                raf.fileHash = sha256Hex(animData);
-                raf.animType = getAnimTypeFromKey("extra");
-                sub.animationFiles.put("sub_anim", raf);
-            }
+            var file = parseAnimations(item.get("animation").getAsString(), getAnimTypeFromKey("extra"));
+            if (file != null) sub.animationFiles.put("sub_anim", file);
         }
 
         if (item.has("controller")) {
@@ -493,14 +503,69 @@ public class YSMFolderDeserializer implements AutoCloseable {
         return sub;
     }
 
-    private RawYsmModel.RawGeometry parseGeometry(byte[] data, int modelType) {
-        var parsed = FolderGeometryParser.parse(parseJson(data), modelType, sha256Hex(data));
-        parseLegacyMetadata(parsed.legacyMetadata(), false);
-        return parsed.geometry();
+    private @Nullable RawYsmModel.RawGeometry parseGeometry(String path, int modelType) {
+        var file = readJsonResource(path, reader -> FolderGeometryParser.parse(reader, modelType));
+        if (file == null) return null;
+        var geometry = file.value().geometry();
+        if (geometry.modelType != 0) geometry.sha256 = file.hash();
+        parseLegacyMetadata(file.value().legacyMetadata(), false);
+        return geometry;
+    }
+
+    private @Nullable RawYsmModel.RawAnimationFile parseAnimations(String path, int type) {
+        var file = readJsonResource(path, animations::parseAnimations);
+        if (file == null) return null;
+        file.value().animType = type;
+        file.value().fileHash = file.hash();
+        return file.value();
+    }
+
+    private record JsonResource<T>(T value, String hash) {}
+
+    @FunctionalInterface
+    private interface ResourceParser<T> {
+        T read(JsonReader reader) throws IOException;
+    }
+
+    private @Nullable InputStream openResource(String path) throws IOException {
+        if (inMemoryFiles != null) {
+            byte[] data = inMemoryFiles.get(path);
+            return data == null ? null : new ByteArrayInputStream(data);
+        }
+        Path file = rootPath.resolve(path);
+        return Files.isRegularFile(file) ? Files.newInputStream(file) : null;
+    }
+
+    private <T> @Nullable JsonResource<T> readJsonResource(String path, ResourceParser<T> parser) {
+        if (path.isEmpty()) return null;
+        ModelLoadCheckpoint.check();
+        if (path.startsWith("/")) path = path.substring(1);
+        String name = path.replace('\\', '/');
+        try (var input = openResource(name)) {
+            if (input == null) return null;
+            MessageDigest sha = sha256Digest();
+            MessageDigest md5 = readFilesMd5Map.containsKey(name) ? null : md5Digest();
+            InputStream source = new DigestInputStream(input, sha);
+            if (md5 != null) source = new DigestInputStream(source, md5);
+            try (var reader = new JsonReader(new InputStreamReader(source, StandardCharsets.UTF_8))) {
+                reader.setLenient(true);
+                T value = parser.read(reader);
+                // Match JsonParser.parseReader(Reader) when checking for trailing content.
+                reader.setLenient(false);
+                if (reader.peek() != JsonToken.END_DOCUMENT) throw new JsonSyntaxException("Trailing data in " + name);
+                if (md5 != null) readFilesMd5Map.put(name, HexFormat.of().formatHex(md5.digest()));
+                return new JsonResource<>(value, HexFormat.of().formatHex(sha.digest()));
+            }
+        } catch (MalformedJsonException | EOFException error) {
+            throw new JsonSyntaxException("Could not read " + name, error);
+        } catch (InvalidPathException | IOException | JsonIOException error) {
+            System.err.println("[YSM] Warning: Failed to read resource: " + name);
+            return null;
+        }
     }
 
     private static JsonObject parseJson(byte[] data) {
-        return JsonParser.parseString(new String(data, StandardCharsets.UTF_8)).getAsJsonObject();
+        return JsonParser.parseReader(new InputStreamReader(new ByteArrayInputStream(data), StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
     private void parseGlobalResources() {
@@ -508,24 +573,24 @@ public class YSMFolderDeserializer implements AutoCloseable {
             for (Map.Entry<String, byte[]> entry : inMemoryFiles.entrySet()) {
                 processGlobalResourceFile(entry.getKey(), entry.getValue());
             }
-        } else {
-            try (Stream<Path> stream = Files.walk(rootPath)) {
-                byte[] hashBuffer = new byte[8192];
-                stream.filter(Files::isRegularFile).forEach(path -> {
-                    String relativePath = rootPath.relativize(path).toString().replace('\\', '/');
-                    if (!isGlobalResourceFile(relativePath)) {
-                        // Already parsed resources have their original digest. Only unreferenced files still need a read.
-                        if (!readFilesMd5Map.containsKey(relativePath)) hashUnreferencedFile(relativePath, path, hashBuffer);
-                        return;
-                    }
-                    byte[] data = readResource(relativePath);
-                    if (data != null) {
-                        processGlobalResourceFile(relativePath, data);
-                    }
-                });
-            } catch (IOException e) {
-                System.err.println("[YSM] Warning: Failed to scan global resources. " + e.getMessage());
-            }
+            return;
+        }
+        try (Stream<String> names = scannedResources != null ? scannedResources.keySet().stream() : Files.walk(rootPath)
+                .filter(Files::isRegularFile).map(path -> rootPath.relativize(path).toString().replace('\\', '/'))) {
+            byte[] hashBuffer = new byte[8192];
+            names.forEach(name -> {
+                if (isGlobalResourceFile(name)) {
+                    byte[] data = readResource(name);
+                    if (data != null) processGlobalResourceFile(name, data);
+                } else if (!readFilesMd5Map.containsKey(name)) {
+                    // Parsed files use the bytes actually consumed, even if they changed after discovery.
+                    String scanned = scannedResources == null ? null : scannedResources.get(name);
+                    if (scanned == null) hashUnreferencedFile(name, rootPath.resolve(name), hashBuffer);
+                    else readFilesMd5Map.put(name, scanned);
+                }
+            });
+        } catch (IOException e) {
+            System.err.println("[YSM] Warning: Failed to scan global resources. " + e.getMessage());
         }
     }
 
@@ -540,10 +605,11 @@ public class YSMFolderDeserializer implements AutoCloseable {
             MessageDigest digest = md5Digest();
             int read;
             while ((read = input.read(buffer)) >= 0) {
+                ModelLoadCheckpoint.check();
                 if (read > 0) digest.update(buffer, 0, read);
             }
             readFilesMd5Map.put(relativePath, HexFormat.of().formatHex(digest.digest()));
-        } catch (Exception error) {
+        } catch (IOException error) {
             System.err.println("[YSM] Warning: Failed to read resource: " + relativePath);
         }
     }
@@ -571,12 +637,21 @@ public class YSMFolderDeserializer implements AutoCloseable {
         else if (relativePath.startsWith("functions/") && relativePath.endsWith(".molang")) {
             String fnName = extractFileName(relativePath);
             String hash = sha256Hex(data);
-            model.functionFiles.put(fnName, new RawYsmModel.RawDataFile(hash, data));
+            model.functionFiles.put(fnName, new RawYsmModel.RawTextFile(hash, data));
         }
     }
 
 
     private record ImageMeta(int width, int height, int format) {}
+
+    static boolean matchesImageMetadata(byte[] data, int format, int width, int height) {
+        try {
+            ImageMeta meta = parseImageMeta(data, "YSM V3");
+            return meta.format() == format && meta.width() == width && meta.height() == height;
+        } catch (RuntimeException invalid) {
+            return false;
+        }
+    }
 
 
     private static ImageMeta parseImageMeta(byte[] data, String path) {
@@ -714,15 +789,6 @@ public class YSMFolderDeserializer implements AutoCloseable {
     }
 
     private void parseLegacyFormat() {
-        byte[] mainData = readResource("main.json");
-        byte[] armData = readResource("arm.json");
-
-        if (mainData == null) {
-            throw new RuntimeException("Legacy model missing main.json");
-        } else if (armData == null) {
-            throw new RuntimeException("Legacy model missing arm.json");
-        }
-
         List<String> pngFiles = new ArrayList<>();
         if (inMemoryFiles != null) {
             for (String pathKey : inMemoryFiles.keySet()) {
@@ -753,8 +819,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
             throw new RuntimeException("Legacy model requires at least one texture.");
         }
 
-        byte[] arrowData = readResource("arrow.json");
-        if (arrowData != null && !pngFiles.contains("arrow.png")) {
+        var arrowModel = parseGeometry("arrow.json", 3);
+        if (arrowModel != null && !pngFiles.contains("arrow.png")) {
             throw new RuntimeException("arrow.json is present but arrow.png is missing.");
         }
 
@@ -770,8 +836,10 @@ public class YSMFolderDeserializer implements AutoCloseable {
             }
         }
 
-        model.mainEntity.mainModel = parseGeometry(mainData, 1);
-        model.mainEntity.armModel = parseGeometry(armData, 2);
+        model.mainEntity.mainModel = parseGeometry("main.json", 1);
+        model.mainEntity.armModel = parseGeometry("arm.json", 2);
+        if (model.mainEntity.mainModel == null) throw new IllegalArgumentException("Legacy model missing main.json");
+        if (model.mainEntity.armModel == null) throw new IllegalArgumentException("Legacy model missing arm.json");
 
         for (String texName : pngFiles) {
             if (texName.equals("arrow.png")) continue;
@@ -796,22 +864,16 @@ public class YSMFolderDeserializer implements AutoCloseable {
 
         String[] animFiles = {"main.animation.json", "arm.animation.json", "extra.animation.json", "tac.animation.json", "carryon.animation.json", "slashblade.animation.json", "tlm.animation.json"};
         for (String fileName : animFiles) {
-            byte[] animData = readResource(fileName);
-            if (animData != null) {
-                RawYsmModel.RawAnimationFile raf = FolderAnimationParser.parseAnimations(parseJson(animData));
-                raf.fileHash = sha256Hex(animData);
-
-                String animKey = fileName.substring(0, fileName.length() - ".animation.json".length());
-                raf.animType = getAnimTypeFromKey(animKey);
-                model.mainEntity.animationFiles.put(animKey, raf);
-            }
+            String animKey = fileName.substring(0, fileName.length() - ".animation.json".length());
+            var file = parseAnimations(fileName, getAnimTypeFromKey(animKey));
+            if (file != null) model.mainEntity.animationFiles.put(animKey, file);
         }
 
         // 箭矢
-        if (arrowData != null) {
+        if (arrowModel != null) {
             RawYsmModel.RawSubEntity arrowSub = new RawYsmModel.RawSubEntity();
             arrowSub.matchIds = new String[]{"minecraft:arrow"};
-            arrowSub.model = parseGeometry(arrowData, 3);
+            arrowSub.model = arrowModel;
 
             byte[] arrowTexData = readResource("arrow.png");
             if (arrowTexData != null) {
@@ -827,13 +889,8 @@ public class YSMFolderDeserializer implements AutoCloseable {
                 arrowSub.textures.put(rt.name, rt);
             }
 
-            byte[] arrowAnimData = readResource("arrow.animation.json");
-            if (arrowAnimData != null) {
-                RawYsmModel.RawAnimationFile raf = FolderAnimationParser.parseAnimations(parseJson(arrowAnimData));
-                raf.fileHash = sha256Hex(arrowAnimData);
-                raf.animType = getAnimTypeFromKey("arrow");
-                arrowSub.animationFiles.put("sub_anim", raf);
-            }
+            var file = parseAnimations("arrow.animation.json", getAnimTypeFromKey("arrow"));
+            if (file != null) arrowSub.animationFiles.put("sub_anim", file);
 
             model.projectiles.add(arrowSub);
         }

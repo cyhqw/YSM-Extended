@@ -1,33 +1,30 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
-import com.elfmcys.yesstevemodel.client.ClientModelManager;
-import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import com.elfmcys.yesstevemodel.geckolib3.core.molang.util.StringPool;
-import com.elfmcys.yesstevemodel.resource.models.AuthorInfo;
-import com.elfmcys.yesstevemodel.resource.models.Metadata;
+import com.elfmcys.yesstevemodel.gpu.RoundedRect;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import com.elfmcys.yesstevemodel.resource.models.ModelPackData;
-import com.elfmcys.yesstevemodel.util.FileTypeUtil;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import org.apache.commons.lang3.StringUtils;
-import com.elfmcys.yesstevemodel.gpu.BlurStack;
-import com.elfmcys.yesstevemodel.gpu.GpuCapability;
-import com.elfmcys.yesstevemodel.pinyin.PinyinMatcher;
 
 import java.util.*;
 
 public class SearchSuggestions {
     private final Font font;
     private final EditBox searchBox;
-    private final Map<String, ModelPackData> packs;
+    private ModelSearchIndex index;
 
     private final List<Entry> entries = new ArrayList<>();
+    private final Set<String> entryTexts = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
     private String lastInput;
+    private boolean dirty;
     private int selected;
     private int scrollOffset;
     private int cachedWidth;
@@ -40,12 +37,17 @@ public class SearchSuggestions {
     private long lastFrameNanos;
 
     public SearchSuggestions(Font font, EditBox searchBox, Map<String, ModelPackData> packs, SearchSuggestions previous) {
+        this(font, searchBox, new ModelSearchIndex(Minecraft.getInstance().getLanguageManager().getSelected(), Map.of(), packs), previous);
+    }
+
+    SearchSuggestions(Font font, EditBox searchBox, ModelSearchIndex index, SearchSuggestions previous) {
         this.font = font;
         this.searchBox = searchBox;
-        this.packs = packs;
+        this.index = index;
         if (previous != null) {
             this.entries.addAll(previous.entries);
             this.lastInput = previous.lastInput;
+            this.dirty = previous.dirty || index != previous.index;
             this.selected = previous.selected;
             this.scrollOffset = previous.scrollOffset;
             this.suppressed = previous.suppressed;
@@ -62,20 +64,35 @@ public class SearchSuggestions {
         }
         lastInput = input;
         suppressed = false;
-        rebuild(input);
+        dirty = true;
+        resetPosition();
+    }
+
+    void updateCatalog(ModelSearchIndex index) {
+        this.index = index;
+        dirty = true;
+    }
+
+    void detachCatalog() {
+        index = null;
     }
 
     public void suppress() {
         suppressed = true;
     }
 
-    private void rebuild(String input) {
-        entries.clear();
-        cachedWidth = 0;
+    private void resetPosition() {
         selected = 0;
         scrollOffset = 0;
         scrollDisplay = 0.0f;
         selectionDisplay = 0.0f;
+    }
+
+    private void rebuild(String input) {
+        String previous = entries.isEmpty() ? null : entries.get(selected).insertion;
+        entries.clear();
+        entryTexts.clear();
+        cachedWidth = 0;
 
         String query = input.toLowerCase(Locale.ENGLISH);
         if (query.startsWith("@")) {
@@ -87,81 +104,50 @@ public class SearchSuggestions {
         }
 
         entries.sort(Comparator.<Entry>comparingInt(entry -> entry.matchIndex).thenComparing(entry -> entry.text, String.CASE_INSENSITIVE_ORDER));
+        // Resizing and returning from a child screen replace the catalog, even for identical results.
+        if (selected >= entries.size() || !entries.get(selected).insertion.equals(previous)) {
+            resetPosition();
+        } else {
+            int maxScroll = Math.max(0, entries.size() - maxVisible());
+            scrollOffset = Math.min(scrollOffset, maxScroll);
+            scrollDisplay = Math.min(scrollDisplay, maxScroll);
+        }
     }
 
     private void collectModels(String query) {
-        for (Map.Entry<String, ModelAssembly> entry : ClientModelManager.getCatalogDisplayModels().entrySet()) {
-            String fileName = FileTypeUtil.splitFileNameAndParentDir(entry.getKey()).left();
-            String display = fileName;
-            Metadata metadata = entry.getValue().getModelData().getExtraInfo();
-            if (metadata != null && StringUtils.isNotBlank(metadata.getName())) {
-                String localized = ModelMetadataPresenter.getLocalizedModelString(entry.getValue(), "metadata.name", metadata.getName());
-                if (StringUtils.isNotBlank(localized)) {
-                    display = localized;
-                }
+        for (var model : index.displayModels()) {
+            String display = model.display().value();
+            int match = model.display().indexOfLowerCase(query);
+            if (match >= 0) {
+                add(new Entry(display, display, "", match, query.length()));
+            } else if (model.fileName().indexOfLowerCase(query) >= 0) {
+                add(new Entry(display, display, "", 0, 0));
             }
-            int index = indexOf(display, query);
-            if (index < 0) {
-                index = indexOf(fileName, query);
-                if (index >= 0) {
-                    add(new Entry(display, display, StringPool.EMPTY, 0, 0));
-                }
-                continue;
-            }
-            add(new Entry(display, display, StringPool.EMPTY, index, query.length()));
         }
     }
 
     private void collectAuthors(String query) {
-        Map<String, Integer> authors = new LinkedHashMap<>();
-        for (Map.Entry<String, ModelAssembly> entry : ClientModelManager.getCatalogDisplayModels().entrySet()) {
-            Metadata metadata = entry.getValue().getModelData().getExtraInfo();
-            if (metadata == null) {
-                continue;
-            }
-            int authorIndex = 0;
-            for (AuthorInfo author : metadata.getAuthors()) {
-                String name = ModelMetadataPresenter.getLocalizedModelString(entry.getValue(), "metadata.authors.%d.name".formatted(authorIndex), author.getName());
-                authorIndex++;
-                if (StringUtils.isBlank(name)) {
-                    continue;
-                }
-                authors.merge(name, 1, Integer::sum);
-            }
-        }
-        for (Map.Entry<String, Integer> author : authors.entrySet()) {
-            int index = indexOf(author.getKey(), query);
-            if (index >= 0) {
-                add(new Entry("@" + author.getKey(), author.getKey(), author.getValue() + " model(s)", index, query.length()));
+        for (var author : index.authors()) {
+            int match = author.name().indexOfLowerCase(query);
+            if (match >= 0) {
+                String name = author.name().value();
+                add(new Entry("@" + name, name, author.count() + " model(s)", match, query.length()));
             }
         }
     }
 
     private void collectPacks(String query) {
-        for (Map.Entry<String, ModelPackData> entry : packs.entrySet()) {
-            ModelPackData pack = entry.getValue();
-            String name = ModelMetadataPresenter.getLocalizedString(pack, "name", pack.getName());
-            if (StringUtils.isBlank(name)) {
-                name = FileTypeUtil.getFinalPathSegment(entry.getKey());
-            }
-            int index = indexOf(name, query);
-            if (index >= 0) {
-                add(new Entry("#" + name, name, StringPool.EMPTY, index, query.length(), entry.getKey()));
+        for (var pack : index.folders().values()) {
+            int match = pack.display().indexOfLowerCase(query);
+            if (match >= 0) {
+                String name = pack.display().value();
+                add(new Entry("#" + name, name, "", match, query.length(), pack.path()));
             }
         }
     }
 
     private void add(Entry entry) {
-        for (Entry existing : entries) {
-            if (existing.text.equalsIgnoreCase(entry.text)) {
-                return;
-            }
-        }
-        entries.add(entry);
-    }
-
-    private static int indexOf(String value, String query) {
-        return PinyinMatcher.indexOf(value, query);
+        if (entryTexts.add(entry.text)) entries.add(entry);
     }
 
     private static int maxVisible() {
@@ -172,7 +158,12 @@ public class SearchSuggestions {
     }
 
     public boolean isVisible() {
-        return !suppressed && searchBox.isFocused() && !entries.isEmpty();
+        if (index == null || suppressed || !searchBox.isFocused()) return false;
+        if (dirty) {
+            dirty = false;
+            rebuild(searchBox.getValue());
+        }
+        return !entries.isEmpty();
     }
 
     public boolean isOccluding(double mouseX, double mouseY) {
@@ -185,23 +176,23 @@ public class SearchSuggestions {
         return mouseX >= left && mouseX <= left + getWidth() && mouseY >= top && mouseY <= top + height;
     }
 
-    public boolean keyPressed(int keyCode) {
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
         if (!isVisible()) {
             return false;
         }
-        if (keyCode == 264) {
+        if (keyCode == InputConstants.KEY_DOWN) {
             move(1);
             return true;
         }
-        if (keyCode == 265) {
+        if (keyCode == InputConstants.KEY_UP) {
             move(-1);
             return true;
         }
-        if (keyCode == 258 || keyCode == 257) {
+        if (keyCode == InputConstants.KEY_TAB || (keyCode == InputConstants.KEY_RETURN || keyCode == InputConstants.KEY_NUMPADENTER)) {
             pendingPackPath = applySelected();
             return true;
         }
-        if (keyCode == 256) {
+        if (keyCode == InputConstants.KEY_ESCAPE) {
             suppress();
             return true;
         }
@@ -263,7 +254,7 @@ public class SearchSuggestions {
         }
         Entry entry = entries.get(selected);
         if (entry.packPath != null) {
-            searchBox.setValue(StringPool.EMPTY);
+            searchBox.setValue("");
             searchBox.setFocused(false);
         } else {
             searchBox.setValue(entry.insertion);
@@ -288,13 +279,14 @@ public class SearchSuggestions {
             for (Entry entry : entries) {
                 int hintWidth = entry.hint.isEmpty() ? 0 : font.width(entry.hint) + 8;
                 cachedWidth = Math.max(cachedWidth, font.width(entry.text) + hintWidth + 14);
+                if (cachedWidth >= 220) break;
             }
-            cachedWidth = Math.min(cachedWidth, 220); // 最大宽度220。
+            cachedWidth = Math.min(cachedWidth, 220);
         }
         return cachedWidth;
     }
 
-    public void render(GuiGraphics guiGraphics) {
+    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         float dt = tickDelta();
         float target = isVisible() ? 1.0f : 0.0f;
         openDisplay += (target - openDisplay) * (1.0f - (float) Math.exp(-dt * 22.0f));
@@ -317,37 +309,38 @@ public class SearchSuggestions {
         int width = getWidth();
         int fullHeight = visibleCount * 12;
         int height = Math.max(1, Math.round(fullHeight * openDisplay));
+        boolean rounded = WhiteRoundedUi.active();
 
-        guiGraphics.pose().pushPose();
-        guiGraphics.pose().translate(0.0f, 0.0f, 500.0f);
-
-        boolean blurred = GeneralConfig.BLUR_GUI.get() && GpuCapability.isAvailable();
-        if (blurred) {
-            BlurStack.pushBlur(left, top, width, height, 3.0f, 16.0f, 0xFF4F4F4F);
-            BlurStack.flush(guiGraphics);
+        guiGraphics.flush();
+        if (rounded) {
+            WhiteRoundedUi.drawCard(guiGraphics, left, top, width, height, 6.0f, 2, -1, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE));
+        } else {
+            guiGraphics.fill(left, top, left + width, top + height, 0xE6100010);
         }
-
-        guiGraphics.fill(left, top, left + width, top + height, blurred ? 0x99000000 : 0xE6100010);
 
         guiGraphics.enableScissor(left, top, left + width, top + height);
         float selectionY = top + (selectionDisplay - scrollDisplay) * 12;
         if (selectionY + 12 > top && selectionY < top + height) {
-            guiGraphics.fill(left, Math.round(selectionY), left + width, Math.round(selectionY) + 12, 0xFF3C3C50);
+            if (rounded) {
+                RoundedRect.fill(guiGraphics, left + 2, Math.round(selectionY) + 1, width - 4, 10.0f, 4.0f, WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY_CONTAINER));
+            } else {
+                guiGraphics.fill(left, Math.round(selectionY), left + width, Math.round(selectionY) + 12, 0xFF3C3C50);
+            }
         }
 
-        for (int i = 0; i < entries.size(); i++) {
+        int textX = left + (rounded ? 6 : 4);
+        int firstRow = Math.max(0, (int) Math.floor(scrollDisplay));
+        int endRow = Math.min(entries.size(), (int) Math.ceil(scrollDisplay + height / 12.0));
+        for (int i = firstRow; i < endRow; i++) {
             float rowY = top + (i - scrollDisplay) * 12;
-            if (rowY + 12 < top || rowY > top + height) {
-                continue;
-            }
             Entry entry = entries.get(i);
             int textY = Math.round(rowY) + 2;
-            int textX = left + 4;
             boolean isSelected = i == selected;
             int hintWidth = StringUtils.isNotBlank(entry.hint) ? font.width(entry.hint) + 8 : 0;
-            renderHighlighted(guiGraphics, entry, textX, textY, isSelected, width - 8 - hintWidth);
+            renderHighlighted(guiGraphics, entry, textX, textY, isSelected, width - (rounded ? 10 : 8) - hintWidth);
             if (hintWidth > 0) {
-                guiGraphics.drawString(font, Component.literal(entry.hint).withStyle(ChatFormatting.ITALIC), left + width - hintWidth + 4, textY, 0xFF5F5F6F, false);
+                guiGraphics.drawString(font, Component.literal(entry.hint).withStyle(ChatFormatting.ITALIC), left + width - hintWidth + 4, textY,
+                        rounded ? WhiteRoundedUi.color(WhiteRoundedUi.INK_SECONDARY) : 0xFF5F5F6F, false);
             }
         }
         guiGraphics.disableScissor();
@@ -356,14 +349,18 @@ public class SearchSuggestions {
             int barHeight = Math.max(8, height * visibleCount / entries.size());
             int maxScroll = Math.max(1, entries.size() - visibleCount);
             int barY = top + Math.round((height - barHeight) * (scrollDisplay / maxScroll));
-            guiGraphics.fill(left + width - 2, barY, left + width - 1, barY + barHeight, 0xFF7F7F9F);
+            if (rounded) {
+                RoundedRect.pill(guiGraphics, left + width - 3, barY, 2.0f, barHeight, WhiteRoundedUi.color(WhiteRoundedUi.OUTLINE_STRONG));
+            } else {
+                guiGraphics.fill(left + width - 2, barY, left + width - 1, barY + barHeight, 0xFF7F7F9F);
+            }
         }
-
-        guiGraphics.pose().popPose();
     }
 
     private void renderHighlighted(GuiGraphics guiGraphics, Entry entry, int x, int y, boolean isSelected, int maxWidth) {
-        int baseColor = isSelected ? 0xFFFFFF55 : -1;
+        boolean rounded = WhiteRoundedUi.active();
+        int baseColor = rounded ? (isSelected ? WhiteRoundedUi.color(WhiteRoundedUi.ON_PRIMARY_CONTAINER) : WhiteRoundedUi.color(WhiteRoundedUi.INK)) : (isSelected ? 0xFFFFFF55 : -1);
+        int matchColor = rounded ? WhiteRoundedUi.color(WhiteRoundedUi.PRIMARY) : 0xFF55FF55;
         String text = entry.text;
         if (font.width(text) > maxWidth) {
             text = font.plainSubstrByWidth(text, maxWidth - font.width("...")) + "...";
@@ -378,7 +375,7 @@ public class SearchSuggestions {
         int cursor = x;
         guiGraphics.drawString(font, before, cursor, y, baseColor, false);
         cursor += font.width(before);
-        guiGraphics.drawString(font, match, cursor, y, 0xFF55FF55, false);
+        guiGraphics.drawString(font, match, cursor, y, matchColor, false);
         cursor += font.width(match);
         guiGraphics.drawString(font, after, cursor, y, baseColor, false);
     }
@@ -409,7 +406,7 @@ public class SearchSuggestions {
         private Entry(String insertion, String text, String hint, int matchIndex, int matchLength, String packPath) {
             this.insertion = insertion;
             this.text = text;
-            this.hint = hint == null ? StringPool.EMPTY : hint;
+            this.hint = hint == null ? "" : hint;
             this.matchIndex = matchIndex;
             this.matchLength = matchLength;
             this.packPath = packPath;

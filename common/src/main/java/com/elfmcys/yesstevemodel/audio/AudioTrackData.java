@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.audio;
 
 import org.jetbrains.annotations.Nullable;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 
 public class AudioTrackData {
@@ -39,10 +40,14 @@ public class AudioTrackData {
         this.data = ByteBuffer.wrap(data).asReadOnlyBuffer();
     }
 
-    /** Takes immutable ownership of model bytes; no packets or samples are read during model loading. */
+    /** Holds model bytes immutably. No packets or samples are read during model loading. */
     @Nullable
     public static AudioTrackData fromOwnedOgg(@Nullable byte[] data) {
         return data != null && OggAudioMetadata.hasCapture(data, 0) ? new AudioTrackData(data) : null;
+    }
+
+    public static boolean validateLegacySound(byte[] data) throws IOException {
+        return OggAudioMetadata.validateLegacySound(data);
     }
 
     private OggAudioMetadata metadata() {
@@ -71,6 +76,10 @@ public class AudioTrackData {
 
     public AudioCodec getCodec() {
         return metadata().codec();
+    }
+
+    public int encodedBytes() {
+        return data == null ? 0 : data.remaining();
     }
 
     @Nullable

@@ -4,8 +4,9 @@ public class TicksInterpolator implements IInterpolable {
 
     private final float tickDuration;
 
-    public TicksInterpolator(float f) {
-        this.tickDuration = f * 20.0f;
+    public TicksInterpolator(float seconds) {
+        float ticks = seconds * 20.0f;
+        this.tickDuration = Float.isFinite(ticks) && ticks > 0.0f ? ticks : 0.0f;
     }
 
     @Override

@@ -23,7 +23,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.time.StopWatch;
-import com.elfmcys.yesstevemodel.api.PlatformAPI;
 
 import java.util.Collection;
 import java.util.Objects;
@@ -119,28 +118,13 @@ public class ModelCommand {
     private static int reloadAllPack(CommandContext<CommandSourceStack> context) {
         context.getSource().sendSuccess(() -> Component.translatable("message.yes_steve_model.model.reload.start"), true);
         StopWatch watch = StopWatch.createStarted();
-        if (!ServerModelManager.loadModels(result -> {
+        if (!ServerModelManager.reloadModels(context.getSource().getServer(), false, result -> {
             if (result.getErrorMessage() != null) {
                 YSMMessageFormatter.sendServerMessage(context.getSource(), YSMMessageFormatter.withPrefix(result.getErrorMessage()), true);
             }
-            if (result.isSuccess()) {
-                YSMMessageFormatter.sendServerMessage(context.getSource(), Component.translatable("message.yes_steve_model.model.reload.complete", Double.valueOf(watch.getTime(TimeUnit.MICROSECONDS) / 1000.0d)), true);
-                watch.reset();
-                watch.start();
-            }
-        }, data -> {
             watch.stop();
-            if (!data.isEnabled()) {
-                YSMMessageFormatter.sendServerMessage(context.getSource(), YSMMessageFormatter.withPrefix(data.getDisplayComponent()), true);
-                return;
-            }
-            if (!data.getUuidComponentMap().isEmpty()) {
-                for (Component component : data.getUuidComponentMap().values()) {
-                    YSMMessageFormatter.sendServerMessage(context.getSource(), YSMMessageFormatter.withPrefix(component), true);
-                }
-                if (PlatformAPI.isServer()) {
-                    YSMMessageFormatter.sendServerMessage(context.getSource(), Component.translatable("message.yes_steve_model.model.sync.complete", Double.valueOf(watch.getTime(TimeUnit.MICROSECONDS) / 1000.0d)), true);
-                }
+            if (result.isSuccess()) {
+                YSMMessageFormatter.sendServerMessage(context.getSource(), Component.translatable("message.yes_steve_model.model.reload.complete", watch.getTime(TimeUnit.MICROSECONDS) / 1000.0d), true);
             }
         })) {
             context.getSource().sendFailure(Component.translatable("message.yes_steve_model.model.reload.in_progress"));

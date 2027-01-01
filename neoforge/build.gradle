@@ -3,40 +3,18 @@ architectury {
     platformSetupLoomIde()
     neoForge()
 }
-configurations {
-    common { canBeResolved = true; canBeConsumed = false }
-    compileClasspath.extendsFrom common
-    runtimeClasspath.extendsFrom common
-    developmentNeoForge.extendsFrom common
-    shadowBundle { canBeResolved = true; canBeConsumed = false }
-}
+apply from: rootProject.file('gradle/platform.gradle')
+
 dependencies {
-    shadowBundle "io.github.biezhi:TinyPinyin:$rootProject.tinypinyin_version"
-    shadowBundle "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
-    implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     neoForge "net.neoforged:neoforge:$rootProject.neoforge_version"
     // MUKSC's 1.21.1 port (1.1.8-hotfix-r7), not the original 1.20.1 Forge mod.
     // API only: users install TaCZ separately; it must never be bundled.
     modCompileOnly('maven.modrinth:OypNE65K:62q6mB5Q') { transitive false }
     modImplementation "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
     include "dev.architectury:architectury-neoforge:$rootProject.architectury_api_version"
-    implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
-    include "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
-    common(project(path: ':common', configuration: 'namedElements')) { transitive false }
-    shadowBundle(project(path: ':common', configuration: 'transformProductionNeoForge')) { transitive false }
-    testImplementation platform('org.junit:junit-bom:5.11.4')
-    testImplementation 'org.junit.jupiter:junit-jupiter'
-    testImplementation 'org.mockito:mockito-core:5.15.2'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 sourceSets.main.java.srcDir 'src/tacz/java'
-sourceSets.test.compileClasspath += sourceSets.main.compileClasspath
 tasks.withType(Test).configureEach {
-    useJUnitPlatform()
-    // Exercise the same UnionFileSystem used to discover resources inside production JARs.
-    jvmArgs '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED'
-    // Unit fixtures use vanilla registries; patched registries require a running NeoForge loader.
-    classpath = project(':common').sourceSets.main.compileClasspath + classpath + sourceSets.main.compileClasspath
     // TaCZ's API signatures also reference its nested Lua/model libraries, which a unit JVM does not discover.
     classpath += files(provider {
         def taczApi = sourceSets.main.compileClasspath.files.find { it.name.contains('OypNE65K') }
@@ -44,23 +22,9 @@ tasks.withType(Test).configureEach {
     })
 }
 processResources {
-    inputs.property 'version', project.version
     filesMatching('META-INF/neoforge.mods.toml') { expand version: project.version }
-    from(project(':common').sourceSets.main.resources)
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 }
-shadowJar {
-    relocate 'com.github.promeg', 'com.elfmcys.yesstevemodel.internal.tinypinyin'
-    relocate 'org.ahocorasick', 'com.elfmcys.yesstevemodel.internal.ahocorasick'
-    relocate 'com.twelvemonkeys', 'com.elfmcys.yesstevemodel.internal.twelvemonkeys'
-    mergeServiceFiles()
-    filesMatching('META-INF/services/**') { duplicatesStrategy = DuplicatesStrategy.INCLUDE }
-    configurations = [project.configurations.shadowBundle]
-    archiveClassifier = 'dev-shadow'
-    zip64 = true
-    exclude 'architectury.common.json', 'fabric.mod.json'
-}
-remapJar { input.set shadowJar.archiveFile }
+shadowJar { exclude 'fabric.mod.json' }
 
 // Local verification tooling is intentionally excluded from the public repository.
 def localVerificationScript = rootProject.file('scripts/verification.gradle')

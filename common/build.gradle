@@ -5,6 +5,8 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:$rootProject.fabric_loader_version"
     modCompileOnly "dev.architectury:architectury:$rootProject.architectury_api_version"
     modCompileOnly "maven.modrinth:forge-config-api-port:$rootProject.forge_config_api_port_version"
+    compileOnly 'com.electronwill.night-config:core:3.8.0'
+    compileOnly 'com.electronwill.night-config:toml:3.8.0'
     implementation "com.twelvemonkeys.imageio:imageio-webp:$rootProject.twelvemonkeys_version"
     implementation "com.github.ustc-zzzz:avif-imageio-native-reader:$rootProject.avif_imageio_version"
     // Optional plugin API only; Jade is never bundled or required at runtime.
@@ -40,3 +42,5 @@ tasks.register('legacyCompatibilityTest', Test) {
 sourceSets.main.resources.exclude 'natives/**'
 // The retired GPU skinning implementation is not used by the 1.21.1 renderer.
 sourceSets.main.resources.exclude 'assets/yes_steve_model/shaders/compute/java_skinning.csh'
+
+apply from: rootProject.file('gradle/builtin-resources.gradle')

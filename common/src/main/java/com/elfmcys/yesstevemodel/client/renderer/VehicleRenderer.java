@@ -21,7 +21,7 @@ public class VehicleRenderer extends GeoEntityRenderer<Entity, GeckoVehicleEntit
         if (Minecraft.getInstance().player == null || entity.isInvisibleTo(Minecraft.getInstance().player)) {
             return;
         }
-        VehicleCapability.get(entity).ifPresent(cap -> {
+        VehicleCapability.find(entity).ifPresent(cap -> {
             cap.tickModel();
             renderEntity(cap, entityYaw, partialTick, poseStack, bufferSource, packedLight);
         });
@@ -29,6 +29,6 @@ public class VehicleRenderer extends GeoEntityRenderer<Entity, GeckoVehicleEntit
 
     @NotNull
     public ResourceLocation getTextureLocation(Entity entity) {
-        return VehicleCapability.get(entity).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation());
+        return VehicleCapability.find(entity).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation());
     }
 }

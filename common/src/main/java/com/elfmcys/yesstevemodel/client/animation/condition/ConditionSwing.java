@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.util.EquipmentUtil;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
@@ -39,7 +41,14 @@ public class ConditionSwing {
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
+    private final boolean preferSpear;
+
     public ConditionSwing(InteractionHand hand) {
+        this(hand, false);
+    }
+
+    public ConditionSwing(InteractionHand hand, boolean preferSpear) {
+        this.preferSpear = preferSpear;
         if (hand == InteractionHand.MAIN_HAND) {
             this.idPre = "swing$";
             this.tagPre = "swing#";
@@ -74,7 +83,7 @@ public class ConditionSwing {
     }
 
     public String doTest(LivingEntity entity, InteractionHand hand) {
-        if (entity.getItemInHand(hand).isEmpty()) {
+        if (PreviewContext.itemInHand(entity, hand).isEmpty()) {
             return EMPTY;
         }
         String result = doIdTest(entity, hand);
@@ -92,7 +101,7 @@ public class ConditionSwing {
         if (this.idTest.isEmpty()) {
             return EMPTY;
         }
-        ResourceLocation key = BuiltInRegistries.ITEM.getKey(livingEntity.getItemInHand(interactionHand).getItem());
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(PreviewContext.itemInHand(livingEntity, interactionHand).getItem());
         if (key != null && this.idTest.contains(key)) {
             return this.idPre + key;
         }
@@ -103,7 +112,7 @@ public class ConditionSwing {
         if (this.tagTest.isEmpty()) {
             return EMPTY;
         }
-        ItemStack itemInHand = livingEntity.getItemInHand(interactionHand);
+        ItemStack itemInHand = PreviewContext.itemInHand(livingEntity, interactionHand);
         Stream<TagKey<Item>> stream = this.tagTest.stream();
         Objects.requireNonNull(itemInHand);
         return stream.filter(tag -> ModelItemTags.matches(itemInHand, tag)).findFirst().map(tagKey -> this.tagPre + tagKey.location()).orElse(EMPTY);
@@ -115,9 +124,15 @@ public class ConditionSwing {
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
         if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
+            if (this.preferSpear && innerName.endsWith(":lance")) {
+                String spearName = innerName.substring(0, innerName.length() - ":lance".length()) + ":spear";
+                if (this.innerTest.contains(spearName)) {
+                    return spearName;
+                }
+            }
             return innerName;
         }
-        UseAnim anim = entity.getItemInHand(hand).getUseAnimation();
+        UseAnim anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();
         if (this.extraTes.contains(anim)) {
             return this.extraPre + anim.name().toLowerCase(Locale.US);
         }

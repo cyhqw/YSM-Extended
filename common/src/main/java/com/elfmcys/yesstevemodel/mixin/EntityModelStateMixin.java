@@ -17,6 +17,11 @@ public abstract class EntityModelStateMixin implements EntityModelStateAccess {
     @Unique private EntityModelState ysm$modelState;
 
     @Override
+    public EntityModelState ysm$findModelState() {
+        return ysm$modelState;
+    }
+
+    @Override
     public EntityModelState ysm$getModelState() {
         if (ysm$modelState == null) ysm$modelState = new EntityModelState();
         return ysm$modelState;

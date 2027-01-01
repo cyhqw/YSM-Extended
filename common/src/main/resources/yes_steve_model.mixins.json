@@ -10,7 +10,9 @@
   "client": [
     "client.MaidRendererDispatcherMixin",
     "client.AbstractArrowEntityMixin", "client.ArrowEntityAccessor", "client.BufferSourceMixin", "client.EntityRenderDispatcherMixin",
-    "client.FishingHookAccessor", "client.InventoryScreenMixin", "client.LivingEntityAccessor",
+    "client.FishingHookAccessor", "client.InventoryScreenMixin",
+    "client.FirstPersonGameRendererMixin", "client.FirstPersonItemInHandRendererMixin", "client.NativeImageAccessor",
+    "client.WheelCameraMixin", "client.WheelFovAccessor", "client.WheelKeyboardMixin", "client.WheelMouseMixin",
     "client.LivingRendererMixin", "client.LivingEntityStatusMixin", "client.PauseScreenMixin", "client.RenderSystemAccessor", "client.ScreenAccessor",
     "client.ThrowableItemProjectileAccessor", "client.WorldRendererMixin"
   ],

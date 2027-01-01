@@ -13,6 +13,7 @@ import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.api.entity.EntityDataBridge;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.Animation;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.storage.IForeignVariableStorage;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.value.IValue;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.AnimationProcessor;
@@ -90,6 +91,11 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
 
     @Nullable
     public abstract Animation getAnimation(String str);
+
+    /** Resolve the tracks once when starting a clip, including its incoming and outgoing transitions. */
+    public List<BoneAnimation> getAnimationBones(Animation animation) {
+        return animation.boneAnimations;
+    }
 
     public abstract void registerAnimationControllers();
 
@@ -219,6 +225,12 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
 
     @Nullable
     public AnimationEvent<?> processAnimationImpl(float partialTick, boolean z) {
+        return processAnimationImpl(partialTick, z, null);
+    }
+
+    @Nullable
+    public AnimationEvent<?> processAnimationImpl(float partialTick, boolean z,
+                                                  @Nullable Consumer<EntityModelData> overrides) {
         if (this.currentModel == null) {
             return null;
         }
@@ -267,7 +279,8 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         modelData.netHeadYaw = -Mth.clamp(Mth.wrapDegrees(netHeadYaw), -85.0f, 85.0f);
         modelData.lerpBodyRot = lerpBodyRot;
         modelData.lerpedAge = tickCount + partialTick;
-        AnimationEvent<AnimatableEntity<TEntity>> event = new AnimationEvent<>(this, limbSwing, limbSwingAmount, tickCount, partialTick, frameTime, limbSwingAmount <= (-getScale()) || limbSwingAmount <= getScale(), z, modelData);
+        if (overrides != null) overrides.accept(modelData);
+        AnimationEvent<AnimatableEntity<TEntity>> event = new AnimationEvent<>(this, limbSwing, limbSwingAmount, tickCount, partialTick, frameTime, Math.abs(limbSwingAmount) > getScale(), z, modelData);
         AnimationContext<?> context = new AnimationContext<>(entity, this, event, modelData);
         context.setLogger(getLogger());
         setCustomAnimations(context, event);
@@ -276,7 +289,7 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
 
     public void setCustomAnimations(AnimationContext<?> ctx, @NotNull AnimationEvent<AnimatableEntity<TEntity>> event) {
         float currentTick = event.currentTick;
-        boolean z = !shouldSkipAnimation(event);
+        boolean poseOnlyPass = !shouldSkipAnimation(event);
         if (currentTick > this.lastTick) {
             this.hasUpdatedThisTick = false;
             this.isTickTriggered = false;
@@ -303,24 +316,25 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
             // or the remote-player limiter. hasUpdatedThisTick still prevents duplicate events.
             this.isTickTriggered |= requiresFullRateAnimation() || this.rateLimiter.request(this.seekTime / 20.0f);
             boolean independentPose = canSamplePoseIndependently();
-            boolean z2 = (this.isTickTriggered && !this.hasUpdatedThisTick) || this.wasAnimationActiveLastTick || z
+            boolean updateDue = this.isTickTriggered && !this.hasUpdatedThisTick;
+            boolean evaluatePose = updateDue || this.wasAnimationActiveLastTick || poseOnlyPass
                     || (independentPose && shouldSampleIndependentPose(this.seekTime));
-            boolean z3 = (!z || (this.seekTime == 0.0f && !this.hasUpdatedThisTick)) && this.isTickTriggered && !this.hasUpdatedThisTick;
+            boolean advanceControllers = updateDue && (!poseOnlyPass || this.seekTime == 0.0f);
             resetHeadTracking(this.wasEvaluatedLastFrame);
-            if (z2) {
-                if (z3) {
+            if (evaluatePose) {
+                if (advanceControllers) {
                     this.hasUpdatedThisTick = true;
                     this.positionTracker.updateState(event.getTickCount(), this.seekTime, event.getFrameTime());
                 }
                 getPhysicsManager().update(this.seekTime);
-                setupAnim(this.seekTime, z3);
-                getEvaluationContext().tickAnimation(event, ctx, z3, shouldRenderOverlay(), independentPose);
-                afterSetupAnim(this.seekTime, z3);
-                this.wasAnimationActiveLastTick = z;
+                setupAnim(this.seekTime, advanceControllers);
+                getEvaluationContext().tickAnimation(event, ctx, advanceControllers, shouldRenderOverlay(), independentPose);
+                afterSetupAnim(this.seekTime, advanceControllers);
+                this.wasAnimationActiveLastTick = poseOnlyPass;
                 onPoseSampled(this.seekTime);
             }
-            applyHeadTracking(event, z2);
-            this.wasEvaluatedLastFrame = z2;
+            applyHeadTracking(event, evaluatePose);
+            this.wasEvaluatedLastFrame = evaluatePose;
         }
     }
 
@@ -364,7 +378,6 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         if (this.currentModel != null) {
             GeoModel model = this.currentModel.getGeoModel();
             Object2ReferenceMap<String, List<IValue>> object2ReferenceMap = this.animationMap;
-            reset();
             initAnimationControllers(model, object2ReferenceMap);
         }
     }

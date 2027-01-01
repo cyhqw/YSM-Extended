@@ -18,8 +18,10 @@ public final class KeyMappingFactoryImpl {
         return new KeyMapping(name, KeyConflictContext.IN_GAME, KeyModifier.NONE, type, keyCode, category);
     }
 
-    @SuppressWarnings({"removal"})
     public static boolean isActiveAndMatches(KeyMapping keyMapping, int keyCode, int scanCode) {
-        return keyMapping.matches(keyCode, scanCode) && keyMapping.getKeyModifier().equals(KeyModifier.getActiveModifier());
+        if (!keyMapping.matches(keyCode, scanCode)) return false;
+        var activeModifiers = KeyModifier.getActiveModifiers();
+        KeyModifier required = keyMapping.getKeyModifier();
+        return required == KeyModifier.NONE ? activeModifiers.isEmpty() : activeModifiers.contains(required);
     }
 }

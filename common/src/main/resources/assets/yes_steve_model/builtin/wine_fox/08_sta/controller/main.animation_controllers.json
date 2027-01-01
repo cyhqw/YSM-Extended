@@ -69,7 +69,7 @@
 						{"呆": "v.roaming.face==3"}
 					],
 					"transitions": [
-						{"missing_state": "v.roaming.yushe"}
+						{"预设": "v.roaming.yushe"}
 					]
 				},
 				"预设": {

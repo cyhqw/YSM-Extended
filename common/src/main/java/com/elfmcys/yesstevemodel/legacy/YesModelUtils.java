@@ -12,7 +12,6 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -117,8 +116,8 @@ public final class YesModelUtils {
         byte[] fileData = new byte[size];
         tmp.read(fileData);
 
-        ByteArrayOutputStream decryptData = AESUtil.decrypt(key, iv, fileData);
-        byte[] rawData = DeflateUtil.decompressBytes(decryptData.toByteArray());
+        byte[] decryptData = AESUtil.decrypt(key, iv, fileData);
+        byte[] rawData = DeflateUtil.decompressBytes(decryptData);
 
         return Pair.of(name, rawData);
     }
@@ -139,10 +138,10 @@ public final class YesModelUtils {
         byte[] keyFromMd5 = getKeyFromMd5(fileData);
         SecretKey secretSecretKey = AESUtil.getKey(keyFromMd5);
         IvParameterSpec iv = new IvParameterSpec(ivBytes);
-        byte[] decryptSecretKey = AESUtil.decrypt(secretSecretKey, iv, cipherSecretKey).toByteArray();
+        byte[] decryptSecretKey = AESUtil.decrypt(secretSecretKey, iv, cipherSecretKey);
         SecretKey key = AESUtil.getKey(decryptSecretKey);
-        ByteArrayOutputStream decryptData = AESUtil.decrypt(key, iv, fileData);
-        byte[] rawData = DeflateUtil.decompressBytes(decryptData.toByteArray());
+        byte[] decryptData = AESUtil.decrypt(key, iv, fileData);
+        byte[] rawData = DeflateUtil.decompressBytes(decryptData);
 
         return Pair.of(fileName, rawData);
     }

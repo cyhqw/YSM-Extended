@@ -20,7 +20,7 @@ public class ProjectileRenderer extends AbstractProjectileRenderer<Projectile, G
         if (Minecraft.getInstance().player == null || projectile.isInvisibleTo(Minecraft.getInstance().player)) {
             return;
         }
-        ProjectileCapability.get(projectile).ifPresent(cap -> {
+        ProjectileCapability.find(projectile).ifPresent(cap -> {
             cap.tickModel();
             render(cap, entityYaw, partialTick, poseStack, bufferSource, packedLight);
         });
@@ -28,6 +28,6 @@ public class ProjectileRenderer extends AbstractProjectileRenderer<Projectile, G
 
     @NotNull
     public ResourceLocation getTextureLocation(Projectile projectile) {
-        return ProjectileCapability.get(projectile).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation());
+        return ProjectileCapability.find(projectile).map((cap) -> cap.getTextureLocation()).orElse(MissingTextureAtlasSprite.getLocation());
     }
 }

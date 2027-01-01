@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.core.molang.builtin;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.geckolib3.core.controller.AnimationControllerContext;
 import com.elfmcys.yesstevemodel.audio.PlaybackFlags;
@@ -62,10 +64,10 @@ public class QueryBinding extends ContextBinding {
         var("delta_time", ctx -> ctx.geoInstance().getPositionTracker().getTimeDelta() / 20.0f);
 
         entityVar("yaw_speed", QueryBinding::getYawSpeed);
-        entityVar("cardinal_facing_2d", ctx -> ctx.entity().getDirection().get3DDataValue());
+        entityVar("cardinal_facing_2d", ctx -> PreviewContext.direction(ctx.entity()).get3DDataValue());
         entityVar("distance_from_camera", ctx -> ctx.mc().gameRenderer.getMainCamera().getPosition().distanceTo(ctx.entity().position()));
-        entityVar("eye_target_x_rotation", ctx -> ctx.entity().getViewXRot(ctx.animationEvent().getPartialTick()));
-        entityVar("eye_target_y_rotation", ctx -> ctx.entity().getViewYRot(ctx.animationEvent().getPartialTick()));
+        entityVar("eye_target_x_rotation", ctx -> PreviewContext.viewPitch(ctx.entity(), ctx.animationEvent().getPartialTick()));
+        entityVar("eye_target_y_rotation", ctx -> PreviewContext.headYaw(ctx.entity(), ctx.animationEvent().getPartialTick()));
         entityVar("ground_speed", ctx -> getGroundSpeed(ctx.entity()));
         entityVar("modified_distance_moved", ctx -> ctx.entity().walkDist);
         entityVar("vertical_speed", QueryBinding::getVerticalSpeed);
@@ -77,19 +79,19 @@ public class QueryBinding extends ContextBinding {
         entityVar("is_on_fire", ctx -> ctx.entity().isOnFire());
         entityVar("is_on_ground", ctx -> ctx.entity().onGround());
         entityVar("is_riding", ctx -> ctx.entity().isPassenger());
-        entityVar("is_sneaking", ctx -> ctx.entity().onGround() && ctx.entity().getPose() == Pose.CROUCHING);
+        entityVar("is_sneaking", ctx -> ctx.entity().onGround() && PreviewContext.pose(ctx.entity()) == Pose.CROUCHING);
         entityVar("is_spectator", ctx -> ctx.entity().isSpectator());
         entityVar("is_sprinting", ctx -> ctx.entity().isSprinting());
         entityVar("is_swimming", ctx -> ctx.entity().isSwimming());
 
-        livingEntityVar("body_x_rotation", ctx -> Mth.lerp(ctx.animationEvent().getFrameTime(), ctx.entity().xRotO, ctx.entity().getXRot()));
-        livingEntityVar("body_y_rotation", ctx -> Mth.wrapDegrees(Mth.lerp(ctx.animationEvent().getPartialTick(), ctx.entity().yBodyRotO, ctx.entity().yBodyRot)));
+        livingEntityVar("body_x_rotation", ctx -> PreviewContext.pitch(ctx.entity(), ctx.animationEvent().getFrameTime()));
+        livingEntityVar("body_y_rotation", ctx -> Mth.wrapDegrees(PreviewContext.bodyYaw(ctx.entity(), ctx.animationEvent().getPartialTick())));
         livingEntityVar("health", QueryBinding::getHealth);
         livingEntityVar("max_health", QueryBinding::getMaxHealth);
         livingEntityVar("hurt_time", ctx -> ctx.entity().hurtTime);
         livingEntityVar("is_eating", ctx -> ctx.entity().getUseItem().getUseAnimation() == UseAnim.EAT);
         livingEntityVar("is_playing_dead", ctx -> ctx.entity().isDeadOrDying());
-        livingEntityVar("is_sleeping", ctx -> ctx.entity().isSleeping());
+        livingEntityVar("is_sleeping", ctx -> PreviewContext.isSleeping(ctx.entity()));
         livingEntityVar("is_using_item", ctx -> ctx.entity().isUsingItem());
         livingEntityVar("item_in_use_duration", ctx -> ctx.entity().getTicksUsingItem() / 20.0d);
         livingEntityVar("item_max_use_duration", ctx -> getItemMaxUseDuration(ctx.entity()) / 20.0d);
@@ -177,7 +179,7 @@ public class QueryBinding extends ContextBinding {
         if (context.entity() instanceof LocalPlayer) {
             return PlayerEntityFrameState.getHeadYawDelta();
         }
-        return 20.0f * (context.entity().getYRot() - context.entity().yRotO);
+        return 20.0f * PreviewContext.yawDelta(context.entity());
     }
 
     private static float getGroundSpeed(Entity entity) {
@@ -196,7 +198,7 @@ public class QueryBinding extends ContextBinding {
         float fLerp = (float) (Mth.lerp(gameTime, player.xCloakO, player.xCloak) - Mth.lerp(gameTime, player.xo, player.getX()));
         float fLerp2 = (float) (Mth.lerp(gameTime, player.yCloakO, player.yCloak) - Mth.lerp(gameTime, player.yo, player.getY()));
         float fLerp3 = (float) (Mth.lerp(gameTime, player.zCloakO, player.zCloak) - Mth.lerp(gameTime, player.zo, player.getZ()));
-        float f = player.yBodyRotO + (player.yBodyRot - player.yBodyRotO);
+        float f = PreviewContext.bodyYaw(player, 1.0f);
         float fSin = Mth.sin(f * 0.017453292f);
         float f2 = -Mth.cos(f * 0.017453292f);
         float fClamp = Mth.clamp(fLerp2 * 10.0f, -6.0f, 32.0f);
@@ -205,7 +207,7 @@ public class QueryBinding extends ContextBinding {
             fClamp2 = 0.0f;
         }
         float fSin2 = fClamp + (Mth.sin(Mth.lerp(gameTime, player.walkDistO, player.walkDist) * 6.0f) * 32.0f * Mth.lerp(gameTime, player.oBob, player.bob));
-        if (player.isCrouching()) {
+        if (PreviewContext.pose(player) == Pose.CROUCHING) {
             fSin2 += 25.0f;
         }
         return Mth.clamp(((6.0f + (fClamp2 / 2.0f)) + fSin2) / 108.0f, 0.0f, 1.0f);

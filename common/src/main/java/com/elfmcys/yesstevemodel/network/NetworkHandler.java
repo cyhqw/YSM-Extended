@@ -25,7 +25,7 @@ public final class NetworkHandler {
 
     private static final Set<UUID> clientsSupportingModelSyncFragments = ConcurrentHashMap.newKeySet();
 
-    public static final String VERSION = "2.6.0";
+    public static final String VERSION = "2.7.0";
 
     public static final ResourceLocation CHANNEL_ID = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, VERSION.replace('.', '_'));
 

@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewOptions;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.event.predicate.AnimationEvent;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.Color;
@@ -42,17 +44,22 @@ public abstract class GeoEntityRenderer<TEntity extends Entity, T extends Animat
         Minecraft minecraft = Minecraft.getInstance();
         if (event != null && minecraft.player != null) {
             Entity entity = t.getEntity();
-            boolean z = !entity.isInvisibleTo(minecraft.player);
-            boolean zShouldEntityAppearGlowing = minecraft.shouldEntityAppearGlowing(entity);
-            RenderType renderType = getRenderType(t.getTextureLocation(), z, zShouldEntityAppearGlowing, t.getCurrentModel().getGeoModel().isTranslucentTexture(0));
-            if (renderType != null && (z || zShouldEntityAppearGlowing)) {
+            PreviewOptions preview = PreviewContext.options(entity);
+            boolean visible = preview != null || !entity.isInvisibleTo(minecraft.player);
+            boolean glowing = preview == null && minecraft.shouldEntityAppearGlowing(entity);
+            int textureIndex = t.getTextureIndex();
+            boolean translucent = t.getCurrentModel().getGeoModel().isTranslucentTexture(textureIndex);
+            RenderType renderType = getRenderType(t.getTextureLocation(), visible, glowing, translucent);
+            int passTexture = translucent && t.isModelReady() ? textureIndex : -1;
+            if (renderType != null && (visible || glowing)) {
                 Color color = getRenderColor(t, f2, poseStack, multiBufferSource, null, i);
                 AnimatedGeoModel model = t.getCurrentModel();
                 this.worldMatrix = new Matrix4f(poseStack.last().pose());
                 setCurrentModelRenderCycle(EModelRenderCycle.INITIAL);
                 poseStack.pushPose();
-                poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - f));
-                renderWithBoneAndRenderType(model, t, f2, renderType, poseStack, multiBufferSource, 0, null, i, packOverlayCoords(entity, 0.0f), color.getRed() / 255.0f, color.getGreen() / 255.0f, color.getBlue() / 255.0f, color.getAlpha() / 255.0f);
+                float yaw = preview != null && preview.overridesPose() ? preview.bodyYaw() : f;
+                poseStack.mulPose(Axis.YP.rotationDegrees(180.0f - yaw));
+                renderWithBoneAndRenderType(model, t, f2, renderType, poseStack, multiBufferSource, passTexture, null, i, packOverlayCoords(entity, 0.0f), color.getRed() / 255.0f, color.getGreen() / 255.0f, color.getBlue() / 255.0f, color.getAlpha() / 255.0f);
                 poseStack.popPose();
             }
         }

@@ -42,6 +42,18 @@ public class AnimationControllerContext implements IControllerVariableStorage {
         return this.audioPlayerManager;
     }
 
+    public void stopSounds() {
+        if (this.audioPlayerManager != null) this.audioPlayerManager.stopAll();
+    }
+
+    public void reset() {
+        stopSounds();
+        this.animTime = 0.0f;
+        this.propertyMap = null;
+        this.capturedArgs = null;
+        this.captureCount = 0;
+    }
+
     @Override
     public Object getControllerVariable(int address) {
         if (this.propertyMap != null) {

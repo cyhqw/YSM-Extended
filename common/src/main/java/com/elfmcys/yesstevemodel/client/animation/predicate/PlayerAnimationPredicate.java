@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.predicate;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.client.animation.IAnimationPredicate;
 import com.elfmcys.yesstevemodel.compat.carryon.CarryOnDataHelper;
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
@@ -17,10 +19,10 @@ public class PlayerAnimationPredicate implements IAnimationPredicate<CustomPlaye
         if (player == null || (event.getAnimatable() instanceof IPreviewAnimatable)) {
             return PlayState.STOP;
         }
-        if (player.getPose() == Pose.SWIMMING) {
+        if (PreviewContext.pose(player) == Pose.SWIMMING) {
             return PlayState.STOP;
         }
-        if (player.getPose() == Pose.FALL_FLYING && player.isFallFlying()) {
+        if (PreviewContext.pose(player) == Pose.FALL_FLYING && player.isFallFlying()) {
             return PlayState.STOP;
         }
         switch (CarryOnDataHelper.getCarryType(player)) {

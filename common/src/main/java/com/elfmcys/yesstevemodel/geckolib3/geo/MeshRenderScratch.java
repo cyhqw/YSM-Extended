@@ -1,8 +1,8 @@
 package com.elfmcys.yesstevemodel.geckolib3.geo;
 
-import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
 
@@ -13,6 +13,8 @@ import java.util.List;
 /** Bounded, nestable scratch leases. No entity/model references survive a draw. */
 final class MeshRenderScratch implements AutoCloseable {
     static final long MAX_BYTES = 32L * 1024 * 1024;
+    private static final int RETAINED_COMPONENTS = 8192;
+    private static final float[] EMPTY = new float[0];
     private static final List<MeshRenderScratch> POOL = new ArrayList<>();
     private static long retainedBytes;
 
@@ -21,44 +23,41 @@ final class MeshRenderScratch implements AutoCloseable {
     final Matrix4f projectedBone = new Matrix4f();
     final Matrix3f localNormal = new Matrix3f();
     final Matrix3f globalNormal = new Matrix3f();
-    final Vector4f p1 = new Vector4f(), p2 = new Vector4f(), p3 = new Vector4f();
-    final Vector4f position = new Vector4f();
+    private final Vector4f position = new Vector4f();
+    private float[] transformed = EMPTY, projected = EMPTY;
     final Vector3f normal = new Vector3f();
-    final Matrix4f[] matrices;
-    final boolean[] calculated, visible, childrenVisible;
-    private final float[] vertices;
-    private final int[] lights;
+    final Matrix4f[] matrices, resolved;
+    final int[] ancestors;
+    final boolean[] visible, childrenVisible;
     private final long bytes;
     private final boolean pooled;
     private boolean inUse;
-    private int vertexCount;
 
-    private MeshRenderScratch(int bones, int vertices, boolean pooled) {
+    private MeshRenderScratch(int bones, boolean pooled) {
         this.pooled = pooled;
-        this.bytes = bytesFor(bones, vertices);
+        this.bytes = bytesFor(bones);
         matrices = new Matrix4f[bones];
+        ancestors = new int[bones];
         for (int i = 0; i < bones; i++) matrices[i] = new Matrix4f();
-        calculated = new boolean[bones];
+        resolved = new Matrix4f[bones];
         visible = new boolean[bones];
         childrenVisible = new boolean[bones];
-        this.vertices = new float[vertices * 8];
-        lights = new int[vertices];
     }
 
     // Includes conservative object/array overhead as well as every retained primitive element.
-    static long bytesFor(int bones, int vertices) {
-        return 1024L + Math.max(0, bones) * 160L + Math.max(0, vertices) * 36L;
+    private static long bytesFor(int bones) {
+        return 1024L + bones * 172L + 2L * RETAINED_COMPONENTS * Float.BYTES;
     }
 
-    static synchronized MeshRenderScratch acquire(int bones, int vertices) {
-        if (bones < 0 || vertices < 0 || bytesFor(bones, vertices) > MAX_BYTES) return null;
+    static synchronized MeshRenderScratch acquire(int bones) {
+        long needed = bytesFor(bones);
+        if (needed > MAX_BYTES) return new MeshRenderScratch(bones, false);
         MeshRenderScratch best = null;
         for (MeshRenderScratch candidate : POOL) {
-            if (!candidate.inUse && candidate.matrices.length >= bones && candidate.lights.length >= vertices
+            if (!candidate.inUse && candidate.matrices.length >= bones
                     && (best == null || candidate.bytes < best.bytes)) best = candidate;
         }
         if (best == null) {
-            long needed = bytesFor(bones, vertices);
             for (int i = POOL.size() - 1; retainedBytes + needed > MAX_BYTES && i >= 0; i--) {
                 MeshRenderScratch candidate = POOL.get(i);
                 if (!candidate.inUse) {
@@ -66,52 +65,48 @@ final class MeshRenderScratch implements AutoCloseable {
                     POOL.remove(i);
                 }
             }
-            if (retainedBytes + needed > MAX_BYTES) return null;
-            best = new MeshRenderScratch(bones, vertices, true);
+            if (retainedBytes + needed > MAX_BYTES) return new MeshRenderScratch(bones, false);
+            best = new MeshRenderScratch(bones, true);
             POOL.add(best);
             retainedBytes += best.bytes;
         }
         best.inUse = true;
-        best.reset();
+        Arrays.fill(best.resolved, 0, bones, null);
         return best;
     }
 
-    /** Oversized/nested draws retain the original transient Java fallback, without caching it. */
-    static MeshRenderScratch transientMatrices(int bones) {
-        return new MeshRenderScratch(bones, 0, false);
+    float[] transform(float[] points, Matrix4fc pose) {
+        if (transformed.length < points.length) transformed = new float[points.length];
+        transformInto(points, pose, transformed);
+        return transformed;
     }
 
-    private void reset() {
-        Arrays.fill(calculated, false);
-        identity.identity();
-        vertexCount = 0;
-    }
-
-    void vertex(float x, float y, float z, float u, float v, int light, float nx, float ny, float nz) {
-        int offset = vertexCount * 8;
-        vertices[offset] = x;
-        vertices[offset + 1] = y;
-        vertices[offset + 2] = z;
-        vertices[offset + 3] = u;
-        vertices[offset + 4] = v;
-        vertices[offset + 5] = nx;
-        vertices[offset + 6] = ny;
-        vertices[offset + 7] = nz;
-        lights[vertexCount++] = light;
-    }
-
-    void emit(VertexConsumer consumer, int overlay, float r, float g, float b, float a) {
-        for (int i = 0, offset = 0; i < vertexCount; i++, offset += 8) {
-            consumer.addVertex(vertices[offset], vertices[offset + 1], vertices[offset + 2])
-                    .setColor(r, g, b, a).setUv(vertices[offset + 3], vertices[offset + 4])
-                    .setOverlay(overlay).setLight(lights[i])
-                    .setNormal(vertices[offset + 5], vertices[offset + 6], vertices[offset + 7]);
+    void transformInto(float[] points, Matrix4fc pose, float[] target) {
+        for (int i = 0; i < points.length; i += 3) {
+            position.set(points[i], points[i + 1], points[i + 2], 1f).mul(pose);
+            target[i] = position.x;
+            target[i + 1] = position.y;
+            target[i + 2] = position.z;
         }
+    }
+
+    // Culling uses homogeneous x, y, w. Keep the same stride as the original xyz triples.
+    float[] project(float[] points, Matrix4fc projection) {
+        if (projected.length < points.length) projected = new float[points.length];
+        for (int i = 0; i < points.length; i += 3) {
+            position.set(points[i], points[i + 1], points[i + 2], 1f).mul(projection);
+            projected[i] = position.x;
+            projected[i + 1] = position.y;
+            projected[i + 2] = position.w;
+        }
+        return projected;
     }
 
     @Override
     public void close() {
         if (!pooled) return;
+        if (transformed.length > RETAINED_COMPONENTS) transformed = EMPTY;
+        if (projected.length > RETAINED_COMPONENTS) projected = EMPTY;
         synchronized (MeshRenderScratch.class) {
             inUse = false;
         }

@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ysm;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
 import com.elfmcys.yesstevemodel.geckolib3.util.MolangUtils;
@@ -21,7 +23,7 @@ public class EquippedEnchantmentLevel extends LivingEntityFunction {
         if (slotType == null) {
             return null;
         }
-        ItemStack stack = context.entity().entity().getItemBySlot(slotType);
+        ItemStack stack = PreviewContext.itemBySlot(context.entity().entity(), slotType);
         if (stack.isEmpty()) {
             return 0;
         }

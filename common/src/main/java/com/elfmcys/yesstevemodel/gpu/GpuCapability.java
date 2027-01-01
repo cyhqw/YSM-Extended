@@ -55,7 +55,7 @@ public final class GpuCapability {
         System.out.println("OpenGL vendor: " + glVendor);
         System.out.println("OpenGL glsl version: " + glslVersion);
 
-        // GUI blur/pie shaders use GLSL 150 and a VAO; model rendering is always Java.
+        // GLSL 150, VAOs and uniform buffers are shared by the GUI and model rendering paths.
         if (!caps.OpenGL32) {
             reason = "OpenGL 3.2 not supported (got " + glVersion + ")";
             return;

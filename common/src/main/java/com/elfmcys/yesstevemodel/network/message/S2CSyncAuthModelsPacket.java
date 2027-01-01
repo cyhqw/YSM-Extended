@@ -1,8 +1,8 @@
 package com.elfmcys.yesstevemodel.network.message;
 
 import com.elfmcys.yesstevemodel.capability.AuthModelsCapability;
+import com.elfmcys.yesstevemodel.client.gui.PlayerModelScreen;
 import com.google.common.collect.Sets;
-import dev.architectury.injectables.annotations.PlatformOnly;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.client.Minecraft;
@@ -17,7 +17,7 @@ public class S2CSyncAuthModelsPacket {
     private final Set<String> authModels;
 
     public S2CSyncAuthModelsPacket(Set<String> authModels) {
-        this.authModels = authModels;
+        this.authModels = Set.copyOf(authModels);
     }
 
     public static void encode(S2CSyncAuthModelsPacket message, FriendlyByteBuf buf) {
@@ -45,11 +45,20 @@ public class S2CSyncAuthModelsPacket {
 
     @Environment(EnvType.CLIENT)
     public static void handleCapability(S2CSyncAuthModelsPacket message) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.player != null) {
-            AuthModelsCapability.get(minecraft.player).ifPresent(cap -> {
-                cap.setAuthModels(message.authModels);
-            });
+        ClientHandler.handle(message);
+    }
+
+    @Environment(EnvType.CLIENT)
+    private static final class ClientHandler {
+        private static void handle(S2CSyncAuthModelsPacket message) {
+            Minecraft minecraft = Minecraft.getInstance();
+            if (minecraft.player != null) {
+                AuthModelsCapability.get(minecraft.player).ifPresent(cap -> {
+                    if (cap.getAuthModels().equals(message.authModels)) return;
+                    cap.setAuthModels(message.authModels);
+                    if (minecraft.screen instanceof PlayerModelScreen gallery) gallery.onAuthorizationChanged();
+                });
+            }
         }
     }
 }

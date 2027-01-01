@@ -36,10 +36,10 @@ public class CustomPlayerParrotLayer extends GeoLayerRenderer<CustomPlayerEntity
         if (model == null) {
             return;
         }
-        if (!model.leftShoulderBones().isEmpty()) {
+        if (!model.leftShoulderBones().isEmpty() && !RenderUtils.isLocatorHidden(model.leftShoulderBones())) {
             renderParrot(poseStack, bufferSource, model, packedLightIn, player, limbSwing, limbSwingAmount, netHeadYaw, headPitch, true);
         }
-        if (!model.rightShoulderBones().isEmpty()) {
+        if (!model.rightShoulderBones().isEmpty() && !RenderUtils.isLocatorHidden(model.rightShoulderBones())) {
             renderParrot(poseStack, bufferSource, model, packedLightIn, player, limbSwing, limbSwingAmount, netHeadYaw, headPitch, false);
         }
     }

@@ -25,7 +25,8 @@ public class AnimatedGeoModel {
 
     private static final int VIEW_LOCATOR_ID = StringPool.computeIfAbsent("ViewLocator");
 
-    private final Int2ReferenceMap<IBone> boneIdsMap;
+    private final IBone[] orderedBones;
+    private Int2ReferenceMap<IBone> boneIdsMap;
 
     private final float[] matrixData;
 
@@ -95,12 +96,13 @@ public class AnimatedGeoModel {
         List<GeoBone> bones = data.topLevelBones();
         this.matrixData = new float[MATRIX_STRIDE * bones.size()];
         this.absPivotData = new float[ABS_PIVOT_DATA_STRIDE * bones.size()];
-        Int2ReferenceOpenHashMap<IBone> boneIdsMap = new Int2ReferenceOpenHashMap<>(bones.size());
+        this.orderedBones = new IBone[data.boneIndex.size()];
         for (int i = 0; i < bones.size(); i++) {
             GeoBone renderConfig = bones.get(i);
-            boneIdsMap.put(renderConfig.getBoneId(), new AnimatedGeoBone(renderConfig, this.matrixData, i * 12, this.absPivotData, i * 4));
+            int slot = data.boneIndex.slot(renderConfig.getBoneId());
+            this.orderedBones[slot] = new AnimatedGeoBone(renderConfig, this.matrixData, i * MATRIX_STRIDE,
+                    this.absPivotData, i * ABS_PIVOT_DATA_STRIDE);
         }
-        this.boneIdsMap = Int2ReferenceMaps.unmodifiable(boneIdsMap);
         this.headBones = lookupBones(data.headIds);
         this.leftHandBones = lookupBones(data.leftHandIds);
         this.rightHandBones = lookupBones(data.rightHandIds);
@@ -114,8 +116,8 @@ public class AnimatedGeoModel {
         this.bladeBones = lookupBones(data.bladeIds);
         this.sheathBones = lookupBones(data.sheathIds);
         this.backpackBones = lookupBones(data.backpackIds);
-        this.allHeadBone = boneIdsMap.get(ALL_HEAD_ID);
-        this.viewLocatorBone = boneIdsMap.get(VIEW_LOCATOR_ID);
+        this.allHeadBone = boneById(ALL_HEAD_ID);
+        this.viewLocatorBone = boneById(VIEW_LOCATOR_ID);
         data.extraLeftHandGroups.forEach(intList -> this.leftHandGroupChains.add(lookupBones(intList)));
         data.extraRightHandGroups.forEach(intList2 -> this.rightHandGroupChains.add(lookupBones(intList2)));
         data.passengerGroups.forEach(intList3 -> this.passengerGroupChains.add(lookupBones(intList3)));
@@ -123,8 +125,9 @@ public class AnimatedGeoModel {
 
     @NotNull
     private List<IBone> lookupBones(@NotNull IntList intList) {
+        if (intList.isEmpty()) return List.of();
         ReferenceArrayList<IBone> referenceArrayList = new ReferenceArrayList<>(intList.size());
-        intList.forEach(i -> referenceArrayList.add(this.boneIdsMap.get(i)));
+        intList.forEach(i -> referenceArrayList.add(boneById(i)));
         return ReferenceLists.unmodifiable(referenceArrayList);
     }
 
@@ -136,7 +139,25 @@ public class AnimatedGeoModel {
         return this.absPivotData;
     }
 
-    public Int2ReferenceMap<IBone> bones() {
+    public IBone boneAt(int slot) {
+        return orderedBones[slot];
+    }
+
+    public @Nullable IBone boneById(int id) {
+        int slot = geoModel.boneIndex.slot(id);
+        return slot < 0 ? null : orderedBones[slot];
+    }
+
+    /** Materialize the legacy map only for integrations requesting its iteration API. */
+    public synchronized Int2ReferenceMap<IBone> bones() {
+        if (boneIdsMap == null) {
+            var map = new Int2ReferenceOpenHashMap<IBone>(geoModel.bones.size());
+            for (GeoBone definition : geoModel.bones) {
+                int id = definition.getBoneId();
+                map.put(id, boneById(id));
+            }
+            boneIdsMap = Int2ReferenceMaps.unmodifiable(map);
+        }
         return this.boneIdsMap;
     }
 

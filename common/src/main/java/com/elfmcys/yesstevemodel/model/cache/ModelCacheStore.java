@@ -1,5 +1,6 @@
 package com.elfmcys.yesstevemodel.model.cache;
 
+import com.elfmcys.yesstevemodel.model.ModelLoadCheckpoint;
 import com.elfmcys.yesstevemodel.security.YsmCrypt;
 
 import java.io.IOException;
@@ -17,6 +18,11 @@ public final class ModelCacheStore {
     private static final long MAGIC = 0x4d59534d43414348L;
     private static final int VERSION = 2;
     private static final int HEADER = 8 + 4 + 4 + 8 + 8 + 32;
+    // Input and output have separate budgets so readers can always make progress while decoding.
+    private static final DecompressionBudget INPUTS = new DecompressionBudget(() -> {
+        long total = DecompressionBudget.shared().limits().totalBytes();
+        return new DecompressionBudget.Limits(total, total);
+    });
     private final Path root;
     // A worker can publish its index later, or keep a lazy reference until world exit.
     private final Set<Path> sessionReferences = new HashSet<>();
@@ -56,22 +62,30 @@ public final class ModelCacheStore {
     public YsmCrypt.CachePayload read(Reference source) throws Exception {
         Reference resolved = resolve(source);
         if (!resolved.legacy()) {
-            try { return decode(readBounded(resolved.file()), objectName(resolved)); }
+            try (var input = readInput(resolved.file())) {
+                return decode(input.data(), objectName(resolved), true);
+            } catch (java.util.concurrent.CancellationException cancelled) { throw cancelled; }
             catch (Exception error) {
                 // A broken optional migration must not strand a still valid legacy source.
                 if (!source.legacy()) throw error;
             }
         }
         Path migration = migrationFile(source);
-        byte[] bytes = readBounded(source.file());
-        UUID hash = source.legacyHash();
-        if (hash != null && !YsmCrypt.verifyServerCache(bytes, hash.getMostSignificantBits(), hash.getLeastSignificantBits())) {
-            throw new IOException("Legacy model cache checksum mismatch");
+        YsmCrypt.CachePayload payload;
+        try (var input = readInput(source.file())) {
+            byte[] bytes = input.data();
+            UUID hash = source.legacyHash();
+            if (hash != null && !YsmCrypt.verifyServerCache(bytes, hash.getMostSignificantBits(), hash.getLeastSignificantBits())) {
+                throw new IOException("Legacy model cache checksum mismatch");
+            }
+            payload = YsmCrypt.readInPlace(bytes, source.key());
         }
-        YsmCrypt.CachePayload payload = YsmCrypt.readInPlace(bytes, source.key());
         try {
             Reference migrated = write(payload);
             writeAtomic(migration, objectName(migrated).getBytes(StandardCharsets.US_ASCII));
+        } catch (java.util.concurrent.CancellationException cancelled) {
+            payload.close();
+            throw cancelled;
         } catch (IOException | RuntimeException error) {
             // Migration is optional; the successfully read legacy model remains usable.
         }
@@ -82,27 +96,37 @@ public final class ModelCacheStore {
     public YsmCrypt.CachePayload readIfBudgetAvailable(Reference source) throws IOException {
         Reference resolved = resolve(source);
         if (resolved.legacy()) return null;
-        return decode(readBounded(resolved.file()), objectName(resolved), false);
+        try (var input = readInput(resolved.file(), false)) {
+            return input == null ? null : decode(input.data(), objectName(resolved), false);
+        }
     }
 
     public Reference write(YsmCrypt.CachePayload payload) throws IOException {
-        String name = contentId(payload);
+        byte[] bytes = payload.data();
+        return write(bytes, 0, bytes.length, payload.formatVersion(), false);
+    }
+
+    public Reference write(byte[] data, int offset, int rawLength, int format, boolean replaceDamaged) throws IOException {
+        Objects.checkFromIndexSize(offset, rawLength, data.length);
+        DecompressionBudget.shared().checkModelSize(rawLength);
+        String name = contentId(data, offset, rawLength, format);
         Reference target = object(name);
-        if (Files.isRegularFile(target.file())) {
+        if (!replaceDamaged && Files.isRegularFile(target.file())) {
             try {
                 Header existing = verifyHeader(target);
-                if (existing.version() == VERSION && existing.format() == payload.formatVersion()
-                        && existing.rawLength() == payload.data().length) return target;
-            } catch (Exception ignored) { }
+                if (existing.version() == VERSION && existing.format() == format
+                        && existing.rawLength() == rawLength) return target;
+            } catch (IOException ignored) { }
         }
-        byte[] compressed = StandardZstdCodec.compress(payload.data());
+        ByteBuffer compressed = StandardZstdCodec.compressFrame(data, offset, rawLength);
         ByteBuffer output = ByteBuffer.allocate(HEADER).order(ByteOrder.BIG_ENDIAN);
-        output.putLong(MAGIC).putInt(VERSION).putInt(payload.formatVersion());
-        output.putLong(payload.data().length).putLong(compressed.length);
+        output.putLong(MAGIC).putInt(VERSION).putInt(format);
+        output.putLong(rawLength).putLong(compressed.remaining());
         MessageDigest checksum = sha256();
         checksum.update(output.array(), 0, HEADER - 32);
-        output.put(checksum.digest(compressed));
-        writeAtomic(target.file(), output.array(), compressed);
+        checksum.update(compressed.duplicate());
+        output.put(checksum.digest());
+        writeAtomic(target.file(), output.flip(), compressed);
         return target;
     }
 
@@ -212,10 +236,6 @@ public final class ModelCacheStore {
         if (!MessageDigest.isEqual(expected, actual)) throw new IOException("Internal cache checksum mismatch");
     }
 
-    private static YsmCrypt.CachePayload decode(byte[] bytes, String expectedContentId) throws IOException {
-        return decode(bytes, expectedContentId, true);
-    }
-
     private static YsmCrypt.CachePayload decode(byte[] bytes, String expectedContentId, boolean waitForBudget) throws IOException {
         Header header = validate(bytes);
         ModelPayload decoded = waitForBudget
@@ -223,31 +243,52 @@ public final class ModelCacheStore {
                 : StandardZstdCodec.decompressIfBudgetAvailable(bytes, HEADER, header.compressedLength(), header.rawLength());
         if (decoded == null) return null;
         YsmCrypt.CachePayload payload = new YsmCrypt.CachePayload(decoded, header.format());
-        if (!contentId(payload).equals(expectedContentId)) {
+        if (!contentId(decoded.data(), 0, decoded.data().length, header.format()).equals(expectedContentId)) {
             payload.close();
             throw new IOException("Internal cache content identity mismatch");
         }
         return payload;
     }
 
-    private static String contentId(YsmCrypt.CachePayload payload) {
+    private static String contentId(byte[] data, int offset, int length, int format) {
         MessageDigest digest = sha256();
-        digest.update(ByteBuffer.allocate(4).putInt(payload.formatVersion()).array());
-        return HexFormat.of().formatHex(digest.digest(payload.data()));
+        digest.update(ByteBuffer.allocate(4).putInt(format).array());
+        digest.update(data, offset, length);
+        return HexFormat.of().formatHex(digest.digest());
     }
 
     public static byte[] readBounded(Path file) throws IOException {
+        try (var input = readInput(file)) {
+            return input.data();
+        }
+    }
+
+    public static ModelPayload readInput(Path file) throws IOException {
+        return readInput(file, true);
+    }
+
+    private static ModelPayload readInput(Path file, boolean wait) throws IOException {
         long size = boundedSize(file);
-        try (var input = Files.newInputStream(file)) {
+        // A frame including padding may be slightly larger than the output limit. Admit it alone.
+        long cost = Math.min(size, INPUTS.limits().totalBytes());
+        var reservation = wait ? INPUTS.reserve(cost) : INPUTS.tryReserve(cost);
+        if (reservation == null) return null;
+        try {
             byte[] bytes = new byte[(int) size];
-            int offset = 0;
-            while (offset < bytes.length) {
-                int read = input.read(bytes, offset, bytes.length - offset);
-                if (read < 0) throw new IOException("Model cache changed while reading");
-                offset += read;
+            try (var input = Files.newInputStream(file)) {
+                int offset = 0;
+                while (offset < bytes.length) {
+                    ModelLoadCheckpoint.check();
+                    int read = input.read(bytes, offset, Math.min(1024 * 1024, bytes.length - offset));
+                    if (read < 0) throw new IOException("Model cache changed while reading");
+                    offset += read;
+                }
+                if (input.read() != -1) throw new IOException("Model cache changed while reading");
             }
-            if (input.read() != -1) throw new IOException("Model cache changed while reading");
-            return bytes;
+            return new ModelPayload(bytes, reservation);
+        } catch (Throwable error) {
+            reservation.close();
+            throw error;
         }
     }
 
@@ -271,11 +312,19 @@ public final class ModelCacheStore {
     }
 
     public static void writeAtomic(Path target, byte[]... sections) throws IOException {
+        ByteBuffer[] buffers = new ByteBuffer[sections.length];
+        for (int i = 0; i < sections.length; i++) buffers[i] = ByteBuffer.wrap(sections[i]);
+        writeAtomic(target, buffers);
+    }
+
+    private static void writeAtomic(Path target, ByteBuffer... sections) throws IOException {
         Files.createDirectories(target.toAbsolutePath().getParent());
         Path temporary = Files.createTempFile(target.toAbsolutePath().getParent(), ".ysm-cache-", ".part");
         try {
             try (var output = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
-                for (byte[] section : sections) output.write(section);
+                for (ByteBuffer section : sections) {
+                    output.write(section.array(), section.arrayOffset() + section.position(), section.remaining());
+                }
             }
             try { Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
             catch (AtomicMoveNotSupportedException error) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }

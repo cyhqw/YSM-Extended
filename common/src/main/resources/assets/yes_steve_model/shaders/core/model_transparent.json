@@ -1,5 +1,5 @@
 {
-  "vertex": "minecraft:rendertype_entity_translucent",
+  "vertex": "yes_steve_model:model_alpha",
   "fragment": "yes_steve_model:model_alpha",
   "samplers": [
     {

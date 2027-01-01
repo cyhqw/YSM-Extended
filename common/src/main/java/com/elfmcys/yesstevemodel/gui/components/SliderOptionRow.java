@@ -1,13 +1,12 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
-
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import java.text.DecimalFormat;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
 
 public class SliderOptionRow extends OptionRow<Double> {
     private final double min;
@@ -15,6 +14,7 @@ public class SliderOptionRow extends OptionRow<Double> {
     private final double step;
     private final String suffix;
     private final DecimalFormat format;
+    private final String minLabel, maxLabel;
     private boolean dragging;
 
     public SliderOptionRow(int x, int y, int width, int height, Option<Double> option, double min, double max, double step, String suffix) {
@@ -24,33 +24,54 @@ public class SliderOptionRow extends OptionRow<Double> {
         this.step = Math.max(step, 0.0d);
         this.suffix = suffix == null ? "" : suffix;
         this.format = this.step >= 1.0d ? new DecimalFormat("0") : new DecimalFormat("0.0");
+        this.minLabel = format.format(this.min) + this.suffix;
+        this.maxLabel = format.format(this.max) + this.suffix;
     }
 
     @Override
     protected int controlWidth() {
-        return Mth.clamp(width / 2, 100, 260);
+        if (theme.isDefaultConfig()) return Math.clamp(width * 2 / 5, 78, 165);
+        return Math.clamp(width / 2, 100, 260);
+    }
+
+    private int trackEnd() {
+        Font font = Minecraft.getInstance().font;
+        int labelWidth = Math.max(24, Math.max(font.width(minLabel), font.width(maxLabel)));
+        return controlX() + controlWidth() - Math.min(labelWidth, controlWidth() / 2) - 8;
     }
 
     @Override
     protected void renderControl(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int cx = controlX();
-        int cy = controlY();
-        int cw = controlWidth();
-        int ch = controlHeight();
-        boolean hover = isMouseOverControl(mouseX, mouseY) || dragging;
-
-        g.fill(cx, cy, cx + cw, cy + ch, blendBg(hover, 0x41000000));
-        g.renderOutline(cx, cy, cw, ch, 0x90FFFFFF);
-
+        int left = controlX() + 2, right = trackEnd(), middle = getY() + height / 2;
         double value = option.get() == null ? min : option.get();
         double range = max - min;
-        double t = range <= 0.0d ? 0.0d : Mth.clamp((value - min) / range, 0.0d, 1.0d);
-        int fillW = (int) (t * (cw - 2));
-        g.fill(cx + 1, cy + 1, cx + 1 + fillW, cy + ch - 1, 0x50FFFFFF);
+        double t = range <= 0.0d ? 0.0d : Math.clamp((value - min) / range, 0.0d, 1.0d);
+        int thumb = left + (int)Math.round(t * (right - left));
+        boolean highlight = dragging || isFocused() || isMouseOverControl(mouseX, mouseY);
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawSlider(g, left, right, middle, t, highlight, active, alpha);
+        } else if (theme.isDefaultConfig()) {
+            g.fill(left, middle - 1, right + 1, middle + 1, theme.softEdge());
+            g.fill(left, middle - 1, thumb, middle + 1, theme.accent());
+            g.fill(thumb - 2, middle - 4, thumb + 2, middle + 4, dragging || isHovered() ? theme.primary() : theme.ink());
+        } else {
+            g.fill(left, middle - 1, right + 1, middle + 1, theme.edge());
+            g.fill(left, middle - 1, thumb, middle + 1, theme.muted());
+            g.fill(thumb - 2, middle - 4, thumb + 2, middle + 4, highlight ? theme.accent() : theme.primary());
+        }
 
-        String text = format.format(value) + suffix;
-        int tw = Minecraft.getInstance().font.width(text);
-        g.drawString(Minecraft.getInstance().font, Component.literal(text), cx + (cw - tw) / 2, cy + (ch - 8) / 2, 0xFFFFFFFF, true);
+        String display = format.format(value) + suffix;
+        Font font = Minecraft.getInstance().font;
+        int displayColor = theme.isRounded()
+                ? WhiteRoundedUi.color(highlight ? WhiteRoundedUi.PRIMARY : WhiteRoundedUi.INK_SECONDARY)
+                : (highlight ? theme.ink() : theme.muted());
+        if (theme.isDefaultConfig()) displayColor = dragging || isHovered() ? theme.accent() : theme.ink();
+        g.drawString(font, display, controlX() + controlWidth() - font.width(display), middle - 4, displayColor, theme.isDefaultConfig());
+    }
+
+    @Override
+    protected boolean isMouseOverControl(double mouseX, double mouseY) {
+        return mouseX <= trackEnd() + 2 && super.isMouseOverControl(mouseX, mouseY);
     }
 
     @Override
@@ -72,11 +93,10 @@ public class SliderOptionRow extends OptionRow<Double> {
     }
 
     private void updateFromMouse(double mouseX) {
-        int cx = controlX();
-        int cw = controlWidth();
-        double t = Mth.clamp((mouseX - cx - 1) / (cw - 2), 0.0d, 1.0d);
+        int left = controlX() + 2;
+        double t = Math.clamp((mouseX - left) / (trackEnd() - left), 0.0d, 1.0d);
         double raw = min + t * (max - min);
         if (step > 0.0d) raw = step * Math.round(raw / step);
-        option.setPending(Mth.clamp(raw, min, max));
+        option.setPending(Math.clamp(raw, min, max));
     }
 }

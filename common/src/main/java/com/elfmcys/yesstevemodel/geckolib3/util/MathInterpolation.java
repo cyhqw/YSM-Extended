@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.geckolib3.util;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.util.MathUtil;
 import net.minecraft.util.Mth;
@@ -16,7 +18,7 @@ public class MathInterpolation {
         if (Math.sqrt((d * d) + (d2 * d2)) < 1.0E-4d) {
             return 0.0d;
         }
-        return Mth.cos(MathUtil.degreesToRadians(Mth.wrapDegrees(MathUtil.radiansToDegrees((float) Mth.atan2(d2, d)) - (90.0f - Mth.wrapDegrees(-entity.getViewYRot(frameTime))))));
+        return Mth.cos(MathUtil.degreesToRadians(Mth.wrapDegrees(MathUtil.radiansToDegrees((float) Mth.atan2(d2, d)) - (90.0f - Mth.wrapDegrees(-PreviewContext.headYaw(entity, frameTime))))));
     }
 
     public static double getPitchInterpolation(IContext<Entity> context) {
@@ -28,6 +30,6 @@ public class MathInterpolation {
         if (Math.sqrt((d * d) + (d2 * d2)) < 1.0E-4d) {
             return 0.0d;
         }
-        return Mth.sin(MathUtil.degreesToRadians(Mth.wrapDegrees(MathUtil.radiansToDegrees((float) Mth.atan2(d2, d)) - (90.0f - Mth.wrapDegrees(-entityMo327xaffeef43.getViewYRot(frameTime))))));
+        return Mth.sin(MathUtil.degreesToRadians(Mth.wrapDegrees(MathUtil.radiansToDegrees((float) Mth.atan2(d2, d)) - (90.0f - Mth.wrapDegrees(-PreviewContext.headYaw(entityMo327xaffeef43, frameTime))))));
     }
 }

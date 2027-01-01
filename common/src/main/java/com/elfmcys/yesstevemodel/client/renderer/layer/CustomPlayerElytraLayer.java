@@ -48,9 +48,8 @@ public class CustomPlayerElytraLayer extends GeoLayerRenderer<CustomPlayerEntity
             }
             poseStack.pushPose();
             renderElytra(poseStack, animatedGeoModel);
-            poseStack.translate(0.0d, 1.5d, 0.0d);
+            // The locator supplies the wing roots in model space.
             poseStack.mulPose(Axis.ZP.rotationDegrees(180.0f));
-            poseStack.scale(2.0f, 2.0f, 2.0f);
             this.elytraModel.setupAnim(entity, limbSwing, limbSwingAmount, ageInTicks, netHeadYaw, headPitch);
             this.elytraModel.renderToBuffer(poseStack, ItemRenderer.getArmorFoilBuffer(bufferSource, RenderType.armorCutoutNoCull(cloakTextureLocation), stack.hasFoil()), packedLightIn, OverlayTexture.NO_OVERLAY);
             poseStack.popPose();

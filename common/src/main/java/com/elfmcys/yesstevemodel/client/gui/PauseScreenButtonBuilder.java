@@ -1,9 +1,12 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
-import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
+import com.elfmcys.yesstevemodel.client.gui.button.IconButton;
+import com.elfmcys.yesstevemodel.client.wheel.RouletteSessionController;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
@@ -22,31 +25,26 @@ public class PauseScreenButtonBuilder {
     public static List<Button> createButtons(PauseScreen pauseScreen) {
         if (isAndroid()) {
             Minecraft minecraft = Minecraft.getInstance();
-            Button buttonBuild = Button.builder(Component.translatable("gui.yes_steve_model.skin"), button -> {
-                if (GeneralConfig.DISCLAIMER_SHOW.get()) {
-                    minecraft.setScreen(new DisclaimerScreen());
-                } else {
-                    minecraft.setScreen(new PlayerModelScreen());
-                }
-            }).bounds((pauseScreen.width / 2) - 69, pauseScreen.height - 35, 138, 30).build();
-            buttonBuild.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.player_model.desc")));
-            Button buttonBuild2 = Button.builder(Component.literal("🔧"), button2 -> {
-                minecraft.setScreen(new ExtraPlayerRenderScreen());
-            }).bounds((pauseScreen.width / 2) - 120, pauseScreen.height - 35, 50, 30).build();
-            buttonBuild2.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.open_extra_player_render.desc")));
-            Button buttonBuild3 = Button.builder(Component.literal("😄"), button3 -> {
-                if (minecraft.player != null) {
-                    PlayerCapability.get(minecraft.player).ifPresent(cap -> {
-                        String str = cap.getModelId();
-                        ModelAssembly modelAssembly = cap.getModelAssembly();
-                        if (modelAssembly != null && !modelAssembly.getModelData().getModelProperties().getExtraAnimation().isEmpty()) {
-                            minecraft.setScreen(new AnimationRouletteScreen(str, modelAssembly, cap));
+            Button skinButton = WhiteRoundedUi.createActionButton(pauseScreen.width / 2 - 69, pauseScreen.height - 35, 138, 30,
+                    Component.translatable("gui.yes_steve_model.skin"), () -> {
+                        if (GeneralConfig.DISCLAIMER_SHOW.get()) {
+                            minecraft.setScreen(new DisclaimerScreen());
+                        } else {
+                            minecraft.setScreen(new PlayerModelScreen());
+                        }
+                    }, true);
+            skinButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.player_model.desc")));
+            Button extraRenderButton = new IconButton(pauseScreen.width / 2 - 120, pauseScreen.height - 35, 50, 30,
+                    UiIcon.SETTINGS, button -> minecraft.setScreen(new ExtraPlayerRenderScreen()));
+            extraRenderButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.open_extra_player_render.desc")));
+            Button rouletteButton = new IconButton(pauseScreen.width / 2 + 69, pauseScreen.height - 35, 50, 30,
+                    UiIcon.SMILE, button -> {
+                        if (minecraft.player != null) {
+                            PlayerCapability.get(minecraft.player).ifPresent(cap -> RouletteSessionController.browse(cap, ""));
                         }
                     });
-                }
-            }).bounds((pauseScreen.width / 2) + 69, pauseScreen.height - 35, 50, 30).build();
-            buttonBuild3.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.animation_roulette.desc")));
-            return List.of(buttonBuild, buttonBuild2, buttonBuild3);
+            rouletteButton.setTooltip(Tooltip.create(Component.translatable("key.yes_steve_model.animation_roulette.desc")));
+            return List.of(skinButton, extraRenderButton, rouletteButton);
         }
         return null;
     }

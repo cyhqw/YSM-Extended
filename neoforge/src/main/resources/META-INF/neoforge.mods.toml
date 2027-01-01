@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[4,5)"
-license = "MIT (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md"
+license = "Apache-2.0 (project code); bundled components and models: see META-INF/THIRD_PARTY_NOTICES.md"
 issueTrackerURL = "https://github.com/cyhqw/YSM-Extended/issues"
 
 [[mods]]
@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "YSM-Extended"
 displayURL = "https://github.com/cyhqw/YSM-Extended"
 logoFile = "icon.png"
-authors = "cyhqw (YSM-Extended maintainer), OpenYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
+authors = "YSM Development Team, ModernYSM Contributors, cyhqw (YSM-Extended maintainer), OpenYSM contributors, Tianjin Accessible Care Innovation Development Co., Ltd."
 description = "Minecraft 1.21.1 model rendering with optional server handshake and model synchronization, and local fallback."
 
 [features.yes_steve_model]

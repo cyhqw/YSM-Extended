@@ -13,6 +13,7 @@ import net.minecraft.server.packs.resources.ResourceManager;
 import org.jetbrains.annotations.NotNull;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -37,23 +38,53 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
         this.preparation = TexturePredecoder.state(this, source);
     }
 
-    public record AlphaData(int width, int height, byte[] alpha) {}
+    /** Compressed bytes kept for reloads plus a possible RGBA upload. */
+    public long estimatedRetainedBytes() {
+        return source.data.length + Math.clamp(source.estimatedBytes(), 0L, Integer.MAX_VALUE);
+    }
 
+    /** Classified data stores pixel flags first, followed by one flag per 8x8 tile. */
+    public record AlphaData(int width, int height, byte[] alpha, boolean classified, int uniformFlags,
+                            long decodeNanos, long acquireNanos, long extractionNanos) {
+        public AlphaData(int width, int height, byte[] alpha) {
+            this(width, height, alpha, false, 0, 0, 0, 0);
+        }
+    }
+
+    /** Reads alpha from the upload pixels and retains those same pixels when the preparation budget permits. */
     public AlphaData analyzeAlpha() throws IOException {
         return analyzeAlpha(true);
     }
 
-    /** Analyze the upload pixels once, retaining them only within the preparation budget. */
+    /** Analysis-only skins release their reservation so the next decode can enter the bounded queue. */
     public AlphaData analyzeAlpha(boolean retainPixels) throws IOException {
+        return readAlpha(retainPixels, false);
+    }
+
+    /** Extracts pixel and tile visibility flags together from the existing upload image. */
+    public AlphaData analyzeAlphaClassified(boolean retainPixels) throws IOException {
+        return readAlpha(retainPixels, true);
+    }
+
+    private AlphaData readAlpha(boolean retainPixels, boolean classify) throws IOException {
+        long started = System.nanoTime();
         TexturePredecoder.Image decoded = preparation.takeOrRead();
+        long acquired = System.nanoTime();
         try {
             NativeImage image = decoded.image;
             int width = image.getWidth(), height = image.getHeight();
-            byte[] alpha = new byte[Math.multiplyExact(width, height)];
-            int[] pixels = image.getPixelsRGBA();
-            for (int i = 0; i < alpha.length; i++) alpha[i] = (byte) (pixels[i] >>> 24);
+            ByteBuffer pixels = TextureSource.pixelBytes(image);
+            AlphaData alpha;
+            if (classify) alpha = TextureAlpha.classify(pixels, width, height);
+            else {
+                byte[] values = new byte[Math.multiplyExact(width, height)];
+                for (int i = 0; i < values.length; i++) values[i] = pixels.get(i * 4 + 3);
+                alpha = new AlphaData(width, height, values);
+            }
+            AlphaData result = new AlphaData(width, height, alpha.alpha(), alpha.classified(), alpha.uniformFlags(),
+                    decoded.decodeNanos, acquired - started, System.nanoTime() - acquired);
             if (retainPixels && preparation.retain(decoded)) decoded = null;
-            return new AlphaData(width, height, alpha);
+            return result;
         } finally {
             if (decoded != null) decoded.close();
         }
@@ -62,6 +93,11 @@ public class OuterFileTexture extends AbstractTexture implements ITextureMap {
     /** May run during background model preparation. Never allocates a GL texture ID. */
     public void prepareAsync() {
         this.preparation.prepare();
+    }
+
+    /** Promote an existing preload, or queue the pixels for a pending render-thread upload. */
+    public void prepareForUpload(int priority) {
+        this.preparation.prepare(priority);
     }
 
     public boolean isPreparationPending() {

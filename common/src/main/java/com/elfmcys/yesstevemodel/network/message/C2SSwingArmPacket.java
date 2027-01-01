@@ -1,14 +1,8 @@
 package com.elfmcys.yesstevemodel.network.message;
 
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.network.protocol.game.ClientboundAnimatePacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.effect.MobEffectUtil;
-import net.minecraft.world.effect.MobEffects;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.item.ItemStack;
-import com.elfmcys.yesstevemodel.api.item.ToolActionBridge;
 import com.elfmcys.yesstevemodel.api.network.PacketContext;
 
 public class C2SSwingArmPacket {
@@ -35,25 +29,6 @@ public class C2SSwingArmPacket {
     }
 
     public static void processSwingArm(C2SSwingArmPacket message, ServerPlayer sender) {
-        InteractionHand interactionHand = message.hand;
-        ItemStack itemInHand = sender.getItemInHand(interactionHand);
-        if (itemInHand.isEmpty() || !ToolActionBridge.onEntitySwing(itemInHand, sender)) {
-            if (!sender.swinging || sender.swingTime >= getSwingDuration(sender) / 2 || sender.swingTime < 0) {
-                sender.swingTime = -1;
-                sender.swinging = true;
-                sender.swingingArm = interactionHand;
-                sender.serverLevel().getChunkSource().broadcast(sender,
-                        new ClientboundAnimatePacket(sender, interactionHand == InteractionHand.MAIN_HAND ? 0 : 3));
-            }
-        }
-    }
-    private static int getSwingDuration(LivingEntity entity) {
-        if (MobEffectUtil.hasDigSpeed(entity)) {
-            return 6 - (1 + MobEffectUtil.getDigSpeedAmplification(entity));
-        }
-        if (entity.hasEffect(MobEffects.DIG_SLOWDOWN)) {
-            return 6 + ((1 + entity.getEffect(MobEffects.DIG_SLOWDOWN).getAmplifier()) * 2);
-        }
-        return 6;
+        sender.swing(message.hand, false);
     }
 }

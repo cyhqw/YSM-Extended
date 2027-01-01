@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.compat.firstperson;
 
 import com.elfmcys.yesstevemodel.client.entity.CustomPlayerEntity;
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
+import com.elfmcys.yesstevemodel.client.wheel.WheelCamera;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.processor.IBone;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
@@ -44,7 +45,8 @@ public final class FirstPersonHeadVisibility implements AutoCloseable {
 
         // Other body-view mods need not expose FirstPersonAPI. AnimationEvent's
         // first-person flag also describes async/world evaluation, so do not use it here.
-        return minecraft.options.getCameraType().isFirstPerson() || FirstPersonCompat.isFirstPersonActive();
+        return !WheelCamera.showingBody() && (minecraft.options.getCameraType().isFirstPerson()
+                || FirstPersonCompat.isFirstPersonActive());
     }
 
     public static FirstPersonHeadVisibility hide(AnimatableEntity<?> animatable, AnimatedGeoModel model,

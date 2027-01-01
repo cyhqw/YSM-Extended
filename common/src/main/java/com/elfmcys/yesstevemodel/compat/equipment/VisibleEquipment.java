@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.equipment;
 
 import com.elfmcys.yesstevemodel.client.entity.PlayerPreviewEntity;
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -37,6 +38,7 @@ public final class VisibleEquipment {
 
     public static boolean canRead(LivingEntity entity) {
         return entity != null && entity.level() != null && entity.level().isClientSide
+                && !PreviewContext.hidesEquipment(entity)
                 && !(entity instanceof Player player && PlayerPreviewEntity.isPreviewPlayer(player));
     }
 

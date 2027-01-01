@@ -12,6 +12,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import com.elfmcys.yesstevemodel.api.network.*;
+import com.elfmcys.yesstevemodel.api.network.PayloadTransport.Broadcast;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -45,17 +46,20 @@ public final class YSMChannelImpl {
     public static void sendVersionCheck(Connection connection) { ClientChannel.send(new C2SVersionCheckPacket(), connection); }
 
     public static void sendToClientPlayer(Object packet, ServerPlayer player) {
+        send(new Broadcast(packet), player);
+    }
+
+    private static void send(Broadcast message, ServerPlayer player) {
         if (player.connection == null) return;
         Connection connection = ((ServerCommonPacketListenerImplAccessor) player.connection).ysm$getConnection();
         if (NetworkHandler.isConnectionDisabled(connection)) return;
         // NeoForge's optional PLAY advertisement can be lost at Fabric's configuration transition.
         // A validated C2S hello already proves this connection can receive our shared payload.
         boolean handshaken = NetworkHandler.isPlayerConnected(player);
-        if (!handshaken && (!(packet instanceof S2CVersionCheckPacket)
+        if (!handshaken && (!(message.packet() instanceof S2CVersionCheckPacket)
                 || !ServerPlayNetworking.canSend(player, YSMPayload.TYPE))) return;
         try {
-            for (YSMPayload payload : PayloadTransport.encode(packet, PacketDirection.PLAY_TO_CLIENT,
-                    NetworkHandler.clientSupportsModelSyncFragments(player.getUUID()))) ServerPlayNetworking.send(player, payload);
+            for (YSMPayload payload : message.payloads(player.getUUID())) ServerPlayNetworking.send(player, payload);
         } catch (RuntimeException error) {
             NetworkHandler.disableConnection(connection);
             YesSteveModel.LOGGER.warn("[YSM] Could not send model data to {}; disabling synchronization", player.getGameProfile().getName(), error);
@@ -64,16 +68,22 @@ public final class YSMChannelImpl {
 
     public static void sendToAll(Object packet) {
         MinecraftServer current = server;
-        if (current != null) current.getPlayerList().getPlayers().forEach(player -> sendToClientPlayer(packet, player));
+        Broadcast message = new Broadcast(packet);
+        if (current != null) current.getPlayerList().getPlayers().forEach(player -> send(message, player));
     }
 
     public static void sendToTrackingEntity(Object packet, Entity entity) {
-        if (!entity.level().isClientSide()) PlayerLookup.tracking(entity).forEach(player -> sendToClientPlayer(packet, player));
+        sendTracking(new Broadcast(packet), entity);
+    }
+
+    private static void sendTracking(Broadcast message, Entity entity) {
+        if (!entity.level().isClientSide()) PlayerLookup.tracking(entity).forEach(player -> send(message, player));
     }
 
     public static void sendToTrackingEntityAndSelf(Object packet, Player player) {
-        sendToTrackingEntity(packet, player);
-        if (player instanceof ServerPlayer serverPlayer) sendToClientPlayer(packet, serverPlayer);
+        Broadcast message = new Broadcast(packet);
+        sendTracking(message, player);
+        if (player instanceof ServerPlayer serverPlayer) send(message, serverPlayer);
     }
 
     public static <T> void register(int id, Class<T> type, BiConsumer<T, FriendlyByteBuf> encoder,

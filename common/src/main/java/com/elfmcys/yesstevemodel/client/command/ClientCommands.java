@@ -1,7 +1,9 @@
 package com.elfmcys.yesstevemodel.client.command;
 
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.client.ClientModelBlacklist;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.model.ModelCatalogEntry;
 import com.elfmcys.yesstevemodel.client.ClientOnlySelection;
 import com.elfmcys.yesstevemodel.client.ClientOnlyMode;
 import com.elfmcys.yesstevemodel.client.animation.molang.MolangWatchRegistry;
@@ -50,8 +52,8 @@ public final class ClientCommands {
         }
 
         private void register(CommandDispatcher<S> dispatcher) {
-            // Keep both original roots and expose the same local tools from their aliases.
-            for (String name : List.of("ysm", "openysm", "ysmclient")) {
+            // Keep the original YSM root and expose local tools through the client alias.
+            for (String name : List.of("ysm", "ysmclient")) {
                 // A connected YSM server owns /ysm, including its administrator subcommands.
                 LiteralArgumentBuilder<S> root = literal(name)
                         .requires(source -> !"ysm".equals(name) || !NetworkHandler.isClientConnected() || ClientOnlyMode.isActive())
@@ -163,7 +165,7 @@ public final class ClientCommands {
         }
 
         private int help(CommandContext<S> context) {
-            say(context, "本地指令：/ysm model reload（或 /ysm reload）、/ysm model list、/ysm model set <模型> [贴图]、/ysm play <动画|stop>、/ysmclient debug [self|look|off|实体ID]、/ysmclient molang execute <表达式>、/ysmclient watch var <表达式>、/openysm cache dump。无需服务端模组或管理员权限。");
+            say(context, "本地指令：/ysm model reload（或 /ysm reload）、/ysm model list、/ysm model set <模型> [贴图]、/ysm play <动画|stop>、/ysmclient debug [self|look|off|实体ID]、/ysmclient molang execute <表达式>、/ysmclient watch var <表达式>、/ysmclient cache dump。无需服务端模组或管理员权限。");
             return 1;
         }
 
@@ -185,7 +187,7 @@ public final class ClientCommands {
         }
 
         private int listModels(CommandContext<S> context) {
-            List<String> names = ClientModelManager.getCatalogEntries().keySet().stream().sorted().toList();
+            List<String> names = ClientModelManager.getEnabledCatalogIds();
             say(context, "可用模型（" + names.size() + "）：" + String.join(", ", names));
             return names.isEmpty() ? 0 : 1;
         }
@@ -193,12 +195,15 @@ public final class ClientCommands {
         private int selectModel(CommandContext<S> context, String texture) {
             String id = StringArgumentType.getString(context, "model_id");
             if (Minecraft.getInstance().player == null) return fail(context, "请先进入世界。");
-            var entry = ClientModelManager.getCatalogEntries().get(id);
+            if (ClientModelBlacklist.isDisabled(id)) return fail(context, "模型已禁用：" + id);
             var assembly = ClientModelManager.getModelAssemblyMap().get(id);
-            if (entry == null && assembly == null) return fail(context, "没有可用模型：" + id);
+            if ((!ClientModelManager.hasCatalogEntry(id) && assembly == null)
+                    || ClientModelManager.modelState(id) == ModelCatalogEntry.State.FAILED) {
+                return fail(context, "没有可用模型：" + id);
+            }
             if (assembly == null) {
                 ClientModelManager.selectModel(id, "-".equals(texture) ? null : texture);
-                say(context, "Loading requested model: " + id);
+                say(context, "已请求切换模型：" + id);
                 return 1;
             }
             List<String> textures = textures(id);
@@ -215,8 +220,7 @@ public final class ClientCommands {
             }
             ClientOnlySelection.save(id, texture);
             ClientModelManager.applyClientOnlySelection();
-            boolean loading = ClientModelManager.isModelPending(id);
-            say(context, (loading ? "正在加载并切换本地模型：" : "已切换本地模型：") + id + " / " + texture);
+            say(context, "已切换本地模型：" + id + " / " + texture);
             return 1;
         }
 
@@ -298,8 +302,8 @@ public final class ClientCommands {
         }
 
         private SuggestionProvider<S> modelSuggestions() {
-            return (context, builder) -> SharedSuggestionProvider.suggest(ClientModelManager.getCatalogEntries().keySet().stream()
-                    .sorted().map(StringArgumentType::escapeIfRequired), builder);
+            return (context, builder) -> SharedSuggestionProvider.suggest(ClientModelManager.getEnabledCatalogIds().stream()
+                    .map(StringArgumentType::escapeIfRequired), builder);
         }
 
         private RequiredArgumentBuilder<S, String> expression(String name) {
@@ -318,6 +322,7 @@ public final class ClientCommands {
     }
 
     private static List<String> textures(String modelId) {
+        if (ClientModelBlacklist.isDisabled(modelId)) return List.of();
         if (!ClientOnlyMode.isActive()) {
             return ClientModelManager.getModelContext(modelId)
                     .map(model -> model.getAnimationBundle().getTextures().getKeys()).orElse(List.of());

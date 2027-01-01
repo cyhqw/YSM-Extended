@@ -5,46 +5,40 @@ import dev.architectury.event.EventResult;
 import dev.architectury.event.events.client.ClientRawInputEvent;
 import com.elfmcys.yesstevemodel.api.PlatformAPI;
 
-public class InputStateKey {
+import com.mojang.blaze3d.platform.InputConstants;
+import org.lwjgl.glfw.GLFW;
 
-    public static volatile boolean[] keyStates = new boolean[349];
+public final class InputStateKey {
+    private static final boolean[] keyStates = new boolean[GLFW.GLFW_KEY_LAST + 1];
+    private static final boolean[] mouseStates = new boolean[GLFW.GLFW_MOUSE_BUTTON_LAST + 1];
 
-    public static volatile boolean[] mouseStates = new boolean[8];
-
-    private InputStateKey() {
-    }
+    private InputStateKey() {}
 
     public static void register() {
-        if (PlatformAPI.isServer()) {
-            return;
-        }
+        if (PlatformAPI.isServer()) return;
         ClientRawInputEvent.KEY_PRESSED.register((client, keyCode, scanCode, action, modifiers) -> {
-            onKeyInput(keyCode, action);
+            if (keyCode >= GLFW.GLFW_KEY_SPACE && keyCode < keyStates.length) {
+                update(keyStates, keyCode, action);
+            }
             return EventResult.pass();
         });
         ClientRawInputEvent.MOUSE_CLICKED_PRE.register((client, button, action, mods) -> {
-            onMouseInput(button, action);
+            if (button >= 0 && button < mouseStates.length) update(mouseStates, button, action);
             return EventResult.pass();
         });
     }
 
-    private static void onKeyInput(int keyCode, int action) {
-        if (InputUtil.isPlayerReady() && 32 <= keyCode && keyCode <= 348) {
-            if (action == 1) {
-                keyStates[keyCode] = true;
-            } else if (action == 0) {
-                keyStates[keyCode] = false;
-            }
-        }
+    private static void update(boolean[] states, int index, int action) {
+        if (action == InputConstants.RELEASE) states[index] = false;
+        else if (action == InputConstants.PRESS && InputUtil.isPlayerReady()) states[index] = true;
     }
 
-    private static void onMouseInput(int button, int action) {
-        if (InputUtil.isPlayerReady() && 0 <= button && button <= 7) {
-            if (action == 1) {
-                mouseStates[button] = true;
-            } else if (action == 0) {
-                mouseStates[button] = false;
-            }
-        }
+    // Model input functions use GLFW key codes and zero-based mouse buttons.
+    public static boolean isModelKeyDown(int keyCode) {
+        return keyCode >= GLFW.GLFW_KEY_SPACE && keyCode < keyStates.length && keyStates[keyCode];
+    }
+
+    public static boolean isModelMouseButtonDown(int button) {
+        return button >= 0 && button < mouseStates.length && mouseStates[button];
     }
 }

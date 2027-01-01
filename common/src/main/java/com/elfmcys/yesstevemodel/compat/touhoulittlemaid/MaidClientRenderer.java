@@ -13,7 +13,6 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
@@ -21,7 +20,6 @@ import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
-import com.elfmcys.yesstevemodel.compat.motion.MotionCombatItemRenderer;
 
 import static com.elfmcys.yesstevemodel.compat.reflect.OptionalClientAccess.*;
 
@@ -53,8 +51,7 @@ public final class MaidClientRenderer extends GeoReplacedEntityRenderer<LivingEn
         AnimatedGeoModel model = state.getCurrentModel();
         LivingEntity entity = state.getEntity();
         if (model == null) return;
-        renderHand(entity, model, entity.getMainHandItem(), false, partialTick, pose, buffers, light);
-        renderHand(entity, model, entity.getOffhandItem(), true, partialTick, pose, buffers, light);
+        heldItems.renderHands(pose, buffers, light, state, model, partialTick);
         ItemStack head = entity.getItemBySlot(EquipmentSlot.HEAD);
         if (!head.isEmpty() && !(head.getItem() instanceof ArmorItem) && !model.headBones().isEmpty()
                 && !RenderUtils.isLocatorHidden(model.headBones())) {
@@ -68,15 +65,6 @@ public final class MaidClientRenderer extends GeoReplacedEntityRenderer<LivingEn
                 pose.popPose();
             }
         }
-    }
-
-    private void renderHand(LivingEntity entity, AnimatedGeoModel model, ItemStack stack, boolean left, float partialTick,
-                            PoseStack pose, MultiBufferSource buffers, int light) {
-        if (stack.isEmpty()) return;
-        if (MotionCombatItemRenderer.render(entity, model, pose, buffers, light, stack, partialTick, left)) return;
-        // renderItem skips a missing primary locator (prepMatrixForLocator returns true), but still renders extra hand chains.
-        heldItems.renderItem(model, entity, stack, left ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-                left ? HumanoidArm.LEFT : HumanoidArm.RIGHT, pose, buffers, light);
     }
 
     @Override

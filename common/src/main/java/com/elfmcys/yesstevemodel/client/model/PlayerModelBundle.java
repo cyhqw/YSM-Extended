@@ -1,6 +1,8 @@
 package com.elfmcys.yesstevemodel.client.model;
 
 import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.BoneAnimation;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.TransitionKeyFrame;
+import com.elfmcys.yesstevemodel.geckolib3.core.keyframe.bone.Vector3v;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoBone;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionManager;
 import com.elfmcys.yesstevemodel.client.animation.condition.ArmorConditions;
@@ -17,6 +19,7 @@ import it.unimi.dsi.fastutil.objects.Object2ReferenceMap;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 
 import java.util.function.Consumer;
+import java.util.List;
 
 public class PlayerModelBundle {
 
@@ -47,6 +50,43 @@ public class PlayerModelBundle {
     private final Object maidControllerInstaller;
 
     private final boolean fallFlyingPitchHandledByAnimation;
+
+    private final BoneAnimation lanceHeadCorrection;
+
+    public BoneAnimation getLanceHeadCorrection() { return lanceHeadCorrection; }
+
+    private static BoneAnimation lanceHeadCorrection(GeoModel model, Animation run) {
+        if (run == null || run.isFromPrimaryAssembly || model.bakedBones == null) return null;
+        BoneAnimation torso = null;
+        for (BoneAnimation track : run.boneAnimations) {
+            if (track.rotationKeyFrames.isEmpty()) continue;
+            if (track.boneName.equals("Head")) return null;
+            if (track.boneName.equals("UpperBody")) torso = track;
+        }
+        if (torso == null || torso.rotationKeyFrames.size() < 2) return null;
+        for (BoneAnimation track : run.boneAnimations) {
+            if (!track.boneName.endsWith("Head") || !sameRotationTimes(torso, track)) continue;
+            for (var bone : model.bakedBones) {
+                if (!bone.name.equals(track.boneName)) continue;
+                for (int i = bone.parentIdx; i >= 0; i = model.bakedBones.get(i).parentIdx) {
+                    var parent = model.bakedBones.get(i);
+                    if (!parent.name.equals("Head")) continue;
+                    if (parent.pivotX != bone.pivotX || parent.pivotY != bone.pivotY || parent.pivotZ != bone.pivotZ) break;
+                    var zero = Vector3v.constant(0, 0, 0);
+                    return new BoneAnimation(bone.name, List.of(new TransitionKeyFrame(0, zero, zero)), List.of(), List.of());
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean sameRotationTimes(BoneAnimation first, BoneAnimation second) {
+        if (first.rotationKeyFrames.size() != second.rotationKeyFrames.size()) return false;
+        for (int i = 0; i < first.rotationKeyFrames.size(); i++) {
+            if (first.rotationKeyFrames.get(i).endTick != second.rotationKeyFrames.get(i).endTick) return false;
+        }
+        return true;
+    }
 
     public boolean isFallFlyingPitchHandledByAnimation() { return this.fallFlyingPitchHandledByAnimation; }
 
@@ -83,6 +123,7 @@ public class PlayerModelBundle {
                              String defaultTextureName, AbstractTexture defaultTexture, ModelResourceBundle modelResourceBundle) {
         this.mainModel = mainModel;
         this.fallFlyingPitchHandledByAnimation = detectsFallFlyingRootRotation(mainModel, mainAnimations);
+        this.lanceHeadCorrection = lanceHeadCorrection(mainModel, mainAnimations.get("run"));
         this.armModel = armModel;
         this.mainAnimations = mainAnimations;
         this.armAnimations = armAnimations;

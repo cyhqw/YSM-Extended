@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
-import com.elfmcys.yesstevemodel.util.EquipmentUtil;
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -12,11 +13,9 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
-import org.apache.commons.lang3.StringUtils;
 
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 public class ConditionUse {
@@ -34,8 +33,6 @@ public class ConditionUse {
     private final ObjectOpenHashSet<ResourceLocation> idTest = new ObjectOpenHashSet<>();
 
     private final ReferenceArrayList<TagKey<Item>> tagTest = new ReferenceArrayList<>();
-
-    private final ObjectOpenHashSet<UseAnim> extraTes = new ObjectOpenHashSet<>();
 
     private final ObjectOpenHashSet<String> innerTest = new ObjectOpenHashSet<>();
 
@@ -67,14 +64,11 @@ public class ConditionUse {
         if (!name.startsWith(this.extraPre) || strSubstring.equals(UseAnim.NONE.name().toLowerCase(Locale.US))) {
             return;
         }
-        Optional<UseAnim> optional = EquipmentUtil.getUseAnimByName(strSubstring);
-        Objects.requireNonNull(this.extraTes);
-        optional.ifPresent(extraTes::add);
         this.innerTest.add(name);
     }
 
     public String doTest(LivingEntity entity, InteractionHand hand) {
-        if (entity.getItemInHand(hand).isEmpty()) {
+        if (PreviewContext.itemInHand(entity, hand).isEmpty()) {
             return EMPTY;
         }
         String result = doIdTest(entity, hand);
@@ -92,7 +86,7 @@ public class ConditionUse {
         if (this.idTest.isEmpty()) {
             return EMPTY;
         }
-        ResourceLocation key = BuiltInRegistries.ITEM.getKey(livingEntity.getItemInHand(interactionHand).getItem());
+        ResourceLocation key = BuiltInRegistries.ITEM.getKey(PreviewContext.itemInHand(livingEntity, interactionHand).getItem());
         if (this.idTest.contains(key)) {
             return this.idPre + key;
         }
@@ -103,24 +97,21 @@ public class ConditionUse {
         if (this.tagTest.isEmpty()) {
             return EMPTY;
         }
-        ItemStack itemInHand = livingEntity.getItemInHand(interactionHand);
+        ItemStack itemInHand = PreviewContext.itemInHand(livingEntity, interactionHand);
         Stream<TagKey<Item>> stream = this.tagTest.stream();
         Objects.requireNonNull(itemInHand);
         return stream.filter(tag -> ModelItemTags.matches(itemInHand, tag)).findFirst().map(tagKey -> this.tagPre + tagKey.location()).orElse(EMPTY);
     }
 
     private String doExtraTest(LivingEntity entity, InteractionHand hand) {
-        if (this.extraTes.isEmpty() && this.innerTest.isEmpty()) {
+        if (this.innerTest.isEmpty()) {
             return EMPTY;
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
-        if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
+        if (this.innerTest.contains(innerName)) {
             return innerName;
         }
-        UseAnim anim = entity.getItemInHand(hand).getUseAnimation();
-        if (this.extraTes.contains(anim)) {
-            return this.extraPre + anim.name().toLowerCase(Locale.US);
-        }
-        return EMPTY;
+        String useName = this.extraPre + InnerClassify.getUseAnimationName(PreviewContext.itemInHand(entity, hand));
+        return this.innerTest.contains(useName) ? useName : EMPTY;
     }
 }

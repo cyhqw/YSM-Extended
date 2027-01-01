@@ -2,6 +2,7 @@ package com.elfmcys.yesstevemodel.client;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
+import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.client.animation.molang.struct.RoamingStruct;
 import com.elfmcys.yesstevemodel.geckolib3.core.AnimatableEntity;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.binding.variable.ScopedVariableBinding;
@@ -44,6 +45,13 @@ public final class ClientModelSettings {
                     true, false, null);
         } else {
             animatable.executeExpression(value, true, false, null);
+        }
+    }
+
+    public static void applyControl(AnimatableEntity<?> animatable, String expression) throws ParseException {
+        execute(animatable, expression);
+        if (!GeckoLibCache.isRoamingVariableAssignment(expression) && NetworkHandler.isClientConnected() && !ServerConfig.LOW_BANDWIDTH_USAGE.get()) {
+            NetworkHandler.sendToServer(new C2SRequestExecuteMolangPacket(expression, animatable.getEntity().getId()));
         }
     }
 
@@ -146,6 +154,10 @@ public final class ClientModelSettings {
             if (!values.isEmpty()) sink.accept(Map.copyOf(values));
             return result;
         };
+    }
+
+    public static IValue prepareWheelWrite(String expression, String context, String modelId) throws ParseException {
+        return capture(GeckoLibCache.parseSimpleExpression(expression), values -> ClientOnlySelection.saveModelSettings(context, modelId, values));
     }
 
     static String restoreExpression(Map<String, Float> values) {

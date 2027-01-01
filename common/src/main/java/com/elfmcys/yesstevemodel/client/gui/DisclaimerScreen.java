@@ -1,55 +1,47 @@
 package com.elfmcys.yesstevemodel.client.gui;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.Checkbox;
-import net.minecraft.client.gui.screens.Screen;
+import com.elfmcys.yesstevemodel.gui.UiIcon;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 
-import java.util.Objects;
-
-public class DisclaimerScreen extends Screen {
-
-    private Checkbox checkbox;
-
-    private int textY;
-
-    private int textHeight;
+public class DisclaimerScreen extends ModelNoticeScreen {
+    private static final Component READ = Component.translatable("gui.yes_steve_model.disclaimer.read");
+    private static final Component CLOSE = Component.translatable("gui.yes_steve_model.disclaimer.close");
+    private AbstractWidget checkbox;
 
     public DisclaimerScreen() {
-        super(Component.literal("Disclaimer GUI"));
+        super("gui.yes_steve_model.disclaimer.title", UiIcon.SHIELD_CHECK,
+                Component.translatable("gui.yes_steve_model.disclaimer.text"));
     }
 
-    public void init() {
-        clearWidgets();
-        int size = this.font.split(Component.translatable("gui.yes_steve_model.disclaimer.text"), 400).size();
-        Objects.requireNonNull(this.font);
-        int i = (size * 9) + 20 + 20 + 10 + 20;
-        this.textY = (this.width - 400) / 2;
-        this.textHeight = (this.height - i) / 2;
-        MutableComponent mutableComponentTranslatable = Component.translatable("gui.yes_steve_model.disclaimer.read");
-        int iWidth = this.font.width(mutableComponentTranslatable);
-        this.checkbox = Checkbox.builder(mutableComponentTranslatable, this.font)
-                .pos((this.width - iWidth) / 2, (this.textHeight + i) - 50)
-                .selected(!GeneralConfig.DISCLAIMER_SHOW.get()).build();
-        addRenderableWidget(this.checkbox);
-        addRenderableWidget(new Button.Builder(Component.translatable("gui.yes_steve_model.disclaimer.close"), button -> {
-            if (this.checkbox.selected()) {
-                GeneralConfig.DISCLAIMER_SHOW.set(false);
-                GeneralConfig.DISCLAIMER_SHOW.save();
-                Minecraft.getInstance().setScreen(new PlayerModelScreen());
-            } else {
-                Minecraft.getInstance().setScreen(null);
-            }
-        }).size(300, 20).pos((this.width - 300) / 2, (this.textHeight + i) - 20).build());
+    @Override
+    protected int extraFooterHeight(int availableWidth) {
+        return font.width(READ) + 33 + closeWidth() > availableWidth ? 22 : 0;
     }
 
-    public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        renderBackground(guiGraphics, mouseX, mouseY, partialTick);
-        guiGraphics.drawWordWrap(this.font, Component.translatable("gui.yes_steve_model.disclaimer.text"), this.textY, this.textHeight, 400, -1);
-        ScreenRenderHelper.renderWidgets(this, guiGraphics, mouseX, mouseY, partialTick);
+    private int closeWidth() {
+        return Math.max(72, font.width(CLOSE) + 16);
+    }
+
+    @Override
+    protected void addActions(int x, int y, int width, int height) {
+        boolean checked = checkbox == null ? !GeneralConfig.DISCLAIMER_SHOW.get() : WhiteRoundedUi.isChecked(checkbox);
+        checkbox = WhiteRoundedUi.createCheckbox(font, x, y, 0, READ, checked, true, selected -> {});
+        checkbox.setWidth(Math.min(checkbox.getWidth(), width));
+        addRenderableWidget(checkbox);
+        int buttonWidth = Math.min(width, closeWidth());
+        action(x + width - buttonWidth, y + extraFooterHeight(width), buttonWidth, height, CLOSE, this::confirm, true);
+    }
+
+    private void confirm() {
+        if (WhiteRoundedUi.isChecked(checkbox)) {
+            GeneralConfig.DISCLAIMER_SHOW.set(false);
+            GeneralConfig.DISCLAIMER_SHOW.save();
+            minecraft.setScreen(new PlayerModelScreen());
+        } else {
+            minecraft.setScreen(null);
+        }
     }
 }

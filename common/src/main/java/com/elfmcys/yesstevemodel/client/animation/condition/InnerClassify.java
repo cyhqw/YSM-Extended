@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.compat.touhoulittlemaid.TouhouLittleMaidCompat;
 import com.elfmcys.yesstevemodel.compat.slashblade.SlashBladeCompat;
 import com.elfmcys.yesstevemodel.util.ItemTagsConstants;
@@ -7,16 +9,22 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.*;
 
+import java.util.Locale;
+
 public class InnerClassify {
 
-    private static final String EMPTY = "";
-
     public static String doClassifyTest(String str, LivingEntity livingEntity, InteractionHand interactionHand) {
-        String itemType = getItemType(livingEntity.getItemInHand(interactionHand));
-        if (!itemType.equals("")) {
-            return str + itemType;
-        }
-        return "";
+        String itemType = getItemType(PreviewContext.itemInHand(livingEntity, interactionHand));
+        return itemType.isEmpty() ? "" : str + itemType;
+    }
+
+    static boolean isLance(ItemStack stack) {
+        return ModelItemTags.matches(stack, ItemTagsConstants.LANCES);
+    }
+
+    public static String getUseAnimationName(ItemStack stack) {
+        // In 1.21.1 SPEAR is the trident throw. A data pack can supply the optional lance tag.
+        return isLance(stack) ? "lance" : stack.getUseAnimation().name().toLowerCase(Locale.ROOT);
     }
 
     public static String getItemType(ItemStack itemStack) {
@@ -53,6 +61,10 @@ public class InnerClassify {
         }
         if (ModelItemTags.matches(itemStack, ItemTagsConstants.FISHING_RODS)) {
             return "fishing_rod";
+        }
+        // New spears use lance animations; spear remains the legacy trident category.
+        if (isLance(itemStack)) {
+            return "lance";
         }
         if (ModelItemTags.matches(itemStack, ItemTagsConstants.TRIDENTS)) {
             return "spear";

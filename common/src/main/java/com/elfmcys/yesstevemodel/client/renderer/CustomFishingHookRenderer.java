@@ -1,6 +1,6 @@
 package com.elfmcys.yesstevemodel.client.renderer;
 
-import com.elfmcys.yesstevemodel.capability.ProjectileCapability;
+import com.elfmcys.yesstevemodel.client.wheel.WheelCamera;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -19,21 +19,19 @@ import org.spongepowered.asm.mixin.Unique;
 
 public class CustomFishingHookRenderer {
     public static boolean tryRenderCustomHook(FishingHook fishingHook, float entityYaw, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
-        return ProjectileCapability.get(fishingHook).map(cap -> {
-            if (cap.isModelInitialized() && cap.isModelReady()) {
-                fishingHook.setXRot(0.0f);
-                fishingHook.xRotO = 0.0f;
-                RendererManager.getProjectileRenderer().render(cap, entityYaw, partialTick, poseStack, bufferSource, packedLight);
-                Player playerOwner = fishingHook.getPlayerOwner();
-                if (playerOwner != null) {
-                    poseStack.pushPose();
-                    renderFishingLine(fishingHook, partialTick, poseStack, bufferSource, playerOwner);
-                    poseStack.popPose();
-                }
-                return false;
-            }
+        if (CustomProjectileRenderer.renderProjectile(fishingHook, entityYaw, partialTick, poseStack, bufferSource, packedLight)) {
             return true;
-        }).orElse(true);
+        }
+        Player owner = fishingHook.getPlayerOwner();
+        if (owner != null) {
+            poseStack.pushPose();
+            try {
+                renderFishingLine(fishingHook, partialTick, poseStack, bufferSource, owner);
+            } finally {
+                poseStack.popPose();
+            }
+        }
+        return false;
     }
 
     private static void renderFishingLine(FishingHook fishingHook, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, Player player) {
@@ -52,7 +50,7 @@ public class CustomFishingHookRenderer {
         float anglerEye;
         EntityRenderDispatcher entityRenderDispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
         Options options = entityRenderDispatcher.options;
-        if (options == null || !options.getCameraType().isFirstPerson() || player != Minecraft.getInstance().player) {
+        if (options == null || !WheelCamera.effective(options.getCameraType()).isFirstPerson() || player != Minecraft.getInstance().player) {
             anglerX = (Mth.lerp(partialTick, player.xo, player.getX()) - (dCos * handOffset)) - (dSin * 0.8d);
             anglerY = ((player.yo + player.getEyeHeight()) + ((player.getY() - player.yo) * partialTick)) - 0.45d;
             anglerZ = (Mth.lerp(partialTick, player.zo, player.getZ()) - (dSin * handOffset)) + (dCos * 0.8d);

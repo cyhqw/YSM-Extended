@@ -56,12 +56,15 @@ public class VehicleRotationController implements IAnimationController<GeckoVehi
 
     @Override
     public void process(AnimationEvent<GeckoVehicleEntity> event, ExpressionEvaluator<AnimationContext<?>> evaluator, boolean isFirstPerson) {
-        ImmersiveAirCraftCompat.getAircraftRotation(event).or(() -> {
-            return SimplePlanesCompat.getSimplePlanesRotation(event);
-        }).ifPresent(vector3f -> {
-            this.vehicleRotation = new TransitionVector3f(vector3f);
-            this.vehicleRotation.setPercentCompleted(0.0f);
-        });
+        Vector3f rotation = ImmersiveAirCraftCompat.getAircraftRotation(event)
+                .or(() -> SimplePlanesCompat.getSimplePlanesRotation(event)).orElse(null);
+        if (rotation == null) {
+            this.vehicleRotation = null;
+        } else {
+            if (this.vehicleRotation == null) this.vehicleRotation = new TransitionVector3f();
+            this.vehicleRotation.set(rotation);
+            this.vehicleRotation.percentCompleted = 0.0f;
+        }
     }
 
     @Override

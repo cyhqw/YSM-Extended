@@ -3,10 +3,10 @@ package com.elfmcys.yesstevemodel.client.event;
 import com.elfmcys.yesstevemodel.audio.ObjectPool;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
+import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.client.upload.UploadManager;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
-import com.elfmcys.yesstevemodel.api.PlatformAPI;
 
 public final class ClientTickEvent {
 
@@ -28,15 +28,23 @@ public final class ClientTickEvent {
         if (localPlayer != null) {
             // Request/promote the local model even when no world or first-person renderer draws it.
             PlayerCapability.get(localPlayer).ifPresent(PlayerCapability::tickModel);
+            ClientModelManager.requestLocalPlayerModel();
         }
         UploadManager.processPendingUploads();
+        ClientModelManager.publishLocalCatalogBatch();
         ClientModelManager.expireUnusedRequests();
-        ClientModelManager.updateModelLoadingMode();
         ClientModelManager.flushPendingModels();
         ObjectPool.cleanup();
-        refreshRate = client.getWindow().getRefreshRate();
+        int windowRefreshRate = client.getWindow().getRefreshRate();
+        refreshRate = windowRefreshRate > 0 ? windowRefreshRate : 60;
         if (localPlayer != null) {
             PlayerCapability.get(localPlayer).ifPresent(cap -> cap.tickAnimations());
+        }
+        if (GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT != null && GeneralConfig.DISABLE_MODEL_SWITCH_EFFECT.get()
+                && client.level != null) {
+            for (var player : client.level.players()) {
+                PlayerCapability.get(player).ifPresent(PlayerCapability::clearSwitchEffect);
+            }
         }
     }
 

@@ -3,18 +3,25 @@ package com.elfmcys.yesstevemodel.resource;
 import com.github.ustc_zzzz.imageio.avif.AVIFImageReaderSpi;
 import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi;
 
+import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
-import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
-/** Explicit providers keep model decoding independent of other mods' ImageIO registrations. */
+/** Use JDK image readers for BMP/JPEG and explicit bundled providers for WebP/AVIF. */
 public final class TextureImageDecoder {
     private TextureImageDecoder() {}
 
     public static BufferedImage read(byte[] data, int format) throws IOException {
+        if (format == 4) {
+            BufferedImage image = WebpLosslessImageDecoder.read(data);
+            if (image != null) return image;
+        }
+        return readWithImageIO(data, format);
+    }
+
+    public static BufferedImage readWithImageIO(byte[] data, int format) throws IOException {
         return withReader(data, format, reader -> {
             BufferedImage image = reader.read(0);
             if (format == 5 && image.getColorModel().hasAlpha()) {
@@ -28,17 +35,36 @@ public final class TextureImageDecoder {
     }
 
     public static Dimension dimensions(byte[] data, int format) throws IOException {
+        if (format == 4) {
+            Dimension dimensions = WebpLosslessImageDecoder.dimensions(data);
+            if (dimensions != null) return dimensions;
+        }
+        if (format == 5) {
+            Dimension dimensions = AvifDimensions.read(data);
+            if (dimensions != null) return dimensions;
+        }
         return withReader(data, format, reader -> new Dimension(reader.getWidth(0), reader.getHeight(0)));
+    }
+
+    private static ImageReader standardReader(String format) throws IOException {
+        var readers = ImageIO.getImageReadersByFormatName(format);
+        if (!readers.hasNext()) throw new IOException("No ImageIO reader for " + format);
+        return readers.next();
     }
 
     private static <T> T withReader(byte[] data, int format, Read<T> operation) throws IOException {
         try {
             ImageReader reader = switch (format) {
+                case 1 -> standardReader("BMP");
+                case 3 -> standardReader("JPEG");
                 case 4 -> new WebPImageReaderSpi().createReaderInstance();
                 case 5 -> new AVIFImageReaderSpi().createReaderInstance();
                 default -> throw new IOException("Unsupported model image format: " + format);
             };
-            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
+            // Preserve WebP's previous unknown-length stream semantics: flat model textures can exceed
+            // the reader's 2048:1 source expansion ratio. Its absolute allocation limit still applies.
+            // AVIF benefits from a known length when transferring compressed input to JNI.
+            try (var input = new EncodedImageInputStream(data, format != 4)) {
                 reader.setInput(input, false, true);
                 return operation.read(reader);
             } finally {

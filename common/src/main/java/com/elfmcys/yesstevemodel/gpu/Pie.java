@@ -59,6 +59,8 @@ public final class Pie {
         BufferUploader.invalidate();
         GlStateManager._glBindVertexArray(0);
 
+        RenderSystem.enableCull();
+        RenderSystem.enableDepthTest();
         RenderSystem.disableBlend();
     }
 }

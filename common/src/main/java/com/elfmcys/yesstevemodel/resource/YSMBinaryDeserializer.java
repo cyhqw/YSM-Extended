@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel.resource;
 
 import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel;
+import com.elfmcys.yesstevemodel.resource.pojo.RawYsmModel.RawMolangVector;
 import io.netty.buffer.Unpooled;
 import com.elfmcys.yesstevemodel.security.YSMByteBuf;
 
@@ -9,6 +10,7 @@ import java.util.*;
 public class YSMBinaryDeserializer implements AutoCloseable{
 
     private final YSMByteBuf reader;
+    private final AnimationValuePool animationValues = new AnimationValuePool();
     private final int format;
     private final RawYsmModel model;
 
@@ -474,11 +476,11 @@ public class YSMBinaryDeserializer implements AutoCloseable{
                 int faceCount = reader.readVarInt();
                 for (int k = 0; k < faceCount; k++) {
                     RawYsmModel.RawFace face = new RawYsmModel.RawFace();
-                    face.normal = readVector3D(); // normal
+                    readVector3D(face.normal);
                     for (int v = 0; v < 4; v++) {
-                        face.positions[v] = readVector3D(); // position
-                        face.u[v] = reader.readFloat(); // u
-                        face.v[v] = reader.readFloat(); // v
+                        readVector3D(face.positions, v * 3);
+                        face.uvs[v * 2] = reader.readFloat();
+                        face.uvs[v * 2 + 1] = reader.readFloat();
                     }
                     cube.faces.add(face);
                 }
@@ -495,8 +497,8 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             bone.unkPad4 = reader.readVarInt();
             bone.unkPad5 = reader.readVarInt();
 
-            bone.pivot = readVector3D();
-            bone.rotation = readVector3D();
+            readVector3D(bone.pivot);
+            readVector3D(bone.rotation);
             geo.bones.add(bone);
         }
 
@@ -640,6 +642,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             model.properties.guiBackground = reader.readString();
 
             int avatarsCount = reader.readVarInt();
+            var avatars = new ArrayList<RawYsmModel.RawImage>();
             for (int i = 0; i < avatarsCount; i++) {
                 RawYsmModel.RawImage avatar = new RawYsmModel.RawImage();
                 avatar.name = reader.readString();
@@ -648,13 +651,9 @@ public class YSMBinaryDeserializer implements AutoCloseable{
                 avatar.height = reader.readVarInt();
                 avatar.format = reader.readVarInt();
                 avatar.unknownFlag = reader.readVarInt();
-                if (i < model.metadata.authors.size()) {
-                    model.metadata.authors.get(i).avatar = avatar.name;
-                    model.metadata.authors.get(i).avatarImage = avatar;
-                } else {
-                    model.metadata.extraAvatars.add(avatar);
-                }
+                avatars.add(avatar);
             }
+            bindCacheAvatars(avatars);
         }
 
         if (format <= 15) return;
@@ -670,6 +669,33 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             bg.unknownFlag = reader.readVarInt();
             model.properties.backgroundImages.add(bg);
         }
+    }
+
+    private void bindCacheAvatars(List<RawYsmModel.RawImage> avatars) {
+        if (avatars.isEmpty()) return;
+        var authorNames = new HashSet<String>();
+        for (var author : model.metadata.authors) authorNames.add(author.name);
+        var namedAvatars = new HashMap<String, RawYsmModel.RawImage>();
+        for (var avatar : avatars) {
+            if (!authorNames.contains(avatar.name)) {
+                for (int i = 0; i < avatars.size(); i++) {
+                    var positional = avatars.get(i);
+                    if (i < model.metadata.authors.size()) setAvatar(model.metadata.authors.get(i), positional);
+                    else model.metadata.extraAvatars.add(positional);
+                }
+                return;
+            }
+            namedAvatars.putIfAbsent(avatar.name, avatar);
+        }
+        for (var author : model.metadata.authors) {
+            var avatar = namedAvatars.get(author.name);
+            if (avatar != null) setAvatar(author, avatar);
+        }
+    }
+
+    private static void setAvatar(RawYsmModel.RawMetadata.Author author, RawYsmModel.RawImage avatar) {
+        author.avatar = avatar.name;
+        author.avatarImage = avatar;
     }
 
     private void parseLegacyYSMInfo() {
@@ -720,7 +746,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             int boneCount = reader.readVarInt();
             for (int i = 0; i < boneCount; ++i) {
                 RawYsmModel.RawBoneAnimation ba = new RawYsmModel.RawBoneAnimation();
-                ba.boneName = reader.readString();
+                ba.boneName = animationValues.text(reader.readString());
                 parseChannel(ba.rotation);
                 parseChannel(ba.position);
                 parseChannel(ba.scale);
@@ -757,43 +783,39 @@ public class YSMBinaryDeserializer implements AutoCloseable{
 
     private void parseChannel(List<RawYsmModel.RawKeyframe> channel) {
         int keyframeCount = reader.readVarInt();
-        if (keyframeCount == 0) return;
-
+        if (keyframeCount <= 0) return;
+        // The packet owns the count, so bound the initial allocation independently of it.
+        if (channel instanceof ArrayList<?> list) list.ensureCapacity(Math.min(256, keyframeCount));
         for (int i = 0; i < keyframeCount; i++) {
-            RawYsmModel.RawKeyframe kf = new RawYsmModel.RawKeyframe();
-            kf.timestamp = reader.readFloat() / 20.0f;
-            kf.interpolationMode = reader.readVarInt();
-
-            Object[] firstData = new Object[3];
-            for (int j = 0; j < 3; j++) {
-                byte datatype = reader.readByte();
-                if (datatype == 0x01) {
-                    firstData[j] = reader.readFloat();
-                } else if (datatype == 0x02) {
-                    firstData[j] = reader.readString();
-                }
-            }
-
-            kf.hasPreData = reader.readVarInt() > 0;
-            if (kf.hasPreData) {
-                for (int j = 0; j < 3; j++) {
-                    byte datatype = reader.readByte();
-                    if (datatype == 0x01) {
-                        kf.postData[j] = reader.readFloat();
-                    } else if (datatype == 0x02) {
-                        kf.postData[j] = reader.readString();
-                    }
-                }
-
-                kf.preData = firstData;
-                kf.hasPreData = true;
-            } else {
-
-                kf.postData = firstData;
-                kf.hasPreData = false;
-            }
-            channel.add(kf);
+            float timestamp = reader.readFloat() / 20.0f;
+            int mode = reader.readVarInt();
+            RawMolangVector first = readKeyframeVector();
+            boolean hasPre = reader.readVarInt() > 0;
+            channel.add(new RawYsmModel.RawKeyframe(timestamp, mode, hasPre ? first : null,
+                    hasPre ? readKeyframeVector() : first, hasPre));
         }
+    }
+
+    private RawMolangVector readKeyframeVector() {
+        float x = 0, y = 0, z = 0;
+        String xExpression = null, yExpression = null, zExpression = null;
+        int absent = 0;
+        switch (reader.readByte()) {
+            case 1 -> x = reader.readFloat();
+            case 2 -> xExpression = reader.readString();
+            default -> absent |= 1;
+        }
+        switch (reader.readByte()) {
+            case 1 -> y = reader.readFloat();
+            case 2 -> yExpression = reader.readString();
+            default -> absent |= 2;
+        }
+        switch (reader.readByte()) {
+            case 1 -> z = reader.readFloat();
+            case 2 -> zExpression = reader.readString();
+            default -> absent |= 4;
+        }
+        return animationValues.vector(x, y, z, xExpression, yExpression, zExpression, absent);
     }
 
     private void parseAnimationControllers(List<RawYsmModel.RawAnimationControllerFile> targetList, boolean readName) {
@@ -888,7 +910,7 @@ public class YSMBinaryDeserializer implements AutoCloseable{
             String functionName = reader.readString();
             String hash = reader.readString();
             byte[] data = reader.readByteArray();
-            model.functionFiles.put(functionName, new RawYsmModel.RawDataFile(hash, data));
+            model.functionFiles.put(functionName, new RawYsmModel.RawTextFile(hash, data));
         }
     }
 
@@ -941,8 +963,14 @@ public class YSMBinaryDeserializer implements AutoCloseable{
         return new SpecialImageResult(imageHash, imageData);
     }
 
-    private float[] readVector3D() {
-        return new float[]{reader.readFloat(), reader.readFloat(), reader.readFloat()};
+    private void readVector3D(float[] target) {
+        readVector3D(target, 0);
+    }
+
+    private void readVector3D(float[] target, int offset) {
+        target[offset] = reader.readFloat();
+        target[offset + 1] = reader.readFloat();
+        target[offset + 2] = reader.readFloat();
     }
 
     private void assignMainModels(List<RawYsmModel.RawGeometry> tempMainModels) {

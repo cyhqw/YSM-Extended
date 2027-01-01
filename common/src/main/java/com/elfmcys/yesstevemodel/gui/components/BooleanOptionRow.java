@@ -1,8 +1,9 @@
 package com.elfmcys.yesstevemodel.gui.components;
 
-import net.minecraft.client.gui.GuiGraphics;
 import com.elfmcys.yesstevemodel.gui.Option;
 import com.elfmcys.yesstevemodel.gui.OptionRow;
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import net.minecraft.client.gui.GuiGraphics;
 
 public class BooleanOptionRow extends OptionRow<Boolean> {
     public BooleanOptionRow(int x, int y, int width, int height, Option<Boolean> option) {
@@ -10,23 +11,34 @@ public class BooleanOptionRow extends OptionRow<Boolean> {
     }
 
     @Override
-    protected void renderControl(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        int size = Math.min(controlHeight(), 14);
-        int cx = controlX() + controlWidth() - size;
-        int cy = controlY() + (controlHeight() - size) / 2;
-        boolean value = option.get();
-        boolean hover = isMouseOverControl(mouseX, mouseY);
+    protected int controlWidth() {
+        if (theme.isDefaultConfig()) return 12;
+        return theme.isRounded() ? 28 : 24;
+    }
 
-        g.fill(cx, cy, cx + size, cy + size, blendBg(hover, 0xFF1A1A1A));
-        g.renderOutline(cx, cy, size, size, -1);
-        if (value) {
-            g.fill(cx + 3, cy + 3, cx + size - 3, cy + size - 3, -1);
+    @Override
+    protected void renderControl(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        boolean value = option.get();
+        boolean highlight = isMouseOverControl(mouseX, mouseY) || isFocused();
+        if (theme.isRounded()) {
+            WhiteRoundedUi.drawSwitch(g, controlX(), getY() + (height - 14) / 2, controlWidth(), 14, value, highlight, active, alpha);
+        } else if (theme.isDefaultConfig()) {
+            int x = controlX(), y = getY() + (height - 12) / 2;
+            g.fill(x, y, x + 12, y + 12, theme.surface());
+            g.renderOutline(x, y, 12, 12, value || isHovered() ? theme.accent() : theme.edge());
+            if (value) g.fill(x + 2, y + 2, x + 10, y + 10, theme.accent());
+        } else {
+            int left = controlX(), top = getY() + (height - 12) / 2, right = left + controlWidth();
+            g.fill(left, top, right, top + 12, value ? theme.primary() : theme.toolbar());
+            g.renderOutline(left, top, controlWidth(), 12, highlight ? theme.accent() : value ? theme.primary() : theme.edge());
+            int thumb = value ? right - 10 : left + 2;
+            g.fill(thumb, top + 2, thumb + 8, top + 10, value ? theme.onPrimary() : theme.muted());
         }
     }
 
     @Override
     public void onClick(double mouseX, double mouseY) {
-        if (isMouseOverControl(mouseX, mouseY)) {
+        if (theme.isDefaultConfig() || isMouseOverControl(mouseX, mouseY)) {
             option.setPending(!option.get());
         }
     }

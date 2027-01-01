@@ -9,5 +9,5 @@ pluginManagement {
 if (!JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
     throw new GradleException('Minecraft 1.21.1 requires JDK 21 to build (JAVA_HOME).')
 }
-rootProject.name = 'YSM-Extended'
+rootProject.name = 'YSM-Extended-1.21.1'
 include 'common', 'fabric', 'neoforge'

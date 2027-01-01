@@ -9,8 +9,8 @@ import java.util.Optional;
 
 public final class MaidCapabilityBridgeImpl {
     private MaidCapabilityBridgeImpl() {}
-    public static Optional<Object> get(Entity entity) {
+    public static Optional<MaidClientModel> get(Entity entity) {
         if (!(entity instanceof LivingEntity living) || !MaidClient.isMaid(entity)) return Optional.empty();
-        return ClientStateStore.get(entity, MaidClientModel.class, () -> new MaidClientModel(living)).map(model -> (Object) model);
+        return ClientStateStore.get(entity, MaidClientModel.class, () -> new MaidClientModel(living));
     }
 }

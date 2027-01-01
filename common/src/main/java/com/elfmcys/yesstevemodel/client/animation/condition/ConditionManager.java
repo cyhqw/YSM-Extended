@@ -5,17 +5,17 @@ import net.minecraft.world.InteractionHand;
 
 public class ConditionManager {
 
-    private final ConditionSwing SWING = new ConditionSwing(InteractionHand.MAIN_HAND);
+    private final ConditionSwing SWING;
 
-    private final ConditionSwing SWING_OFFHAND = new ConditionSwing(InteractionHand.OFF_HAND);
+    private final ConditionSwing SWING_OFFHAND;
 
-    private final ConditionUse USE_MAINHAND = new ConditionUse(InteractionHand.MAIN_HAND);
+    private final ConditionUse USE_MAINHAND;
 
-    private final ConditionUse USE_OFFHAND = new ConditionUse(InteractionHand.OFF_HAND);
+    private final ConditionUse USE_OFFHAND;
 
-    private final ConditionHold HOLD_MAINHAND = new ConditionHold(InteractionHand.MAIN_HAND);
+    private final ConditionHold HOLD_MAINHAND;
 
-    private final ConditionHold HOLD_OFFHAND = new ConditionHold(InteractionHand.OFF_HAND);
+    private final ConditionHold HOLD_OFFHAND;
 
     private final ConditionArmor ARMOR = new ConditionArmor();
 
@@ -26,6 +26,19 @@ public class ConditionManager {
     private final ConditionPassenger PASSENGER = new ConditionPassenger();
 
     private final ConditionChair CHAIR = new ConditionChair();
+
+    public ConditionManager() {
+        this(false, false);
+    }
+
+    public ConditionManager(boolean mainSpear, boolean offSpear) {
+        this.SWING = new ConditionSwing(InteractionHand.MAIN_HAND, mainSpear);
+        this.SWING_OFFHAND = new ConditionSwing(InteractionHand.OFF_HAND, offSpear);
+        this.USE_MAINHAND = new ConditionUse(InteractionHand.MAIN_HAND);
+        this.USE_OFFHAND = new ConditionUse(InteractionHand.OFF_HAND);
+        this.HOLD_MAINHAND = new ConditionHold(InteractionHand.MAIN_HAND, mainSpear);
+        this.HOLD_OFFHAND = new ConditionHold(InteractionHand.OFF_HAND, offSpear);
+    }
 
     public void addTest(String name) {
         this.SWING.addTest(name);

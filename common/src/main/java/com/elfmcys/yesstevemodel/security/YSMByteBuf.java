@@ -107,9 +107,9 @@ public class YSMByteBuf implements AutoCloseable {
         int len = readVarInt();
         checkReadableLength(len);
         if (len == 0) return "";
-        byte[] bytes = new byte[len];
-        buf.readBytes(bytes);
-        return new String(bytes, StandardCharsets.UTF_8);
+        String value = buf.toString(buf.readerIndex(), len, StandardCharsets.UTF_8);
+        buf.skipBytes(len);
+        return value;
     }
 
     private void checkReadableLength(int length) {

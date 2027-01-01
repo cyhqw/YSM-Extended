@@ -141,10 +141,7 @@ public class JsonAnimationControllerUtils {
             float[] values = new float[blendJsonObj.size()];
             int i = 0;
 
-            List<Map.Entry<String, JsonElement>> sortedBlend = new ArrayList<>(blendJsonObj.entrySet());
-            sortedBlend.sort(Comparator.comparingDouble(e -> Double.parseDouble(e.getKey())));
-
-            for (Map.Entry<String, JsonElement> blendEntry : sortedBlend) {
+            for (Map.Entry<String, JsonElement> blendEntry : blendJsonObj.entrySet()) {
                 keys[i] = Float.parseFloat(blendEntry.getKey());
                 values[i] = blendEntry.getValue().getAsFloat();
                 i++;

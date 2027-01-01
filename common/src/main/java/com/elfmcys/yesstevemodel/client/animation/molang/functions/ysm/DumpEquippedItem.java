@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.client.animation.molang.functions.ysm;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.context.IContext;
 import com.elfmcys.yesstevemodel.geckolib3.core.molang.funciton.entity.LivingEntityFunction;
 import com.elfmcys.yesstevemodel.geckolib3.util.MolangUtils;
@@ -21,7 +23,7 @@ public class DumpEquippedItem extends LivingEntityFunction {
         if (!context.entity().isDebugMode() || (slot = MolangUtils.parseSlotType(context, arguments, 0)) == null) {
             return null;
         }
-        ItemStack stack = context.entity().entity().getItemBySlot(slot);
+        ItemStack stack = PreviewContext.itemBySlot(context.entity().entity(), slot);
         if (stack.isEmpty() || (key = BuiltInRegistries.ITEM.getKey(stack.getItem())) == null) {
             return null;
         }

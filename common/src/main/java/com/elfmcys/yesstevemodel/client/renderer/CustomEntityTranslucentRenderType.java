@@ -3,7 +3,6 @@ package com.elfmcys.yesstevemodel.client.renderer;
 import com.elfmcys.yesstevemodel.YesSteveModel;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import net.minecraft.Util;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.resources.ResourceLocation;
@@ -11,13 +10,20 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Optional;
-import java.util.function.Function;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class CustomEntityTranslucentRenderType extends RenderType {
 
-    private static final Function<ResourceLocation, CustomEntityTranslucentRenderType> CACHE = Util.memoize(texture -> new CustomEntityTranslucentRenderType(texture));
-    private static final Function<ResourceLocation, RenderType> OPAQUE_CACHE = Util.memoize(texture -> alphaPass(texture, true));
-    private static final Function<ResourceLocation, RenderType> TRANSPARENT_CACHE = Util.memoize(texture -> alphaPass(texture, false));
+    private static final Map<ResourceLocation, CustomEntityTranslucentRenderType> CACHE = new ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, RenderType> OPAQUE_CACHE = new ConcurrentHashMap<>();
+    private static final Map<ResourceLocation, RenderType> TRANSPARENT_CACHE = new ConcurrentHashMap<>();
+
+    public static void release(ResourceLocation texture) {
+        CACHE.remove(texture);
+        OPAQUE_CACHE.remove(texture);
+        TRANSPARENT_CACHE.remove(texture);
+    }
 
     public static final ResourceLocation OPAQUE_SHADER = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_opaque");
     public static final ResourceLocation TRANSPARENT_SHADER = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "model_transparent");
@@ -51,7 +57,7 @@ public class CustomEntityTranslucentRenderType extends RenderType {
     }
 
     public static CustomEntityTranslucentRenderType get(ResourceLocation resourceLocation) {
-        return CACHE.apply(resourceLocation);
+        return CACHE.computeIfAbsent(resourceLocation, CustomEntityTranslucentRenderType::new);
     }
 
     public ResourceLocation texture() {
@@ -72,11 +78,11 @@ public class CustomEntityTranslucentRenderType extends RenderType {
     }
 
     public static RenderType opaquePass(ResourceLocation texture) {
-        return OPAQUE_CACHE.apply(texture);
+        return OPAQUE_CACHE.computeIfAbsent(texture, key -> alphaPass(key, true));
     }
 
     public static RenderType transparentPass(ResourceLocation texture) {
-        return TRANSPARENT_CACHE.apply(texture);
+        return TRANSPARENT_CACHE.computeIfAbsent(texture, key -> alphaPass(key, false));
     }
 
     private static RenderType alphaPass(ResourceLocation texture, boolean opaque) {

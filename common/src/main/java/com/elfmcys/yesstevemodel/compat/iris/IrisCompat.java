@@ -1,10 +1,12 @@
 package com.elfmcys.yesstevemodel.compat.iris;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import dev.architectury.platform.Platform;
 
 /** Optional Iris API access shared by Fabric and NeoForge, without a hard Iris dependency. */
 public final class IrisCompat {
-    private static final IrisShaderBridge API = findApi();
+    private static final boolean INSTALLED = Platform.isModLoaded("iris");
+    private static final IrisShaderBridge API = INSTALLED ? findApi() : null;
 
     private IrisCompat() {
     }
@@ -15,7 +17,12 @@ public final class IrisCompat {
 
     public static boolean isShaderPackInUse() {
         // Cache only method lookup, never the current shader pack or render pass.
-        return API != null && API.isShaderPackInUse();
+        return API != null && API.isShaderPackInUse(false);
+    }
+
+    /** Custom pipelines require a confirmed inactive shader pack when Iris is present. */
+    public static boolean allowsCustomPipelines() {
+        return !INSTALLED || API != null && !API.isShaderPackInUse(true);
     }
 
     public static boolean isRenderingShadowPass() {

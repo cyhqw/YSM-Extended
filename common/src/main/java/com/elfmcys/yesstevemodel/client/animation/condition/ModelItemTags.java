@@ -1,11 +1,15 @@
 package com.elfmcys.yesstevemodel.client.animation.condition;
 
 import com.elfmcys.yesstevemodel.YesSteveModel;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.*;
+import net.minecraft.world.item.component.Tool;
+import net.minecraft.world.level.block.Block;
 
 /** Local item categories for model expressions; does not modify Minecraft's item tags. */
 public final class ModelItemTags {
@@ -28,9 +32,11 @@ public final class ModelItemTags {
         return switch (tag.location().getPath()) {
             case "axes" -> item instanceof AxeItem || stack.is(ItemTags.AXES);
             case "hoes" -> item instanceof HoeItem || stack.is(ItemTags.HOES);
-            case "pickaxes" -> item instanceof PickaxeItem || stack.is(ItemTags.PICKAXES);
+            case "pickaxes" -> item instanceof PickaxeItem || stack.is(ItemTags.PICKAXES)
+                    || hasToolRule(stack, BlockTags.MINEABLE_WITH_PICKAXE);
             case "shovels" -> item instanceof ShovelItem || stack.is(ItemTags.SHOVELS);
-            case "swords" -> item instanceof SwordItem || stack.is(ItemTags.SWORDS);
+            case "swords" -> item instanceof SwordItem || stack.is(ItemTags.SWORDS)
+                    || hasToolRule(stack, BlockTags.SWORD_EFFICIENT);
             case "bows" -> item instanceof BowItem || stack.is(COMMON_BOWS);
             case "crossbows" -> item instanceof CrossbowItem || stack.is(COMMON_CROSSBOWS);
             case "fishing_rods" -> item instanceof FishingRodItem || stack.is(COMMON_FISHING_RODS);
@@ -39,6 +45,12 @@ public final class ModelItemTags {
             case "throwable_potion" -> item instanceof ThrowablePotionItem;
             default -> false;
         };
+    }
+
+    private static boolean hasToolRule(ItemStack stack, TagKey<Block> blocks) {
+        // A component-defined tool can use the vanilla rules on a plain Item in 1.21.1 too.
+        Tool tool = stack.get(DataComponents.TOOL);
+        return tool != null && tool.rules().stream().anyMatch(rule -> rule.blocks().unwrapKey().filter(blocks::equals).isPresent());
     }
 
     private static TagKey<Item> common(String path) {

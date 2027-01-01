@@ -1,31 +1,32 @@
 package com.elfmcys.yesstevemodel.client.gui.button;
 
-import com.elfmcys.yesstevemodel.YesSteveModel;
+import net.minecraft.network.chat.Style;
+import com.elfmcys.yesstevemodel.gui.UiIcon;
 import com.elfmcys.yesstevemodel.client.gui.ISpecialWidget;
-import net.fabricmc.api.EnvType;
-import net.fabricmc.api.Environment;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.StateSwitchingButton;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
-
-
+import com.elfmcys.yesstevemodel.gui.WhiteRoundedUi;
+import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.AbstractButton;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.locale.Language;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
 
-@Environment(EnvType.CLIENT)
-public class ConfigCheckBox extends StateSwitchingButton implements ISpecialWidget {
-
-    private static final ResourceLocation location = ResourceLocation.fromNamespaceAndPath(YesSteveModel.MOD_ID, "texture/roulette.png");
-
-    private final Consumer<Boolean> consumer2;
-
-    private final Component component2;
+public class ConfigCheckBox extends AbstractButton implements ISpecialWidget {
+    private final Consumer<Boolean> consumer;
+    private final Component label;
+    private int labelWidth = -1;
+    private FormattedCharSequence displayLabel;
+    private boolean isStateTriggered;
 
     public ConfigCheckBox(int x, int y, int width, Component component, Consumer<Boolean> consumer) {
-        super(x, y, width, 12, false);
-        this.component2 = component;
-        this.consumer2 = consumer;
+        super(x, y, width, 12, component);
+        this.label = component;
+        this.consumer = consumer;
         setMessage(component);
     }
 
@@ -34,13 +35,55 @@ public class ConfigCheckBox extends StateSwitchingButton implements ISpecialWidg
     }
 
     public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-        guiGraphics.blit(location, getX(), getY(), this.isStateTriggered ? 128 : 0,
-                isHoveredOrFocused() ? 12 : 0, 12, 12);
-        guiGraphics.drawString(Minecraft.getInstance().font, this.component2, getX() + 14, getY() + 2, -1, false);
+        int tint = Math.round(alpha * 255.0F) << 24 | (active ? textColor() : disabledTextColor());
+        drawIndicator(guiGraphics, isStateTriggered, tint);
+        Font font = Minecraft.getInstance().font;
+        int labelOffset = labelOffset();
+        int available = Math.max(1, getWidth() - (labelOffset + 2));
+        if (available != labelWidth) {
+            labelWidth = available;
+            List<FormattedText> lines = font.getSplitter().splitLines(label, available, Style.EMPTY);
+            FormattedText text = lines.isEmpty() ? FormattedText.EMPTY : lines.getFirst();
+            if (lines.size() > 1) {
+                text = FormattedText.composite(font.substrByWidth(text, Math.max(0, available - font.width("…"))), Component.literal("…"));
+            }
+            displayLabel = Language.getInstance().getVisualOrder(text);
+        }
+        guiGraphics.drawString(font, displayLabel, getX() + labelOffset, getY() + 2, tint, false);
     }
 
-    public void onClick(double mouseX, double mouseY) {
-        this.isStateTriggered = !this.isStateTriggered;
-        this.consumer2.accept(Boolean.valueOf(this.isStateTriggered));
+    protected int labelOffset() {
+        return WhiteRoundedUi.active() ? 19 : 14;
+    }
+
+    protected int textColor() {
+        return WhiteRoundedUi.active() ? 0xF8FAFC : 0xFFFFFF;
+    }
+
+    protected int disabledTextColor() {
+        return WhiteRoundedUi.active() ? 0x64748B : 0xA1ABAF;
+    }
+
+    protected void drawIndicator(GuiGraphics graphics, boolean checked, int tint) {
+        if (WhiteRoundedUi.active()) {
+            WhiteRoundedUi.drawCheckboxMark(graphics, getX() + 2, getY() + 1, 10, checked, isHoveredOrFocused(), active, alpha);
+        } else {
+            int color = active && isHoveredOrFocused() ? (tint & 0xFF000000) | 0x91C9FF : tint;
+            (checked ? UiIcon.SELECT_ALL : UiIcon.SQUARE).draw(graphics, getX(), getY(), 12, color);
+        }
+    }
+
+    public void onPress() {
+        isStateTriggered = !isStateTriggered;
+        consumer.accept(isStateTriggered);
+    }
+
+    public void setStateTriggered(boolean triggered) {
+        isStateTriggered = triggered;
+    }
+
+    @Override
+    protected void updateWidgetNarration(NarrationElementOutput output) {
+        defaultButtonNarrationText(output);
     }
 }

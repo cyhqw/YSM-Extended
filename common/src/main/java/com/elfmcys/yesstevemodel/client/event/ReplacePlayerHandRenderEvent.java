@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.client.event;
 import com.elfmcys.yesstevemodel.capability.PlayerCapability;
 import com.elfmcys.yesstevemodel.client.model.ModelAssembly;
 import com.elfmcys.yesstevemodel.client.renderer.RendererManager;
+import com.elfmcys.yesstevemodel.client.wheel.WheelCamera;
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -21,24 +22,20 @@ public class ReplacePlayerHandRenderEvent {
         if (GeneralConfig.DISABLE_SELF_MODEL.get() || GeneralConfig.DISABLE_SELF_HANDS.get()) {
             return false;
         }
-        if (!(player instanceof LocalPlayer localPlayer)) {
+        if (!(player instanceof LocalPlayer localPlayer) || WheelCamera.showingBody()) {
             return false;
         }
-        boolean[] cancelled = {false};
-        PlayerCapability.get(localPlayer).ifPresent(cap -> {
-            if (!cap.isModelActive()) {
-                return;
-            }
-            ModelAssembly context = cap.getModelAssembly();
-            if (context == null || context.getAnimationBundle() == null || !hasArmBone(arm, context.getAnimationBundle().getArmModel())) {
-                return;
-            }
-            cancelled[0] = RendererManager.getHandRenderer().renderHandItem(localPlayer, context, cap, arm, poseStack, bufferSource, packedLight, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
-        });
-        return cancelled[0];
+        PlayerCapability capability = PlayerCapability.get(localPlayer).filter(PlayerCapability::isModelActive).orElse(null);
+        if (capability == null) return false;
+        ModelAssembly assembly = capability.getModelAssembly();
+        if (assembly == null || assembly.getAnimationBundle() == null
+                || !hasArmBone(arm, assembly.getAnimationBundle().getArmModel())) return false;
+        return RendererManager.getHandRenderer().renderHandItem(localPlayer, assembly, capability, arm, poseStack,
+                bufferSource, packedLight, Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(true));
     }
 
     private static boolean hasArmBone(HumanoidArm humanoidArm, GeoModel meshData) {
+        if (meshData == null) return false;
         if (humanoidArm == HumanoidArm.LEFT) {
             return meshData.hasCustomLeftHand;
         }

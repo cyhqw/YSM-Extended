@@ -1,6 +1,7 @@
 package com.elfmcys.yesstevemodel;
 
 import com.elfmcys.yesstevemodel.config.GeneralConfig;
+import com.elfmcys.yesstevemodel.config.ModelFolders;
 import com.elfmcys.yesstevemodel.config.ServerConfig;
 import com.elfmcys.yesstevemodel.network.NetworkHandler;
 import com.elfmcys.yesstevemodel.event.YsmEventBootstrap;
@@ -23,6 +24,7 @@ public class YesSteveModel {
 
     public static void init() {
         LOGGER.info("Initializing YesSteveModel, platform: " + PlatformAPI.getPlatformName());
+        ModelFolders.migrateLegacy();
         initConfig();
         com.elfmcys.yesstevemodel.model.cache.DecompressionBudget.setLimitsSupplier(() -> {
             long modelMiB = PlatformAPI.isServer()
@@ -46,7 +48,7 @@ public class YesSteveModel {
         if (!PlatformAPI.isServer()) {
             ConfigRegistration.register(MOD_ID, ModConfig.Type.CLIENT, GeneralConfig.buildSpec());
         }
-        ConfigRegistration.register(MOD_ID, ModConfig.Type.SERVER, ServerConfig.buildSpec());
+        ConfigRegistration.registerServer(MOD_ID, ServerConfig.buildSpec());
     }
 
     /** @deprecated Compatibility entry point. The Java implementation is always available. */

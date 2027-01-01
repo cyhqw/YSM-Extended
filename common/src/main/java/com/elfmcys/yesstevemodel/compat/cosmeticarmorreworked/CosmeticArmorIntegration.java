@@ -1,5 +1,7 @@
 package com.elfmcys.yesstevemodel.compat.cosmeticarmorreworked;
 
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
+
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -21,7 +23,7 @@ public final class CosmeticArmorIntegration {
     }
 
     public static ItemStack getArmorItem(LivingEntity entity, EquipmentSlot slot) {
-        return cosmetic(entity, slot).orElseGet(() -> entity.getItemBySlot(slot));
+        return cosmetic(entity, slot).orElseGet(() -> PreviewContext.itemBySlot(entity, slot));
     }
 
     public static ItemStack getElytraItem(LivingEntity entity) {
@@ -30,7 +32,7 @@ public final class CosmeticArmorIntegration {
         if (cosmetic.isPresent() && cosmetic.get().is(Items.ELYTRA)) return cosmetic.get();
         ItemStack accessoryElytra = ElytraSlotIntegration.getElytraItem(entity);
         if (!accessoryElytra.isEmpty()) return accessoryElytra;
-        ItemStack chest = cosmetic.orElseGet(() -> entity.getItemBySlot(EquipmentSlot.CHEST));
+        ItemStack chest = cosmetic.orElseGet(() -> PreviewContext.itemBySlot(entity, EquipmentSlot.CHEST));
         return chest.is(Items.ELYTRA) ? chest : ItemStack.EMPTY;
     }
 

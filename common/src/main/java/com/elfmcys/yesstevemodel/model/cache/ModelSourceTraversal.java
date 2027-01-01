@@ -6,15 +6,18 @@ import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import java.util.zip.ZipException;
 
 import static com.elfmcys.yesstevemodel.model.cache.ModelSourceScanner.*;
 
 /** Locates models without parsing them; archive paths are borrowed only during a visitor call. */
 public final class ModelSourceTraversal {
-    private ModelSourceTraversal() {}
+    private final Set<String> models = ConcurrentHashMap.newKeySet();
+    private final Set<String> packs = ConcurrentHashMap.newKeySet();
 
     public record ModelSource(String id, Path path, Path sourceFile, @Nullable String archiveEntry,
                               boolean binary) {}
@@ -33,51 +36,99 @@ public final class ModelSourceTraversal {
         return walk(root, scan, allowed, visitor, true);
     }
 
+    /** Use one traversal per catalog, visiting roots from highest to lowest priority. */
+    public boolean walkFirst(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor) {
+        return walkParallel(root, scan, allowed, new Visitor() {
+            @Override
+            public void model(ModelSource source) {
+                if (models.add(source.id())) visitor.model(source);
+            }
+
+            @Override
+            public void pack(Path directory, String folderPath) {
+                if (packs.add(folderPath)) visitor.pack(directory, folderPath);
+            }
+
+            @Override
+            public void failed(Path source, Exception error) {
+                visitor.failed(source, error);
+            }
+        });
+    }
+
+    public boolean walkCustom(List<Path> roots, SourceScan scan, Visitor visitor) {
+        boolean complete = true;
+        for (Path root : roots) complete &= walkFirst(root, scan, path -> true, visitor);
+        return complete;
+    }
+
     private static boolean walk(Path root, SourceScan scan, Predicate<Path> allowed, Visitor visitor,
                                 boolean parallel) {
         Path base = root.toAbsolutePath().normalize();
-        AtomicBoolean complete = new AtomicBoolean(true);
+        boolean complete = true;
         try {
             SourceTree tree = inventory(base, scan);
-            visitDirectory(base, "", tree, null, allowed, visitor, parallel);
-            forEach(tree.zipFiles().stream().filter(allowed).toList(), parallel, zip -> {
-                if (!visitArchive(base, zip, visitor, parallel)) complete.set(false);
-            });
+            List<Path> folders = tree.modelFolders();
+            visitDirectory(base, "", tree, folders, null, allowed, visitor, parallel);
+            // Different archives can contain the same ID. Match discovery's sorted archive order.
+            for (Path zip : tree.zipFiles(folders)) {
+                if (allowed.test(zip)) complete &= visitArchive(base, zip, scan, visitor, parallel);
+            }
         } catch (IOException error) {
-            complete.set(false);
             visitor.failed(base, error);
+            return false;
         }
-        return complete.get() && scan.complete();
+        return complete && scan.complete();
     }
 
-    private static boolean visitArchive(Path base, Path zip, Visitor visitor, boolean parallel) {
+    /** Use the same entry names during discovery and subsequent on-demand reads. */
+    public static FileSystem openArchive(Path zip) throws IOException {
+        try {
+            return FileSystems.newFileSystem(zip, Map.of());
+        } catch (ZipException invalidName) {
+            // Older Windows archivers wrote Chinese entry names without the UTF-8 flag.
+            if (!"invalid CEN header (bad entry name)".equals(invalidName.getMessage())) throw invalidName;
+            try {
+                return FileSystems.newFileSystem(zip, Map.of("encoding", "GB18030"));
+            } catch (IOException | IllegalArgumentException fallback) {
+                invalidName.addSuppressed(fallback);
+                throw invalidName;
+            }
+        }
+    }
+
+    private static boolean visitArchive(Path base, Path zip, SourceScan scan, Visitor visitor, boolean parallel) {
         String prefix = relative(base, zip.getParent());
         if (!prefix.isEmpty()) prefix += '/';
-        try (FileSystem filesystem = FileSystems.newFileSystem(zip, Map.of())) {
+        try (FileSystem filesystem = openArchive(zip)) {
             Path root = filesystem.getPath("/");
-            SourceScan scan = new SourceScan();
-            SourceTree tree = inventory(root, scan);
-            if (tree.isModelFolder(root)) {
-                String name = zip.getFileName().toString();
-                visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
-                        root, zip, "/", false));
-            } else {
-                visitDirectory(root, prefix, tree, zip, path -> true, visitor, parallel);
+            try {
+                SourceTree tree = inventory(root, scan);
+                if (tree.isModelFolder(root)) {
+                    String name = zip.getFileName().toString();
+                    visitor.model(new ModelSource(prefix + name.substring(0, name.length() - 4),
+                            root, zip, "/", false));
+                } else {
+                    visitDirectory(root, prefix, tree, tree.modelFolders(), zip, path -> true, visitor, parallel);
+                }
+                if (!tree.complete()) throw new IOException("Incomplete archive inventory: " + zip);
+                return true;
+            } finally {
+                scan.releaseArchive(root);
             }
-            return scan.complete();
         } catch (Exception error) {
             visitor.failed(zip, error);
             return false;
         }
     }
 
-    private static void visitDirectory(Path root, String prefix, SourceTree tree, @Nullable Path archive,
-                                       Predicate<Path> allowed, Visitor visitor, boolean parallel) {
+    private static void visitDirectory(Path root, String prefix, SourceTree tree, List<Path> folders,
+                                       @Nullable Path archive, Predicate<Path> allowed, Visitor visitor,
+                                       boolean parallel) {
         for (Path directory : tree.packDirectories()) {
             String relative = relative(root, directory);
             visitor.pack(directory, prefix + relative + (relative.endsWith("/") ? "" : "/"));
         }
-        List<Path> folders = tree.modelFolders();
         forEach(folders.stream().filter(allowed).toList(), parallel,
                 path -> visitor.model(locate(root, path, prefix, archive, false)));
         forEach(tree.ysmFiles(folders).stream().filter(allowed).toList(), parallel,

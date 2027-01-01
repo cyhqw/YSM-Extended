@@ -78,6 +78,13 @@ public class AnimationEvent<T extends AnimatableEntity<?>> {
         return this.isFirstPerson;
     }
 
+    public AnimationEvent<T> asWorldPose() {
+        AnimationEvent<T> event = new AnimationEvent<>(this.animatable, this.limbSwing, this.limbSwingAmount,
+                this.tickCount, this.partialTick, this.frameTime, this.isMoving, false, this.modelData);
+        event.currentTick = this.currentTick;
+        return event;
+    }
+
     public PredicateBasedController<T> getController() {
         return this.controller;
     }

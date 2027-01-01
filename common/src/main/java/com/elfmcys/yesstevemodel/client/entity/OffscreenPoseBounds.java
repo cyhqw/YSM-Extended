@@ -24,7 +24,7 @@ public final class OffscreenPoseBounds {
 
         for (int index = 0; index < count; index++) {
             GeoModel.BakedBone bone = bones.get(index);
-            if (bone == null || bone.parentIdx < -1 || bone.parentIdx >= count || bone.cubes == null
+            if (bone == null || bone.parentIdx < -1 || bone.parentIdx >= count || bone.geometry == null
                     || !Float.isFinite(bone.pivotX) || !Float.isFinite(bone.pivotY) || !Float.isFinite(bone.pivotZ)
                     || !Float.isFinite(bone.rotX) || !Float.isFinite(bone.rotY) || !Float.isFinite(bone.rotZ)) {
                 return Double.NaN;
@@ -56,23 +56,18 @@ public final class OffscreenPoseBounds {
         double radius = 0;
         boolean hasVertices = false;
         for (int index = 0; index < count; index++) {
-            for (GeoModel.BakedCube cube : bones.get(index).cubes) {
-                if (cube == null || cube.quads == null) return Double.NaN;
-                for (GeoModel.BakedQuad quad : cube.quads) {
-                    if (quad == null || !finite(quad.positions, 12) || !finite(quad.uvs, 8)
-                            || !finite(quad.normal, 3)) return Double.NaN;
-                    for (int vertex = 0; vertex < 12; vertex += 3) {
-                        // |p + R(v - p)| <= |v| + 2|p|; apply it for the bone and every ancestor.
-                        double distance = length(quad.positions[vertex], quad.positions[vertex + 1],
-                                quad.positions[vertex + 2]) + ancestorOffsets[index];
-                        radius = Math.max(radius, distance);
-                        hasVertices = true;
-                    }
-                }
+            var geometry = bones.get(index).geometry;
+            if (!geometry.hasFiniteAttributes()) return Double.NaN;
+            for (int vertex = 0; vertex < geometry.positionFloats(); vertex += 3) {
+                // |p + R(v - p)| <= |v| + 2|p|; apply it for the bone and every ancestor.
+                double distance = length(geometry.position(vertex), geometry.position(vertex + 1),
+                        geometry.position(vertex + 2)) + ancestorOffsets[index];
+                radius = Math.max(radius, distance);
+                hasVertices = true;
             }
         }
         if (!hasVertices || !Double.isFinite(radius)) return Double.NaN;
-        // Keep float transform roundoff away from the culling boundary, even for deep hierarchies.
+        // Keep float transform roundoff clear of culling, even for deep hierarchies.
         return Math.nextUp(radius * (1 + count * 0.0001) + 0.01);
     }
 
@@ -80,9 +75,4 @@ public final class OffscreenPoseBounds {
         return Math.sqrt((double) x * x + (double) y * y + (double) z * z);
     }
 
-    private static boolean finite(float[] values, int expectedLength) {
-        if (values == null || values.length != expectedLength) return false;
-        for (float value : values) if (!Float.isFinite(value)) return false;
-        return true;
-    }
 }

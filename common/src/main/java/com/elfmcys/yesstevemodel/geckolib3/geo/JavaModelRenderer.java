@@ -1,9 +1,10 @@
-
-
 package com.elfmcys.yesstevemodel.geckolib3.geo;
 
 import com.elfmcys.yesstevemodel.client.renderer.ModelPreviewRenderer;
 import com.elfmcys.yesstevemodel.client.renderer.CustomEntityTranslucentRenderType;
+import com.elfmcys.yesstevemodel.client.texture.TextureAlpha;
+import com.elfmcys.yesstevemodel.compat.iris.IrisCompat;
+import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCompat;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -14,13 +15,157 @@ import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
-import org.joml.Vector3f;
-import org.joml.Vector4f;
-import com.elfmcys.yesstevemodel.compat.oculus.OculusCompat;
-import com.elfmcys.yesstevemodel.compat.realcamera.RealCameraCompat;
+import org.joml.Matrix4fc;
 
-/** CPU bone transforms and vertex submission using the Java renderer. */
+import java.util.List;
+import java.util.function.IntPredicate;
+
+/** Resolves bone poses once for both the GPU and CPU rendering paths. */
 public class JavaModelRenderer {
+    private static final PoseStack.Pose IDENTITY = new PoseStack().last();
+
+    private interface BoneSink {
+        void draw(int index, int part, BakedGeometry geometry, int light);
+    }
+
+    /** Extract once while the animation is current; never retain a scratch lease in a render state. */
+    public static PreparedModelMesh prepareMesh(PoseStack.Pose localPose, GeoModel model,
+            float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
+            int packedOverlay, float red, float green, float blue, float alpha) {
+        return prepareMesh(localPose, model, boneParams, stateBuffer, renderPartMask, packedLight,
+                packedOverlay, red, green, blue, alpha, -1);
+    }
+
+    static PreparedModelMesh prepareMesh(PoseStack.Pose localPose, GeoModel model,
+            float[] boneParams, float[] stateBuffer, int renderPartMask, int packedLight,
+            int packedOverlay, float red, float green, float blue, float alpha, int textureIndex) {
+        int color = PreparedModelMesh.packColor(red, green, blue, alpha);
+        if (model.bakedBones == null || model.bakedBones.isEmpty()) {
+            return new PreparedModelMesh(List.of(), packedOverlay, color);
+        }
+        var parts = new SkinPose.Builder(model, textureIndex, packedOverlay, color, GpuSkinRenderer.enabled());
+        try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
+            renderModelInto(selectPart(renderPartMask), (index, mask, geometry, light) -> parts.add(index, light, scratch),
+                    localPose, null, model, boneParams, stateBuffer, packedLight, scratch);
+        }
+        return parts.build();
+    }
+
+    public record HandMeshes(PreparedModelMesh left, PreparedModelMesh right, PreparedModelMesh background) {}
+
+    public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots, int light, int overlay) {
+        return prepareHands(pose, model, params, pivots, light, overlay, -1);
+    }
+
+    public static HandMeshes prepareHands(PoseStack.Pose pose, GeoModel model, float[] params, float[] pivots,
+            int light, int overlay, int textureIndex) {
+        if (model.bakedBones == null || model.bakedBones.isEmpty()) {
+            var empty = new PreparedModelMesh(List.of(), overlay, -1);
+            return new HandMeshes(model.hasCustomLeftHand ? empty : null, model.hasCustomRightHand ? empty : null,
+                    model.hasCustomLimbs ? empty : null);
+        }
+        boolean gpu = GpuSkinRenderer.enabled();
+        var left = model.hasCustomLeftHand ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        var right = model.hasCustomRightHand ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        var background = model.hasCustomLimbs ? new SkinPose.Builder(model, textureIndex, overlay, -1, gpu) : null;
+        if (left != null || right != null || background != null) {
+            IntPredicate selected = part -> switch (part) {
+                case LayerTypeConstants.TYPE_LEFT -> left != null;
+                case LayerTypeConstants.TYPE_RIGHT -> right != null;
+                case 3 -> true;
+                default -> false;
+            };
+            try (var scratch = MeshRenderScratch.acquire(model.bakedBones.size())) {
+                renderModelInto(selected, (index, part, geometry, packedLight) -> {
+                    if (part == 3) {
+                        var shared = background != null ? background : left != null ? left : right;
+                        shared.add(index, packedLight, scratch);
+                        if (left != null && left != shared) left.share(index, shared);
+                        if (right != null && right != shared) right.share(index, shared);
+                    } else if (part == LayerTypeConstants.TYPE_LEFT) {
+                        left.add(index, packedLight, scratch);
+                    } else {
+                        right.add(index, packedLight, scratch);
+                    }
+                }, pose, null, model, params, pivots, light, scratch);
+            }
+        }
+        return new HandMeshes(handMesh(left), handMesh(right), handMesh(background));
+    }
+
+    private static PreparedModelMesh handMesh(SkinPose.Builder parts) {
+        return parts == null ? null : parts.build();
+    }
+
+    private interface PassEmitter {
+        void emit(VertexConsumer consumer, int pass);
+    }
+
+    private static boolean splitAlphaPasses() {
+        // Keep the host's shader and batch ownership when Iris supplies its world or hand programs.
+        return CustomEntityTranslucentRenderType.alphaPassesReady()
+                && IrisCompat.allowsCustomPipelines();
+    }
+
+    private static boolean isPreview() {
+        return ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer();
+    }
+
+    private static Matrix4f viewProjection() {
+        return new Matrix4f(RenderSystem.getProjectionMatrix()).mul(RenderSystem.getModelViewMatrix());
+    }
+
+    private static void drawAlphaPasses(MultiBufferSource.BufferSource buffers, ResourceLocation texture,
+                                        int passes, PassEmitter emitter) {
+        if ((passes & TextureAlpha.OPAQUE_PASS) != 0) {
+            RenderType opaque = CustomEntityTranslucentRenderType.opaquePass(texture);
+            emitter.emit(buffers.getBuffer(opaque), TextureAlpha.OPAQUE_PASS);
+            buffers.endBatch(opaque);
+        }
+        if ((passes & TextureAlpha.TRANSPARENT_PASS) != 0) {
+            RenderType transparent = CustomEntityTranslucentRenderType.transparentPass(texture);
+            emitter.emit(buffers.getBuffer(transparent), TextureAlpha.TRANSPARENT_PASS);
+            buffers.endBatch(transparent);
+        }
+    }
+
+    /** Hands reuse the same frozen pose for both eyes and any extra first-person passes. */
+    public static void renderPreparedHand(MultiBufferSource buffers, PoseStack.Pose pose,
+                                          PreparedModelMesh mesh, ResourceLocation texture) {
+        boolean capture = RealCameraCompat.isVertexCapture(buffers);
+        if (capture || !(buffers instanceof MultiBufferSource.BufferSource immediate) || !splitAlphaPasses()) {
+            var transform = PreparedModelMesh.SubmissionPose.capture(pose, viewProjection(),
+                    capture || IrisCompat.isShaderPackInUse());
+            RenderType type = capture ? RenderType.entityTranslucent(texture) : CustomEntityTranslucentRenderType.get(texture);
+            mesh.emitTransformed(buffers.getBuffer(type), transform, 0);
+            return;
+        }
+        drawPrepared(immediate, pose, mesh, CustomEntityTranslucentRenderType.get(texture));
+    }
+
+    private static void drawPrepared(MultiBufferSource.BufferSource buffers, PoseStack.Pose pose,
+                                     PreparedModelMesh mesh, RenderType type) {
+        if (mesh.isEmpty()) return;
+        var transform = PreparedModelMesh.SubmissionPose.capture(pose, viewProjection(), isPreview());
+        if (mesh.skin != null && GpuSkinRenderer.draw(buffers, type, mesh.skin, transform)) return;
+        if (!(type instanceof CustomEntityTranslucentRenderType translucent)) {
+            mesh.emitTransformed(buffers.getBuffer(type), transform, 0);
+        } else if (mesh.hasSharedTransforms()) {
+            PreparedModelMesh transformed = mesh.transformed(transform);
+            drawAlphaPasses(buffers, translucent.texture(), transformed.alphaPasses(), transformed::emitPass);
+        } else {
+            drawAlphaPasses(buffers, translucent.texture(), mesh.alphaPasses(),
+                    (consumer, pass) -> mesh.emitTransformed(consumer, transform, pass));
+        }
+    }
+
+    static void renderCutout(MultiBufferSource.BufferSource buffers, RenderType type, PoseStack.Pose pose,
+            GeoModel model, float[] boneParams, float[] stateBuffer, int packedLight, int packedOverlay,
+            float red, float green, float blue, float alpha) {
+        var mesh = prepareMesh(IDENTITY, model, boneParams, stateBuffer, 0, packedLight, packedOverlay,
+                red, green, blue, alpha);
+        drawPrepared(buffers, pose, mesh, type);
+    }
 
     /** Model rendering with Iris-managed shaders or the original fragment-level alpha passes. */
     public static void renderMeshWithAlphaPasses(MultiBufferSource buffers, PoseStack.Pose pose, GeoModel model,
@@ -34,56 +179,25 @@ public class JavaModelRenderer {
                     red, green, blue, alpha);
             return;
         }
-        if (!ModelPreviewRenderer.isPreview() && !ModelPreviewRenderer.isExtraPlayer()
-                && OculusCompat.isShaderPackInUse()) {
-            // Keep vanilla shader states so Iris selects its hand/world programs, but retain
-            // model submission order: centroid sorting can move intersecting translucent
-            // faces ahead of opaque geometry and hide it through depth writes.
-            // Iris also defers hand batches, so let the supplied buffer source own the flush.
+        if (!(buffers instanceof MultiBufferSource.BufferSource immediate) || !splitAlphaPasses()) {
+            // Outline and other wrapped consumers retain their own geometry routing.
             renderMesh(buffers.getBuffer(CustomEntityTranslucentRenderType.get(texture)), pose, model,
                     boneParams, stateBuffer, textureIndex, renderPartMask, packedLight, packedOverlay,
                     red, green, blue, alpha, texture);
             return;
         }
-        if (!(buffers instanceof MultiBufferSource.BufferSource immediate)
-                || !CustomEntityTranslucentRenderType.alphaPassesReady()) {
-            // Outline and other wrapped consumers must retain their existing geometry routing.
-            renderMesh(buffers.getBuffer(CustomEntityTranslucentRenderType.get(texture)), pose, model,
-                    boneParams, stateBuffer, textureIndex, renderPartMask, packedLight, packedOverlay,
-                    red, green, blue, alpha, texture);
-            return;
-        }
-        MeshRenderScratch prepared = prepareMesh(pose, model, boneParams, stateBuffer, renderPartMask,
-                packedLight, packedOverlay, red, green, blue, alpha);
-        if (prepared != null) {
-            try (prepared) {
-                RenderType opaque = CustomEntityTranslucentRenderType.opaquePass(texture);
-                prepared.emit(immediate.getBuffer(opaque), packedOverlay, red, green, blue, alpha);
-                immediate.endBatch(opaque);
-                RenderType transparent = CustomEntityTranslucentRenderType.transparentPass(texture);
-                prepared.emit(immediate.getBuffer(transparent), packedOverlay, red, green, blue, alpha);
-                immediate.endBatch(transparent);
-            }
-            return;
-        }
-        RenderType opaque = CustomEntityTranslucentRenderType.opaquePass(texture);
-        renderMesh(immediate.getBuffer(opaque), pose, model, boneParams, stateBuffer, textureIndex,
-                renderPartMask, packedLight, packedOverlay, red, green, blue, alpha, texture);
-        immediate.endBatch(opaque);
-
-        RenderType transparent = CustomEntityTranslucentRenderType.transparentPass(texture);
-        renderMesh(immediate.getBuffer(transparent), pose, model, boneParams, stateBuffer, textureIndex,
-                renderPartMask, packedLight, packedOverlay, red, green, blue, alpha, texture);
-        immediate.endBatch(transparent);
+        var mesh = prepareMesh(IDENTITY, model, boneParams, stateBuffer, renderPartMask, packedLight,
+                packedOverlay, red, green, blue, alpha, textureIndex);
+        drawPrepared(immediate, pose, mesh, CustomEntityTranslucentRenderType.get(texture));
     }
 
     public static void renderMesh(VertexConsumer buffer, PoseStack.Pose pose, GeoModel model, float[] boneParams, float[] stateBuffer, int textureIndex, int renderPartMask, int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
         renderMesh(buffer, pose, model, boneParams, stateBuffer, textureIndex, renderPartMask, packedLight, packedOverlay, red, green, blue, alpha, null);
     }
 
-    public static void renderMesh(VertexConsumer buffer, PoseStack.Pose pose, GeoModel model, float[] boneParams, float[] stateBuffer, int textureIndex, int renderPartMask, int packedLight, int packedOverlay, float red, float green, float blue, float alpha, net.minecraft.resources.ResourceLocation textureLocation) {
-        boolean isPreview = ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer();
-        renderModel(buffer, pose, null, false, model, boneParams,
+    public static void renderMesh(VertexConsumer buffer, PoseStack.Pose pose, GeoModel model, float[] boneParams, float[] stateBuffer, int textureIndex, int renderPartMask, int packedLight, int packedOverlay, float red, float green, float blue, float alpha, ResourceLocation textureLocation) {
+        boolean isPreview = isPreview();
+        renderModel(buffer, pose, viewProjection(), false, model, boneParams,
                 stateBuffer, textureIndex, renderPartMask, packedLight, packedOverlay,
                 red, green, blue, alpha, isPreview);
     }
@@ -94,13 +208,13 @@ public class JavaModelRenderer {
             int packedLight, int packedOverlay, float red, float green, float blue, float alpha) {
         renderModel(buffer, pose, null, true, model, boneParams, stateBuffer,
                 textureIndex, renderPartMask, packedLight, packedOverlay, red, green, blue, alpha,
-                ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer());
+                isPreview());
     }
 
     public static void renderModel(
             VertexConsumer vertexConsumer,
             PoseStack.Pose pose,
-            Matrix4f projectionModelViewMatrix,
+            Matrix4f projectionMatrix,
             boolean isCompatMode,
             GeoModel mesh,
             float[] boneParams,
@@ -111,138 +225,81 @@ public class JavaModelRenderer {
             boolean isPreview) {
 
         if (mesh.bakedBones == null || mesh.bakedBones.isEmpty()) return;
-        MeshRenderScratch scratch = MeshRenderScratch.acquire(mesh.bakedBones.size(), 0);
-        if (scratch == null) scratch = MeshRenderScratch.transientMatrices(mesh.bakedBones.size());
-        try (MeshRenderScratch lease = scratch) {
-            renderModelInto(vertexConsumer, pose, isCompatMode, mesh, boneParams, stateBuffer,
-                    renderPartMask, packedLight, packedOverlay, r, g, b, a, isPreview, lease);
+        int color = PreparedModelMesh.packColor(r, g, b, a);
+        boolean disableCulling = isCompatMode || isPreview || IrisCompat.isRenderingShadowPass();
+        Matrix4fc projection = disableCulling ? null : projectionMatrix;
+        if (!disableCulling && projection == null) projection = viewProjection();
+        try (var scratch = MeshRenderScratch.acquire(mesh.bakedBones.size())) {
+            var current = new PreparedModelMesh.SubmissionPose(scratch.globalBone, scratch.globalNormal,
+                    projection == null ? null : scratch.projectedBone);
+            renderModelInto(selectPart(renderPartMask), (index, mask, geometry, light) ->
+                    PreparedModelMesh.Part.unposed(geometry, light).emit(vertexConsumer, color, packedOverlay, 0, current, scratch),
+                    pose, projection, mesh, boneParams, stateBuffer, packedLight, scratch);
         }
     }
 
-    private static MeshRenderScratch prepareMesh(PoseStack.Pose pose, GeoModel mesh,
-            float[] boneParams, float[] stateBuffer, int renderPartMask, int light, int overlay,
-            float r, float g, float b, float a) {
-        if (mesh.bakedBones == null || mesh.bakedBones.isEmpty()) return null;
-        long vertices = 0;
-        for (GeoModel.BakedBone bone : mesh.bakedBones) {
-            for (GeoModel.BakedCube cube : bone.cubes) {
-                vertices += cube.quads.size() * 4L;
-                if (vertices > MeshRenderScratch.MAX_BYTES / 36) return null;
-            }
-        }
-        MeshRenderScratch scratch = MeshRenderScratch.acquire(mesh.bakedBones.size(), (int) vertices);
-        if (scratch == null) return null;
-        try {
-            renderModelInto(null, pose, false, mesh, boneParams, stateBuffer, renderPartMask, light,
-                    overlay, r, g, b, a, ModelPreviewRenderer.isPreview() || ModelPreviewRenderer.isExtraPlayer(), scratch);
-            return scratch;
-        } catch (RuntimeException | Error failure) {
-            scratch.close();
-            throw failure;
-        }
+    private static IntPredicate selectPart(int mask) {
+        return part -> mask == 0 || part == mask || part == 3;
     }
 
-    private static void renderModelInto(VertexConsumer vertexConsumer, PoseStack.Pose pose,
-            boolean isCompatMode, GeoModel mesh, float[] boneParams, float[] stateBuffer,
-            int renderPartMask, int packedLight, int packedOverlay, float r, float g, float b, float a,
-            boolean isPreview, MeshRenderScratch scratch) {
-        boolean shadowPass = !isPreview && OculusCompat.isRenderingShadowPass();
-
-        Matrix4f rootPoseMat = pose.pose();
-        Matrix3f rootNormalMC = pose.normal();
-        Matrix4f projMat = RenderSystem.getProjectionMatrix();
-
-        Matrix4f identityMat = scratch.identity;
-        Matrix4f globalBoneMat = scratch.globalBone;
-        Matrix4f projBoneMat = scratch.projectedBone;
-        Matrix3f localNormalMat = scratch.localNormal;
-        Matrix3f globalNormalMat = scratch.globalNormal;
-
-        Vector4f p1 = scratch.p1;
-        Vector4f p2 = scratch.p2;
-        Vector4f p3 = scratch.p3;
-        Vector4f tempPos = scratch.position;
-        Vector3f tempNorm = scratch.normal;
-        Matrix4f[] boneLocalTransforms = scratch.matrices;
-        boolean[] boneVisible = scratch.visible;
-        boolean[] childrenVisible = scratch.childrenVisible;
-
+    private static void renderModelInto(IntPredicate selected, BoneSink sink, PoseStack.Pose pose, Matrix4fc projection,
+            GeoModel mesh, float[] boneParams, float[] stateBuffer, int packedLight, MeshRenderScratch scratch) {
+        Matrix4f rootPose = pose.pose();
+        Matrix3f rootNormal = pose.normal();
+        Matrix4f previous = null;
         for (int i = 0; i < mesh.bakedBones.size(); i++) {
-            calculateBoneMatrix(i, mesh.bakedBones, boneParams, boneLocalTransforms, boneVisible,
-                    childrenVisible, identityMat, stateBuffer, scratch.calculated);
-        }
-
-        for (int i = 0; i < mesh.bakedBones.size(); i++) {
-            if (!boneVisible[i]) {
-                continue;
-            }
-
             GeoModel.BakedBone bone = mesh.bakedBones.get(i);
-            if (renderPartMask != 0 && bone.partMask != renderPartMask && bone.partMask != 3) {
-                continue;
+            int offset = i * 12;
+            boolean draw = bone.geometry.faceCount() > 0 && selected.test(bone.partMask);
+            if (!draw && (stateBuffer == null || boneParams[offset + 11] == 0f)) continue;
+            // A visible child will resolve a hidden parent if it needs the inherited transform.
+            if (boneParams[offset + 9] != 0f) continue;
+            resolveBoneMatrix(i, mesh.bakedBones, boneParams, stateBuffer, scratch);
+            if (!draw || !scratch.visible[i]) continue;
+
+            Matrix4f local = scratch.resolved[i];
+            if (local != previous) {
+                scratch.globalBone.set(rootPose).mul(local);
+                if (projection != null) scratch.projectedBone.set(projection).mul(scratch.globalBone);
+                local.normal(scratch.localNormal);
+                scratch.globalNormal.set(rootNormal).mul(scratch.localNormal);
+                previous = local;
             }
+            sink.draw(i, bone.partMask, bone.geometry, bone.glow ? LightTexture.FULL_BRIGHT : packedLight);
+        }
+    }
 
-            Matrix4f localBoneMat = boneLocalTransforms[i];
-            globalBoneMat.set(rootPoseMat).mul(localBoneMat);
-            projBoneMat.set(projMat).mul(globalBoneMat);
-
-            // 法線全域矩陣
-            localBoneMat.normal(localNormalMat);
-            globalNormalMat.set(rootNormalMC).mul(localNormalMat);
-
-            int currentPackedLight = bone.glow ? LightTexture.pack(15, 15) : packedLight;
-
-            for (GeoModel.BakedCube cube : bone.cubes) {
-                for (GeoModel.BakedQuad quad : cube.quads) {
-                    if (cube.cullable && !shadowPass && !isCompatMode) {
-                        p1.set(quad.positions[0], quad.positions[1], quad.positions[2], 1.0f).mul(projBoneMat);
-                        p2.set(quad.positions[3], quad.positions[4], quad.positions[5], 1.0f).mul(projBoneMat);
-                        p3.set(quad.positions[6], quad.positions[7], quad.positions[8], 1.0f).mul(projBoneMat);
-                        float det = p1.x() * (p2.y() * p3.w() - p3.y() * p2.w()) - p2.x() * (p1.y() * p3.w() - p3.y() * p1.w()) + p3.x() * (p1.y() * p2.w() - p2.y() * p1.w());
-                        if (det <= 0.0f) {
-                            continue;
-                        }
-                    }
-                    tempNorm.set(quad.normal[0], quad.normal[1], quad.normal[2]).mul(globalNormalMat).normalize();
-                    for (int v = 0; v < 4; v++) {
-                        int positionOffset = v * 3;
-                        int uvOffset = v * 2;
-                        tempPos.set(quad.positions[positionOffset], quad.positions[positionOffset + 1], quad.positions[positionOffset + 2], 1.0f).mul(globalBoneMat);
-                        if (vertexConsumer == null) {
-                            scratch.vertex(tempPos.x(), tempPos.y(), tempPos.z(), quad.uvs[uvOffset],
-                                    quad.uvs[uvOffset + 1], currentPackedLight, tempNorm.x(), tempNorm.y(), tempNorm.z());
-                        } else {
-                            vertexConsumer.addVertex(tempPos.x(), tempPos.y(), tempPos.z()).setColor(r, g, b, a).setUv(quad.uvs[uvOffset], quad.uvs[uvOffset + 1]).setOverlay(packedOverlay).setLight(currentPackedLight).setNormal(tempNorm.x(), tempNorm.y(), tempNorm.z());
-                        }
-                    }
-                }
-            }
+    private static void resolveBoneMatrix(int index, List<GeoModel.BakedBone> bones,
+            float[] params, float[] states, MeshRenderScratch scratch) {
+        int depth = 0;
+        while (index != -1 && scratch.resolved[index] == null) {
+            if (depth == bones.size()) throw new IllegalArgumentException("Cyclic bone hierarchy");
+            scratch.ancestors[depth++] = index;
+            index = bones.get(index).parentIdx;
+        }
+        while (depth > 0) {
+            int child = scratch.ancestors[--depth];
+            Matrix4f parent = index == -1 ? scratch.identity : scratch.resolved[index];
+            scratch.resolved[child] = applyBone(child, bones.get(child), params, parent, scratch.matrices[child],
+                    index == -1 || scratch.childrenVisible[index], scratch.visible, scratch.childrenVisible, states, true);
+            index = child;
         }
     }
 
     /** Public transform/visibility helper retained for consumers of the Java model API. */
-    public static Matrix4f calculateBoneMatrix(int idx, java.util.List<GeoModel.BakedBone> bones, float[] boneParams, Matrix4f[] cache, boolean[] visibleCache, boolean[] childrenVisibleCache, Matrix4f rootPose, float[] stateBuffer) {
-        return calculateBoneMatrix(idx, bones, boneParams, cache, visibleCache, childrenVisibleCache,
-                rootPose, stateBuffer, null);
+    public static Matrix4f calculateBoneMatrix(int idx, List<GeoModel.BakedBone> bones, float[] boneParams, Matrix4f[] cache, boolean[] visibleCache, boolean[] childrenVisibleCache, Matrix4f rootPose, float[] stateBuffer) {
+        if (cache[idx] != null) return cache[idx];
+        GeoModel.BakedBone bone = bones.get(idx);
+        Matrix4f parent = bone.parentIdx == -1 ? rootPose : calculateBoneMatrix(bone.parentIdx, bones, boneParams, cache,
+                visibleCache, childrenVisibleCache, rootPose, stateBuffer);
+        return cache[idx] = applyBone(idx, bone, boneParams, parent, new Matrix4f(),
+                bone.parentIdx == -1 || childrenVisibleCache[bone.parentIdx], visibleCache, childrenVisibleCache,
+                stateBuffer, false);
     }
 
-    private static Matrix4f calculateBoneMatrix(int idx, java.util.List<GeoModel.BakedBone> bones,
-            float[] boneParams, Matrix4f[] cache, boolean[] visibleCache, boolean[] childrenVisibleCache,
-            Matrix4f rootPose, float[] stateBuffer, boolean[] calculated) {
-        if (calculated == null ? cache[idx] != null : calculated[idx]) return cache[idx];
-
-        GeoModel.BakedBone bone = bones.get(idx);
-        Matrix4f parentMatrix = rootPose;
-        boolean ancestorsVisible = true;
-
-        if (bone.parentIdx != -1) {
-            parentMatrix = calculateBoneMatrix(bone.parentIdx, bones, boneParams, cache, visibleCache,
-                    childrenVisibleCache, rootPose, stateBuffer, calculated);
-            ancestorsVisible = childrenVisibleCache[bone.parentIdx];
-        }
-
-        Matrix4f localMat = calculated == null ? new Matrix4f(parentMatrix) : cache[idx].set(parentMatrix);
-
+    private static Matrix4f applyBone(int idx, GeoModel.BakedBone bone, float[] boneParams, Matrix4f parent,
+            Matrix4f localMat, boolean ancestorsVisible, boolean[] visibleCache, boolean[] childrenVisibleCache,
+            float[] stateBuffer, boolean shareParent) {
         int pOffset = idx * 12;
         float animRx = boneParams[pOffset];
         float animRy = boneParams[pOffset + 1];
@@ -261,14 +318,21 @@ public class JavaModelRenderer {
         boolean isVisible = ancestorsVisible && !selfHidden && !collapsed;
         childrenVisibleCache[idx] = ancestorsVisible && !hideChildren && !collapsed;
 
-        localMat.translate(
+        visibleCache[idx] = isVisible;
+        if (shareParent && !isVisible && !childrenVisibleCache[idx]) return parent;
+        if (animRx == 0 && animRy == 0 && animRz == 0 && animTx == 0 && animTy == 0 && animTz == 0
+                && animSx == 1 && animSy == 1 && animSz == 1 && (!trackTransform || stateBuffer == null)) {
+            return shareParent ? parent : localMat.set(parent);
+        }
+
+        localMat.set(parent).translate(
                 (bone.pivotX - animTx) * 0.0625f,
                 (bone.pivotY + animTy) * 0.0625f,
                 (bone.pivotZ + animTz) * 0.0625f
         );
-        localMat.rotateZ(animRz);
-        localMat.rotateY(animRy);
-        localMat.rotateX(animRx);
+        if (animRz != 0.0f) localMat.rotateZ(animRz);
+        if (animRy != 0.0f) localMat.rotateY(animRy);
+        if (animRx != 0.0f) localMat.rotateX(animRx);
 
         if (animSx != 1.0f || animSy != 1.0f || animSz != 1.0f) {
             localMat.scale(animSx, animSy, animSz);
@@ -278,18 +342,13 @@ public class JavaModelRenderer {
             int offset = idx * 4;
             // bone pivot abs
             if (offset + 2 < stateBuffer.length) {
-                stateBuffer[offset + 0] =-localMat.m30() * 16;
+                stateBuffer[offset] = -localMat.m30() * 16;
                 stateBuffer[offset + 1] = localMat.m31() * 16;
                 stateBuffer[offset + 2] = localMat.m32() * 16;
             }
         }
 
-        localMat.translate(-bone.pivotX / 16f, -bone.pivotY / 16f, -bone.pivotZ / 16f);
-
-        cache[idx] = localMat;
-        if (calculated != null) calculated[idx] = true;
-        visibleCache[idx] = isVisible; // 保存當前骨骼的可見性
-        return localMat;
+        return localMat.translate(-bone.pivotX / 16f, -bone.pivotY / 16f, -bone.pivotZ / 16f);
     }
 
 }
