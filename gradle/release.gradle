@@ -1,7 +1,7 @@
 import java.util.zip.ZipFile
 
 // Refresh these byte counts after reviewing intentional growth at release time.
-def referenceSizes = [fabric: 17851978L, neoforge: 17267375L]
+def referenceSizes = [fabric: 17990840L, neoforge: 17395328L]
 def archives = referenceSizes.collectEntries { platform, ignored ->
     def module = project(":$platform")
     [(platform): providers.provider { module.tasks.named('remapJar').get().archiveFile.get().asFile }]
