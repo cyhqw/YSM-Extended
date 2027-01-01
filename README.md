@@ -25,13 +25,14 @@ YSM-Extended 的绝大多数行为与 YSM 保持一致，因此您可以像使�
 使用 JDK 25 或更高版本，在仓库根目录运行 Gradle Wrapper：
 
 ```sh
-./gradlew build
+./gradlew build stageRelease stageLiteRelease
 ```
 
+Windows 可使用 `.\gradlew.bat`。标准版输出到 `dist/`，Lite 版输出到 `build/dist-lite/`；Lite 版仅保留 `default` 与 `misc` 内置模型，移除 `wine_fox` 系列以减小体积。
 
 ## 安装与配置
 
-与官方版 YSM 一致。
+将适用于当前加载器的标准版或 Lite 版 JAR 放入 `mods/`。Fabric 还需安装 Fabric API。
 部分模组联动未适配 Minecraft 26.3，详见[暂停的模组联动](docs/DEFERRED-COMPATIBILITY.md)。
 ## 许可证与来源
 
