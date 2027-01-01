@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.client.entity;
 import com.elfmcys.yesstevemodel.client.ClientModelManager;
 import com.elfmcys.yesstevemodel.client.animation.condition.ConditionManager;
 import com.elfmcys.yesstevemodel.client.model.VehicleModelBundle;
+import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 import com.elfmcys.yesstevemodel.geckolib3.geo.animated.AnimatedGeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.geo.render.built.GeoModel;
 import com.elfmcys.yesstevemodel.geckolib3.core.builder.AnimationController;
@@ -175,21 +176,6 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
         return getModelAssembly().getAnimationBundle().getConditionManager();
     }
 
-    /** The inherited charge supplies the arm pose, while the hold clip supplies the weapon. */
-    public boolean usesCustomSpearForCharge(InteractionHand hand) {
-        LivingEntity entity = getEntity();
-        if (!entity.isUsingItem() || entity.getUsedItemHand() != hand) return false;
-        boolean main = hand == InteractionHand.MAIN_HAND;
-        ConditionManager conditions = getModelConfig();
-        var hold = main ? conditions.getHoldMainhand() : conditions.getHoldOffhand();
-        if (!hold.usesCustomSpear(entity, hand)) return false;
-        var use = main ? conditions.getUseMainhand() : conditions.getUseOffhand();
-        String name = use.doTest(entity, hand);
-        if (!name.equals(main ? "use_mainhand:lance" : "use_offhand:lance")) return false;
-        Animation charge = getAnimation(name);
-        return charge != null && charge.isFromPrimaryAssembly;
-    }
-
     private void updateCurrentTexture() {
         if (getRenderShape() instanceof LivingAnimatable<?>.TexturedModelWrapper wrapper && !wrapper.isDefault) {
             wrapper.selectTexture();
@@ -219,7 +205,9 @@ public abstract class LivingAnimatable<T extends LivingEntity> extends GeoEntity
 
         var bundle = getModelAssembly().getAnimationBundle();
         BoneAnimation head = bundle.getLanceHeadCorrection();
-        boolean customWeapon = usesCustomSpearForCharge(hand);
+        var conditions = bundle.getConditionManager();
+        var hold = hand == InteractionHand.MAIN_HAND ? conditions.getHoldMainhand() : conditions.getHoldOffhand();
+        boolean customWeapon = hold.usesCustomSpear(PreviewContext.itemInHand(getEntity(), hand));
         if (head == null && !customWeapon) return animation.boneAnimations;
 
         var tracks = new ArrayList<>(animation.boneAnimations);

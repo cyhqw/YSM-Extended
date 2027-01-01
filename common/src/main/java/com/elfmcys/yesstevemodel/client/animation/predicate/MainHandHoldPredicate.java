@@ -34,8 +34,9 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
         }
         ItemStack mainHandItem = PreviewContext.itemInHand(entity, InteractionHand.MAIN_HAND);
         this.gunAnimationState.resetOnGunChange(mainHandItem, event);
-        if (!checkSwingAndUse(entity, InteractionHand.MAIN_HAND)
-                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.MAIN_HAND)) {
+        ConditionHold conditionHold = event.getAnimatable().getModelConfig().getHoldMainhand();
+        boolean customSpear = conditionHold.usesCustomSpear(mainHandItem);
+        if (!customSpear && !checkSwingAndUse(entity, InteractionHand.MAIN_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();
@@ -52,7 +53,7 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
         }
         boolean isFishing = (entity instanceof Player) && ((Player) entity).fishing != null;
         boolean flag = TouhouLittleMaidCompat.isMaidSitting(entity);
-        if (isFishing || flag) {
+        if (!customSpear && (isFishing || flag)) {
             return IAnimationPredicate.playAnimationWithValid(event, "hold_mainhand:fishing", ILoopType.EDefaultLoopTypes.LOOP, i);
         }
         LivingEntityFrameState<?> c0675x43c72e02Mo1215x3cfc56ba = ((LivingAnimatable) event.getAnimatable()).getPositionTracker();
@@ -60,12 +61,9 @@ public class MainHandHoldPredicate implements IAnimationPredicate<LivingAnimatab
             c0675x43c72e02Mo1215x3cfc56ba.setHandItemsForAnimation(mainHandItem, InteractionHand.MAIN_HAND);
             event.getController().stopTransition();
         }
-        ConditionHold conditionHold = event.getAnimatable().getModelConfig().getHoldMainhand();
-        if (conditionHold != null) {
-            String str = conditionHold.doTest(entity, InteractionHand.MAIN_HAND);
-            if (StringUtils.isNoneBlank(str)) {
-                return IAnimationPredicate.playAnimationWithValid(event, str, ILoopType.EDefaultLoopTypes.LOOP, i);
-            }
+        String str = conditionHold.doTest(entity, InteractionHand.MAIN_HAND);
+        if (StringUtils.isNoneBlank(str)) {
+            return IAnimationPredicate.playAnimationWithValid(event, str, ILoopType.EDefaultLoopTypes.LOOP, i);
         }
         return PlayState.STOP;
     }
