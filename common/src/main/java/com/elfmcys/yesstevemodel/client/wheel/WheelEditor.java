@@ -980,7 +980,6 @@ final class WheelEditor extends ModelMenuScreen {
     // ------------------------------------------------------------------ rendering (matches OptionScreen & ModelSettingsScreen)
 
     public void extractBackground(GuiGraphicsExtractor graphics) {
-        extractBlurredBackground(graphics);
     }
 
     @Override
