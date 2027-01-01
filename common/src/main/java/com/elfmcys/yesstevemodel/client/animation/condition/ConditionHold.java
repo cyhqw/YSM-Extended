@@ -3,6 +3,7 @@ package com.elfmcys.yesstevemodel.client.animation.condition;
 import com.elfmcys.yesstevemodel.client.renderer.state.PreviewContext;
 
 import com.elfmcys.yesstevemodel.util.EquipmentUtil;
+import com.elfmcys.yesstevemodel.util.ItemTagsConstants;
 import it.unimi.dsi.fastutil.objects.ObjectOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
@@ -87,15 +88,17 @@ public class ConditionHold {
         this.innerTest.add(name);
     }
 
-    public boolean usesCustomSpear(LivingEntity entity, InteractionHand hand) {
-        return this.preferSpear && PreviewContext.itemInHand(entity, hand).getUseAnimation() == ItemUseAnimation.SPEAR
-                && doTest(entity, hand).equals(this.extraPre + "spear");
+    public boolean usesCustomSpear(ItemStack stack) {
+        return this.preferSpear && !stack.isEmpty() && (stack.getUseAnimation() == ItemUseAnimation.SPEAR
+                || ModelItemTags.matches(stack, ItemTagsConstants.LANCES));
     }
 
     public String doTest(LivingEntity entity, InteractionHand hand) {
-        if (PreviewContext.itemInHand(entity, hand).isEmpty()) {
+        ItemStack stack = PreviewContext.itemInHand(entity, hand);
+        if (stack.isEmpty()) {
             return hand == InteractionHand.MAIN_HAND ? EMPTY_MAINHAND : EMPTY_OFFHAND;
         }
+        if (usesCustomSpear(stack)) return this.extraPre + "spear";
         String result = doIdTest(entity, hand);
         if (result.isEmpty()) {
             result = doTagTest(entity, hand);
@@ -134,12 +137,6 @@ public class ConditionHold {
         }
         String innerName = InnerClassify.doClassifyTest(this.extraPre, entity, hand);
         if (StringUtils.isNotBlank(innerName) && this.innerTest.contains(innerName)) {
-            if (this.preferSpear && innerName.endsWith(":lance")) {
-                String spearName = innerName.substring(0, innerName.length() - ":lance".length()) + ":spear";
-                if (this.innerTest.contains(spearName)) {
-                    return spearName;
-                }
-            }
             return innerName;
         }
         ItemUseAnimation anim = PreviewContext.itemInHand(entity, hand).getUseAnimation();

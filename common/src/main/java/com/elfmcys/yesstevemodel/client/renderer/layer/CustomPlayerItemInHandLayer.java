@@ -14,7 +14,6 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.item.ItemModelResolver;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -46,12 +45,15 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
     public void extractHands(LivingAnimatable<?> animatable, AnimatedGeoModel model,
                              @Nullable YsmLivingRenderState state, PoseStack pose, List<LayerSnapshot> output) {
         LivingEntity entity = animatable.getEntity();
-        // The default charge scales the hand locator back up. Skip all locators for the replaced item.
-        if (!animatable.usesCustomSpearForCharge(InteractionHand.MAIN_HAND)) {
-            extractHand(model, entity, entity.getMainHandItem(), false, state, pose, output);
+        var conditions = animatable.getModelConfig();
+        // Swing and transition poses can restore locator scale even while the model supplies the spear.
+        ItemStack main = entity.getMainHandItem();
+        if (!conditions.getHoldMainhand().usesCustomSpear(main)) {
+            extractHand(model, entity, main, false, state, pose, output);
         }
-        if (!animatable.usesCustomSpearForCharge(InteractionHand.OFF_HAND)) {
-            extractHand(model, entity, entity.getOffhandItem(), true, state, pose, output);
+        ItemStack off = entity.getOffhandItem();
+        if (!conditions.getHoldOffhand().usesCustomSpear(off)) {
+            extractHand(model, entity, off, true, state, pose, output);
         }
     }
 

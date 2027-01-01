@@ -25,12 +25,12 @@ public class OffHandHoldPredicate implements IAnimationPredicate<LivingAnimatabl
         if (entity == null || (event.getAnimatable() instanceof IPreviewAnimatable)) {
             return PlayState.STOP;
         }
-        if (!checkSwingAndUse(entity, InteractionHand.OFF_HAND)
-                && !event.getAnimatable().usesCustomSpearForCharge(InteractionHand.OFF_HAND)) {
+        ItemStack itemInHand = PreviewContext.itemInHand(entity, InteractionHand.OFF_HAND);
+        ConditionHold conditionHold = event.getAnimatable().getModelConfig().getHoldOffhand();
+        if (!conditionHold.usesCustomSpear(itemInHand) && !checkSwingAndUse(entity, InteractionHand.OFF_HAND)) {
             return PlayState.PAUSE;
         }
         int i = event.getAnimatable().getModelAssembly().getModelData().getFormatVersion();
-        ItemStack itemInHand = PreviewContext.itemInHand(entity, InteractionHand.OFF_HAND);
         if (itemInHand.is(Items.CROSSBOW) && CrossbowItem.isCharged(itemInHand)) {
             return IAnimationPredicate.playAnimationWithValid(event, "hold_offhand:charged_crossbow", ILoopType.EDefaultLoopTypes.LOOP, i);
         }
@@ -39,12 +39,9 @@ public class OffHandHoldPredicate implements IAnimationPredicate<LivingAnimatabl
             c0675x43c72e02Mo1215x3cfc56ba.setHandItemsForAnimation(itemInHand, InteractionHand.OFF_HAND);
             event.getController().stopTransition();
         }
-        ConditionHold conditionHold = event.getAnimatable().getModelConfig().getHoldOffhand();
-        if (conditionHold != null) {
-            String str = conditionHold.doTest(entity, InteractionHand.OFF_HAND);
-            if (StringUtils.isNoneBlank(str)) {
-                return IAnimationPredicate.playAnimationWithValid(event, str, ILoopType.EDefaultLoopTypes.LOOP, i);
-            }
+        String str = conditionHold.doTest(entity, InteractionHand.OFF_HAND);
+        if (StringUtils.isNoneBlank(str)) {
+            return IAnimationPredicate.playAnimationWithValid(event, str, ILoopType.EDefaultLoopTypes.LOOP, i);
         }
         return PlayState.STOP;
     }
